@@ -58,6 +58,7 @@ Paths below are relative to the repository root. Sibling documents:
 | Devices / executors | `rust/src/devices.rs`, `rust/src/executor.rs` | `src/savvy/devices.py`, `src/savvy/phone_session.py` | Device kinds, macro-neutral steps, normalized 0-1000 coordinates, `PhoneAction` rendering, typed handover outcomes, round-0 routing, phone session loop; execution is an injected trait. | The device layer maps and renders only; it executes nothing itself. |
 | Planner / providers | `rust/src/providers.rs`, `rust/src/instant.rs` | `src/savvy/planner.py`, `src/savvy/providers.py` | Streamed planner over an injected `Transport`; OpenAI-compatible SSE adapter without vendor SDKs; `vendor:model` and decider spec parsing; instant local command mapping. | Core parses specs only; a transport error or an empty plan becomes `PlannerError`. |
 | Actuator | `rust/src/executor.rs` (execution plug) | `src/savvy/actuator.py` | Wires the ladder for one step: classify, mode check, verify pointer, render command, dispatch, receipt. | It never re-implements a rung; dry-run plans, guide only speaks, background/drive dispatch only what the gate and mode allowed. |
+| Desktop executor | - | `src/savvy/desktop.py` | Injectable `DesktopExecutor` plug (capabilities, observe/locate/act, readback hook), honest optional-dependency probes for Windows UIA, macOS AX, Linux AT-SPI and pyautogui, deterministic fake backend, gated `DesktopRunner` with receipts and dry-run/live diff. | Unavailable backends report a reason and raise; dry-run and live runs produce the same action sequence and differ only in dispatch. |
 | Verifier | `rust/src/verify.rs` | `src/savvy/click_verify.py`, `src/savvy/gui_actor_verify.py` | Pre-action check that a grounded point is the intended control: geometric verifier, model-verifier seam, composite; GUI-Actor-style click guard fails closed for mutating clicks. | Fails closed when no verifier accepts; verdicts are pure functions of their inputs. |
 | Perception / locate | `rust/src/perception.rs` | `src/savvy/perception.py`, `src/savvy/locate.py`, `src/savvy/observe.py` | Changed-region frame diffing with own-surface exclusion; fusion of accessibility, DOM and pixel channels into one numbered element table; one observation pass. | Only changed, non-excluded blocks are candidates to leave the device; fusion is deterministic, so the same rows always produce the same refs. |
 | Drivers | - | `src/savvy/drivers/`, `src/savvy/browser_dom.py`, `src/savvy/browser_cdp.py`, `src/savvy/browser_extension.py`, `src/savvy/browser_device.py` | OS, browser and phone backends over injected transports: Windows UIA, macOS AX, Linux AT-SPI, DOM snapshot, CDP transport, extension bridge, WebDriverAgent HTTP, Android ADB, PowerShell screen capture. | Fail closed: errors become `[]` plus `last_error` or a typed error, never a partial result; perception drivers never click or type on their own. |
@@ -198,6 +199,30 @@ Notes:
   exactly one factory or raises `KeyError`, and loads third-party entry points from the
   `savvy.plug.<kind>` group. See [plugs.md](plugs.md).
 
+## Desktop executor (S1)
+
+`src/savvy/desktop.py` is the injectable desktop control seam. A
+`DesktopExecutor` reports `DesktopCapabilities` and exposes `observe`,
+`locate`, `act` and `readback` (with a `readback_hook(action, executor)`
+override). Optional runtimes are imported lazily: `probe_desktop` /
+`probe_all` check `pywinauto` on Windows, `pyobjc` ApplicationServices on
+macOS, AT-SPI plus display on Linux, and `pyautogui` as the pixel fallback.
+Missing libraries, wrong platforms and missing displays are reported as
+`available=False` with a reason, and every method raises `DesktopUnavailable`
+instead of pretending to work. `AutoDesktopExecutor` picks the first
+available accessibility adapter and falls back to pyautogui; the deterministic
+`FakeDesktopExecutor` covers tests without an OS.
+
+`DesktopRunner` gates each `DesktopAction` (`click`, `type`, `key`, `scroll`,
+`drag`, `wait`, `observe`, `locate`, `readback`), writes `desktop.step` and
+`desktop.task` receipts (action hashes and fixed fields only), triggers the
+read-back hook after live writes, and fails closed on blocked, missing-target
+or failed-read-back steps. **Dry-run invariant:** the same task run in
+dry-run and live mode produces the same canonical action list; only dispatch
+and the receipt status differ (`diff_dry_live`). The 15-task fixture suite
+(`tests/fixtures/desktop_tasks.json`) passes on the fake backend in both
+modes; live VM acceptance on Windows/macOS/Linux remains the open S1 gate.
+
 ## Receipts, replay and schema
 
 - A receipt log is append-only JSONL. Each record has `seq`, `prev`, `kind`, `payload`
@@ -232,9 +257,9 @@ and a sanitized `cli-hub` command builder. It maps and renders; it executes noth
 
 | Channel | Perception | Actuation | Status |
 |---|---|---|---|
-| Windows desktop | `drivers/uia.py` (read-only UIA tree via PowerShell), `drivers/screen_win.py` (PowerShell capture, changed regions) | `Actuator` + injected executor; `scripts/drive_demo.py` contains a pid-scoped UIA text executor used for the Notepad drive demo | Driver in-tree; general executor is a plug |
-| macOS desktop | `drivers/ax.py` (AX dump parser and `FakeAxTransport`), live JXA smoke in `scripts/ax_smoke.py` | Injected executor | Driver in-tree; live acceptance pending on runner |
-| Linux desktop | `drivers/atspi.py` (AT-SPI dump parser and `FakeAtspiTransport`), live smoke in `scripts/atspi_smoke.py` + GTK fixture | Injected executor | Driver in-tree; headless acceptance script and CI job exist |
+| Windows desktop | `drivers/uia.py` (read-only UIA tree via PowerShell), `drivers/screen_win.py` (PowerShell capture, changed regions) | `desktop.py` `WindowsUiaExecutor` (optional `pywinauto` probe) behind `DesktopExecutor`; `Actuator` + injected executor for scripted steps | Adapter and fake backend tested; live VM acceptance pending |
+| macOS desktop | `drivers/ax.py` (AX dump parser and `FakeAxTransport`), live JXA smoke in `scripts/ax_smoke.py` | `desktop.py` `MacosAxExecutor` (optional `pyobjc` probe) behind `DesktopExecutor` | Adapter and fake backend tested; live VM acceptance pending |
+| Linux desktop | `drivers/atspi.py` (AT-SPI dump parser and `FakeAtspiTransport`), live smoke in `scripts/atspi_smoke.py` + GTK fixture | `desktop.py` `LinuxAtspiExecutor` (AT-SPI probe) behind `DesktopExecutor`; `PyAutoGuiExecutor` pixel fallback | Adapter and fake backend tested; headless acceptance script and CI job exist |
 | Android phone | `drivers/android.py` (`AndroidDriver` over injected `AdbRunner`) | `AdbExecutor` in Rust; ADB action rendering in both cores | Mapping and bounded ADB runner exist; device executor plug and emulator run pending |
 | iOS phone | `drivers/wda.py` (`WdaClient` over injected `HttpTransport`) | WDA HTTP actions from normalized coordinates | Client in-tree; executor plug pending |
 | Browser | `browser_dom.py` (`DomDriver`), `browser_cdp.py` (`CdpTransport`), `browser_extension.py` (`ExtensionBridge`) | `browser_device.py` (`BrowserDevice`) gate-first device | DOM driver, stdlib CDP transport and optional extension bridge in-tree |

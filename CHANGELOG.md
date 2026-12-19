@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Desktop executor plug (`savvy.desktop`): `DesktopExecutor` contract
+  (`capabilities`, `observe`, `locate`, `act`, `readback` hook) with honest
+  optional-dependency probes for Windows UIA (`pywinauto`), macOS AX
+  (`pyobjc`), Linux AT-SPI and a `pyautogui` fallback; missing libraries or a
+  missing display report `available=False` with a reason. Includes
+  `AutoDesktopExecutor`, deterministic `FakeDesktopExecutor`, `DesktopRunner`
+  with hash-chained step/task receipts and the dry-run/live action-sequence
+  invariant (`diff_dry_live`), plus a 15-task fixture suite covering click,
+  type, key, scroll, drag, wait, observe, locate and read-back. Registered as
+  `desktop/*` built-ins in the plug registry.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added
