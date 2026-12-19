@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Offline voice loop (`savvy.voice_offline`): wake word -> VAD -> streaming STT ->
+  action -> TTS read-back behind injectable adapters, with an
+  `idle`/`listening`/`thinking`/`speaking`/`interrupted` state machine, an injected
+  clock, p50 first-partial latency tracking, barge-in that stops playback and cancels
+  in-flight work, a stdlib energy VAD, lazy on-device adapter loading, zero network
+  access, and honest unavailable errors when a backend is missing.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

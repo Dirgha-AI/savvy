@@ -61,7 +61,7 @@ Paths below are relative to the repository root. Sibling documents:
 | Verifier | `rust/src/verify.rs` | `src/savvy/click_verify.py`, `src/savvy/gui_actor_verify.py` | Pre-action check that a grounded point is the intended control: geometric verifier, model-verifier seam, composite; GUI-Actor-style click guard fails closed for mutating clicks. | Fails closed when no verifier accepts; verdicts are pure functions of their inputs. |
 | Perception / locate | `rust/src/perception.rs` | `src/savvy/perception.py`, `src/savvy/locate.py`, `src/savvy/observe.py` | Changed-region frame diffing with own-surface exclusion; fusion of accessibility, DOM and pixel channels into one numbered element table; one observation pass. | Only changed, non-excluded blocks are candidates to leave the device; fusion is deterministic, so the same rows always produce the same refs. |
 | Drivers | - | `src/savvy/drivers/`, `src/savvy/browser_dom.py`, `src/savvy/browser_cdp.py`, `src/savvy/browser_extension.py`, `src/savvy/browser_device.py` | OS, browser and phone backends over injected transports: Windows UIA, macOS AX, Linux AT-SPI, DOM snapshot, CDP transport, extension bridge, WebDriverAgent HTTP, Android ADB, PowerShell screen capture. | Fail closed: errors become `[]` plus `last_error` or a typed error, never a partial result; perception drivers never click or type on their own. |
-| Voice | `rust/src/voice.rs` | `src/savvy/voice.py`, `src/savvy/voice_backends.py`, `src/savvy/voice_local.py`, `src/savvy/voice_sherpa.py`, `src/savvy/voice_loop.py`, `src/savvy/voice_realtime.py`, `src/savvy/audio_win.py`, `src/savvy/dictation.py` | Backend registry with licence metadata; lazy on-device STT/TTS/wake backends; dependency-injected STT -> decider -> planner -> TTS loop with barge-in; duplex provider records; Windows microphone capture; dictation sinks. | Nothing heavy is imported at module load; a missing runtime raises an error naming the extra, and a raising backend never advances the session. |
+| Voice | `rust/src/voice.rs` | `src/savvy/voice.py`, `src/savvy/voice_backends.py`, `src/savvy/voice_local.py`, `src/savvy/voice_sherpa.py`, `src/savvy/voice_loop.py`, `src/savvy/voice_offline.py`, `src/savvy/voice_realtime.py`, `src/savvy/audio_win.py`, `src/savvy/dictation.py` | Backend registry with licence metadata; lazy on-device STT/TTS/wake backends; dependency-injected STT -> decider -> planner -> TTS loop with barge-in; offline wake -> VAD -> streaming STT -> read-back loop with a state machine and latency tracking; duplex provider records; Windows microphone capture; dictation sinks. | Nothing heavy is imported at module load; a missing runtime raises an error naming the extra, and a raising backend never advances the session. |
 | Memory | - | `src/savvy/memory.py` | Tenant-scoped notes that survive the session and compaction. | Notes are scoped by task id and sensitive text is refused, not stored redacted; exports carry notes only, never media. |
 | Skills | - | `src/savvy/skills.py`, `src/savvy/skill_conformance.py` | Discovery, frontmatter parsing and intent matching for `SKILL.md` directories; conformance-gated skill registry. | Loading one skill is fail-closed; bulk discovery is fail-soft and skips malformed skills; a skill is exposed only after its conformance task passes. |
 | Macros | - | `src/savvy/macros.py` | Named app workflows made of macro steps, validation, routing, success statistics, stable JSON persistence, replay planning. | Executes nothing itself. |
@@ -263,6 +263,13 @@ principles are in [devices.md](devices.md).
   backends, a raising backend rolls the session back and increments `errors`, and
   `BargeInMonitor` decides whether a partial transcript interrupts playback (`ignore`,
   `wait`, `barge`) from pure inputs. A barge-in only ever stops TTS playback.
+- `src/savvy/voice_offline.py` runs the fully offline loop behind injectable adapters:
+  wake word -> VAD -> streaming STT partials -> action -> TTS read-back, with an
+  `idle`/`listening`/`thinking`/`speaking`/`interrupted` state machine, an injected
+  `Clock`, p50 first-partial latency tracking, and barge-in that stops playback, drops
+  queued utterances and calls the `cancel_action` hook. `EnergyVAD` is the stdlib VAD;
+  `load_local_adapter` lazily imports on-device adapters only (`savvy.voice_local`),
+  and the null adapters report a missing backend honestly instead of faking one.
 - `src/savvy/voice_realtime.py` models duplex providers as data records (`openrouter`,
   `openai-realtime`, `gemini-live`, `localhost-moshi`) with API keys read from the
   environment by name only; `DuplexSession` is a protocol and `open_session` requires an
@@ -353,7 +360,7 @@ asserted: each table row points at a receipt in `modal/receipts/` or `datasets/`
 | Verifier fails closed on unverified points; cross-core parity | `rust/src/verify.rs`, `rust/tests/verify_crosscore.rs`, `tests/test_verify_layer.py`, `tests/test_gui_actor_verify.py` |
 | Perception excludes own surface; fusion is deterministic | `rust/src/perception.rs`, `tests/test_locate.py`, `tests/test_screen_win.py` |
 | Drivers never raise and never click on their own | `tests/test_uia.py`, `tests/test_drivers_ax.py`, `tests/test_drivers_atspi.py`, `tests/test_browser_dom.py`, `tests/test_browser_cdp.py`, `tests/test_browser_extension.py`, `tests/test_wda.py`, `tests/test_android.py` |
-| Voice backends are lazy and the loop fails closed | `tests/test_voice_backends.py`, `tests/test_voice_local.py`, `tests/test_voice_loop.py`, `tests/test_voice_sherpa.py`, `tests/test_voice_realtime.py` |
+| Voice backends are lazy and the loop fails closed | `tests/test_voice_backends.py`, `tests/test_voice_local.py`, `tests/test_voice_loop.py`, `tests/test_voice_offline.py`, `tests/test_voice_sherpa.py`, `tests/test_voice_realtime.py` |
 | Memory is tenant-scoped and refuses sensitive text | `tests/test_memory.py` |
 | Skills load strictly one at a time, leniently in bulk | `tests/test_skills.py`, `tests/test_skill_conformance.py` |
 | Macros and app map persist and execute nothing | `tests/test_macros.py`, `tests/test_app_map.py` |
