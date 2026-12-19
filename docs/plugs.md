@@ -46,8 +46,9 @@ registry.kinds()            # ['stt']
 registry.describe()         # {'stt': ['word-count']}
 registry.unregister("stt", "word-count")               # True if it existed
 
-default_registry()  # decider/rules, stt/faster-whisper, tts/phonon-31m,
-                    # driver/uia, exec/cli-hub - all lazy
+default_registry()  # a11y/{accesskit,atspi,ax,uia}, decider/rules,
+                    # stt/faster-whisper, tts/phonon-31m, driver/uia,
+                    # exec/cli-hub - all lazy
 register_entry_points(registry)  # add installed savvy.plug.<kind> entry points
 ```
 
@@ -70,6 +71,7 @@ tree.
 | `planner` | `savvy.planner.Transport` (`stream(messages, model)`) | `UrllibSSETransport` | `src/savvy/planner.py` |
 | `planner` (loop) | `savvy.voice_loop.Planner` (`plan(intent) -> str`) | `NullPlanner` | `src/savvy/voice_loop.py` |
 | `driver` | no single Protocol; the per-platform seams below are the plugs | `driver/uia` -> `drivers.uia.UiaDriver` | `src/savvy/drivers/` |
+| `a11y` | `savvy.a11y.A11yTransport` (`read() -> JSON text/dict/list`) | `a11y/atspi` -> `AtspiAdapter`; `a11y/uia` -> `UiaAdapter`; `a11y/ax` -> `AxAdapter`; `a11y/accesskit` -> `AccessKitAdapter` | `src/savvy/a11y.py` |
 | `adb` | `savvy.drivers.android.AdbRunner` (`run(argv) -> (int, bytes)`) | none in-tree - inject an adb subprocess runner | `src/savvy/drivers/android.py` |
 | `wda` | `savvy.drivers.wda.HttpTransport` (`request(method, path, json_body) -> dict`) | `UrllibTransport` | `src/savvy/drivers/wda.py` |
 | `exec` | `savvy.exec_cli.Runner` (`run(argv, timeout_s) -> (int, str, str)`) | `SubprocessRunner`; `exec/cli-hub` -> `CliHubExecutor` | `src/savvy/exec_cli.py` |

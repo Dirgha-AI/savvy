@@ -1,0 +1,70 @@
+{
+  "app": "Documents",
+  "root": {
+    "role": "frame",
+    "name": "Documents",
+    "description": "",
+    "states": ["SHOWING", "ENABLED"],
+    "extents": [0, 0, 800, 600],
+    "actions": ["focus"],
+    "children": [
+      {
+        "role": "push button",
+        "name": "Save",
+        "description": "",
+        "states": ["SHOWING", "ENABLED", "FOCUSABLE"],
+        "extents": [10, 10, 80, 24],
+        "actions": ["click"]
+      },
+      {
+        "role": "entry",
+        "name": "Search",
+        "description": "",
+        "value": "report",
+        "states": ["SHOWING", "ENABLED", "EDITABLE"],
+        "extents": [100, 10, 200, 24],
+        "actions": ["focus", "set_value"]
+      },
+      {
+        "role": "label",
+        "name": "Status",
+        "description": "",
+        "states": ["SHOWING", "ENABLED"],
+        "extents": [100, 40, 200, 20],
+        "actions": []
+      },
+      {
+        "role": "link",
+        "name": "Docs",
+        "description": "",
+        "states": ["SHOWING", "ENABLED"],
+        "extents": [10, 40, 80, 20],
+        "actions": ["click"]
+      },
+      {
+        "role": "check box",
+        "name": "Remember",
+        "description": "",
+        "states": ["SHOWING", "ENABLED"],
+        "extents": [10, 70, 20, 20],
+        "actions": ["toggle"]
+      },
+      {
+        "role": "push button",
+        "name": "Disabled",
+        "description": "",
+        "states": ["SHOWING"],
+        "extents": [10, 100, 80, 24],
+        "actions": ["click"]
+      },
+      {
+        "role": "label",
+        "name": "Hidden",
+        "description": "",
+        "states": ["ENABLED"],
+        "extents": [10, 130, 80, 20],
+        "actions": []
+      }
+    ]
+  }
+}

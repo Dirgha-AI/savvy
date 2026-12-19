@@ -30,6 +30,7 @@ LAZY_MODULES = (
     "transformers",
     "savvy.voice_local",
     "savvy.drivers.uia",
+    "savvy.a11y",
     "savvy.exec_cli",
 )
 
@@ -175,6 +176,7 @@ class DefaultRegistryTests(unittest.TestCase):
         reg = default_registry()
         self.assertIsInstance(reg, PlugRegistry)
         self.assertEqual(reg.describe(), {
+            "a11y": ["accesskit", "atspi", "ax", "uia"],
             "decider": ["rules"],
             "driver": ["uia"],
             "exec": ["cli-hub"],
@@ -190,6 +192,13 @@ class DefaultRegistryTests(unittest.TestCase):
 
     def test_create_rules_decider(self):
         self.assertIsInstance(default_registry().create("decider", "rules"), RulesDecider)
+
+    def test_create_a11y_adapter_without_transport_is_honest_unavailable(self):
+        adapter = default_registry().create("a11y", "accesskit")
+        tree = adapter.snapshot()
+        self.assertFalse(tree.available)
+        self.assertIn("no transport", tree.reason)
+        self.assertIsNone(tree.root)
 
     def test_heavy_plugs_raise_with_hint_when_runtime_missing(self):
         # Simulate absence: never import the real runtime just to assert the error.

@@ -162,6 +162,7 @@ Savant did the work.
 | [`docs/architecture.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/architecture.md) | Layers, governed-step flow, trust boundaries, module reference |
 | [`docs/prior-art.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/prior-art.md) | Prior art, references and Savvy's distinct contribution |
 | [`docs/plugs.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/plugs.md) | Plug registry, extension points and packaging third-party plugs |
+| [`docs/a11y.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/a11y.md) | Cross-platform accessibility adapters, canonical tree, conformance and license scan |
 | [`docs/devices.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/devices.md) | Device matrix and the one-grammar device layer |
 | [`docs/browser.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/browser.md) | Browser control: DOM driver, CDP transport, extension bridge |
 | [`docs/receipts.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/receipts.md) | Receipt format, verification, schema and trust limits |

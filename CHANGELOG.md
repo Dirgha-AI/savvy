@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Cross-platform accessibility adapter layer (`savvy.a11y`): canonical observe-only tree
+  with stable refs/ids, normalized roles, names, values, states, actions and bounds;
+  Linux AT-SPI, Windows UIA, macOS AX and AccessKit-style JSON adapters behind injected
+  JSON/text fixture transports; honest unavailable result when a backend is absent;
+  bounded tree size; semantic lookup; gate-first `ObserveOnlySession.propose` with no
+  dispatch path.
+- Shared adapter conformance suite (`savvy.a11y_conformance`) and platform-shaped fixtures
+  for all four adapters (`tests/fixtures/a11y/`).
+- Offline license/linkage scan (`scripts/license_scan.py`) enforcing stdlib-only runtime,
+  no GPL/AGPL linkage or imports, and documented non-bundled backend license metadata,
+  with tests and CI security-job step.
+- `docs/a11y.md` and plug-registry built-ins for `a11y/{accesskit,atspi,ax,uia}`.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

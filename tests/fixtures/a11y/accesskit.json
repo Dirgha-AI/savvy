@@ -1,0 +1,57 @@
+{
+  "app": "Documents",
+  "window": "Documents",
+  "root": {
+    "role": "window",
+    "label": "Documents",
+    "bounds": {"x": 0, "y": 0, "width": 800, "height": 600},
+    "actions": ["Focus"],
+    "children": [
+      {
+        "role": "button",
+        "label": "Save",
+        "bounds": {"x": 10, "y": 10, "width": 80, "height": 24},
+        "actions": ["Click"]
+      },
+      {
+        "role": "text_input",
+        "label": "Search",
+        "value": "report",
+        "bounds": {"x": 100, "y": 10, "width": 200, "height": 24},
+        "actions": ["Focus", "SetValue"]
+      },
+      {
+        "role": "label",
+        "label": "Status",
+        "bounds": {"x": 100, "y": 40, "width": 200, "height": 20},
+        "actions": []
+      },
+      {
+        "role": "link",
+        "label": "Docs",
+        "bounds": {"x": 10, "y": 40, "width": 80, "height": 20},
+        "actions": ["Click"]
+      },
+      {
+        "role": "check_box",
+        "label": "Remember",
+        "bounds": {"x": 10, "y": 70, "width": 20, "height": 20},
+        "actions": ["Toggle"]
+      },
+      {
+        "role": "button",
+        "label": "Disabled",
+        "disabled": true,
+        "bounds": {"x": 10, "y": 100, "width": 80, "height": 24},
+        "actions": ["Click"]
+      },
+      {
+        "role": "label",
+        "label": "Hidden",
+        "hidden": true,
+        "bounds": {"x": 10, "y": 130, "width": 80, "height": 20},
+        "actions": []
+      }
+    ]
+  }
+}

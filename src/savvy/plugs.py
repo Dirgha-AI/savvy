@@ -157,8 +157,36 @@ def _cli_hub_executor(*args, **kwargs):
     return CliHubExecutor(*args, **kwargs)
 
 
+def _a11y_atspi(*args, **kwargs):
+    from .a11y import AtspiAdapter
+
+    return AtspiAdapter(*args, **kwargs)
+
+
+def _a11y_uia(*args, **kwargs):
+    from .a11y import UiaAdapter
+
+    return UiaAdapter(*args, **kwargs)
+
+
+def _a11y_ax(*args, **kwargs):
+    from .a11y import AxAdapter
+
+    return AxAdapter(*args, **kwargs)
+
+
+def _a11y_accesskit(*args, **kwargs):
+    from .a11y import AccessKitAdapter
+
+    return AccessKitAdapter(*args, **kwargs)
+
+
 #: ``(kind, name, lazy factory)`` for the built-ins that exist today.
 _BUILTINS = (
+    ("a11y", "accesskit", _a11y_accesskit),
+    ("a11y", "atspi", _a11y_atspi),
+    ("a11y", "ax", _a11y_ax),
+    ("a11y", "uia", _a11y_uia),
     ("decider", "rules", _rules_decider),
     ("stt", "faster-whisper", _faster_whisper_stt),
     ("tts", "phonon-31m", _phonon_tts),
