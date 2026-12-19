@@ -1,0 +1,486 @@
+"""MCP stdio server tests: parity with rust/src/mcp_tools.rs + main.rs.
+
+Covers initialize/tools/list, all six dry-run tool calls and their required
+-argument errors, JSON-RPC error codes (-32700/-32600/-32601/-32602), id echo
+and degradation, escaping (replies stay one line), the 1 MiB line cap with
+drain-and-continue, `savvy mcp` dispatch in the CLI, and a real
+subprocess/stdio loopback through McpClient + StdioTransport.
+"""
+import io
+import json
+import os
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
+
+from savvy import cli, mcp_server  # noqa: E402
+from savvy.mcp_client import McpClient, StdioTransport  # noqa: E402
+from savvy.mcp_server import (  # noqa: E402
+    MCP_MAX_LINE, CappedLineReader, dispatch, handle_request, serve_stdio,
+)
+
+TOOL_NAMES = [
+    "savvy_observe",
+    "savvy_plan",
+    "savvy_act",
+    "savvy_decide",
+    "savvy_stop",
+    "savvy_replay",
+]
+
+
+def call(tool: str, arguments: str, id_token: str = "1") -> str:
+    return (
+        f'{{"jsonrpc":"2.0","id":{id_token},"method":"tools/call",'
+        f'"params":{{"name":"{tool}","arguments":{{{arguments}}}}}}}'
+    )
+
+
+class HandleRequestTests(unittest.TestCase):
+    """One request line in, one response line out (or None for blanks)."""
+
+    def test_initialize(self):
+        r = handle_request('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}')
+        self.assertIn('"id":1', r)
+        self.assertIn('"protocolVersion":"2024-11-05"', r)
+        self.assertIn('"capabilities":{"tools":{}}', r)
+        self.assertIn(f'"serverInfo":{{"name":"savvy","version":"0.1.1"}}', r)
+
+    def test_tools_list_has_six_tools(self):
+        r = handle_request('{"jsonrpc":"2.0","id":"L","method":"tools/list"}')
+        self.assertIn('"id":"L"', r)
+        tools = json.loads(r)["result"]["tools"]
+        self.assertEqual([tool["name"] for tool in tools], TOOL_NAMES)
+        for tool in tools:
+            self.assertIsInstance(tool["inputSchema"], dict, tool["name"])
+            self.assertIn("description", tool)
+
+    def test_blank_lines_are_silent(self):
+        self.assertIsNone(handle_request(""))
+        self.assertIsNone(handle_request("   \t "))
+        self.assertIsNone(handle_request("\r"))
+
+
+class ToolCallTests(unittest.TestCase):
+    """All six tools: dry-run replies and required-argument errors."""
+
+    def test_observe_defaults_to_screen_scope(self):
+        r = dispatch(call("savvy_observe", ""), "1")
+        self.assertIn("dry-run observe: scope=screen; no capture in core", r)
+        self.assertTrue(r.startswith('{"jsonrpc":"2.0"'))
+
+    def test_observe_honours_scope(self):
+        r = dispatch(call("savvy_observe", '"scope":"terminal"'), "1")
+        self.assertIn("scope=terminal", r)
+
+    def test_observe_non_string_scope_falls_back_to_default(self):
+        r = dispatch(call("savvy_observe", '"scope":5'), "1")
+        self.assertIn("scope=screen", r)
+
+    def test_plan_replies_with_intent(self):
+        r = dispatch(call("savvy_plan", '"intent":"open mail"'), "2")
+        self.assertIn("dry-run plan for: open mail", r)
+
+    def test_plan_requires_intent(self):
+        r = dispatch(call("savvy_plan", ""), "3")
+        self.assertIn('"code":-32602', r)
+        self.assertIn("intent required", r)
+
+    def test_plan_non_string_intent_is_required_error(self):
+        r = dispatch(call("savvy_plan", '"intent":7'), "3")
+        self.assertIn("intent required", r)
+
+    def test_act_classifies_action(self):
+        r = dispatch(
+            call("savvy_act", '"action":{"kind":"click","text":"ok button"}'), "4"
+        )
+        self.assertIn("dry-run act: kind=click", r)
+        self.assertIn("risk=Write", r)
+        self.assertIn("decision=Allow", r)
+
+    def test_act_requires_action(self):
+        r = dispatch(call("savvy_act", ""), "5")
+        self.assertIn('"code":-32602', r)
+        self.assertIn("action required", r)
+
+    def test_act_with_sudo_text_reports_block(self):
+        r = dispatch(
+            call("savvy_act", '"action":{"kind":"script","text":"sudo rm -rf /"}'), "6"
+        )
+        self.assertIn("risk=Destructive", r)
+        self.assertIn("decision=Block", r)
+
+    def test_act_notes_approval_flag(self):
+        r = dispatch(
+            call("savvy_act", '"action":{"kind":"click"},"approved":true'), "7"
+        )
+        self.assertIn("approval flag present (dry-run; not executed)", r)
+
+    def test_act_non_object_action_uses_defaults(self):
+        # Rust: a non-object action yields empty members -> kind "click".
+        r = dispatch(call("savvy_act", '"action":null'), "7")
+        self.assertIn("dry-run act: kind=click", r)
+
+    def test_decide_includes_rules_judgment(self):
+        r = dispatch(
+            call("savvy_decide", '"question":"should I delete this file"'), "8"
+        )
+        self.assertIn("dry-run decide: should I delete this file", r)
+        self.assertIn("speech_for_me=false", r)
+        self.assertIn("is_risky=true", r)
+
+    def test_decide_wake_word_is_speech_for_me(self):
+        r = dispatch(
+            call("savvy_decide", '"question":"savvy open the mail"'), "8"
+        )
+        self.assertIn("speech_for_me=true", r)
+
+    def test_decide_requires_question(self):
+        r = dispatch(call("savvy_decide", ""), "9")
+        self.assertIn('"code":-32602', r)
+        self.assertIn("question required", r)
+
+    def test_stop_reports_no_active_task(self):
+        r = dispatch(call("savvy_stop", ""), "10")
+        self.assertIn("dry-run stop: no active task", r)
+
+    def test_replay_requires_workflow_id(self):
+        r = dispatch(call("savvy_replay", ""), "11")
+        self.assertIn('"code":-32602', r)
+        self.assertIn("workflow_id required", r)
+
+    def test_replay_reports_zero_steps(self):
+        r = dispatch(call("savvy_replay", '"workflow_id":"wf-7"'), "12")
+        self.assertIn("dry-run replay: wf-7 (0 steps executed)", r)
+
+    def test_unknown_tool_is_invalid_params(self):
+        r = dispatch(call("savvy_nope", ""), "13")
+        self.assertIn('"code":-32602', r)
+        self.assertIn("unknown tool savvy_nope", r)
+
+    def test_params_must_be_object(self):
+        line = '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":[1]}'
+        r = handle_request(line)
+        self.assertIn('"code":-32602', r)
+        self.assertIn("params must be an object", r)
+
+    def test_tool_name_required(self):
+        line = '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{}}'
+        r = handle_request(line)
+        self.assertIn('"code":-32602', r)
+        self.assertIn("tool name required", r)
+
+    def test_arguments_must_be_object(self):
+        line = ('{"jsonrpc":"2.0","id":1,"method":"tools/call",'
+                '"params":{"name":"savvy_stop","arguments":[1]}}')
+        r = handle_request(line)
+        self.assertIn('"code":-32602', r)
+        self.assertIn("arguments must be an object", r)
+
+    def test_null_arguments_allowed(self):
+        line = ('{"jsonrpc":"2.0","id":1,"method":"tools/call",'
+                '"params":{"name":"savvy_stop","arguments":null}}')
+        r = handle_request(line)
+        self.assertIn("dry-run stop: no active task", r)
+
+
+class ErrorAndIdTests(unittest.TestCase):
+    """JSON-RPC framing errors and id echo rules."""
+
+    def test_malformed_json_gets_parse_error_null_id(self):
+        r = handle_request("{this is not json")
+        self.assertIn('"id":null', r)
+        self.assertIn('"code":-32700', r)
+        self.assertIn("Parse error:", r)
+        self.assertIn('"error"', r)
+
+    def test_non_object_json_is_invalid_request(self):
+        r = handle_request("[1,2,3]")
+        self.assertIn('"id":null', r)
+        self.assertIn('"code":-32600', r)
+
+    def test_invalid_id_token_is_parse_error(self):
+        r = handle_request('{"jsonrpc":"2.0","id":12 34,"method":"initialize"}')
+        self.assertIn('"id":null', r)
+        self.assertIn('"code":-32700', r)
+        self.assertNotIn("12 34", r)
+        self.assertNotIn('"result"', r)
+
+    def test_invalid_id_values_degrade_to_null(self):
+        for bad in ("true", "false", '[1]', '{"x":1}'):
+            with self.subTest(id=bad):
+                line = f'{{"jsonrpc":"2.0","id":{bad},"method":"initialize"}}'
+                r = handle_request(line)
+                self.assertIn('"id":null', r)
+                self.assertIn('"result"', r)
+
+    def test_missing_id_is_null(self):
+        r = handle_request('{"jsonrpc":"2.0","method":"initialize"}')
+        self.assertIn('"id":null', r)
+        self.assertIn('"result"', r)
+
+    def test_string_numeric_and_null_ids_echo(self):
+        r = handle_request('{"jsonrpc":"2.0","id":"req-9","method":"tools/list"}')
+        self.assertIn('"id":"req-9"', r)
+        r = handle_request('{"jsonrpc":"2.0","id":42,"method":"initialize"}')
+        self.assertIn('"id":42', r)
+        r = handle_request('{"jsonrpc":"2.0","id":null,"method":"initialize"}')
+        self.assertIn('"id":null', r)
+
+    def test_raw_number_id_echoes_verbatim(self):
+        # 1e3 must echo as the token "1e3", not a re-encoded 1000.0.
+        r = handle_request('{"jsonrpc":"2.0","id":1e3,"method":"initialize"}')
+        self.assertIn('"id":1e3', r)
+
+    def test_id_string_escapes_reencode(self):
+        line = r'{"jsonrpc":"2.0","id":"a\"b\\c\n\u00e9","method":"initialize"}'
+        r = handle_request(line)
+        self.assertIn('"id":"a\\"b\\\\c\\né"', r)
+        self.assertNotIn("\n", r)
+
+    def test_id_cannot_break_out_of_field(self):
+        line = (
+            r'{"jsonrpc":"2.0","id":"x\"}, \"method\":\"tools/list",'
+            r'"method":"initialize"}'
+        )
+        r = handle_request(line)
+        self.assertIn('"result"', r)
+        self.assertIn("protocolVersion", r)
+        self.assertNotIn('"tools":[', r)
+        self.assertNotIn("\n", r)
+
+    def test_invalid_requests_get_32600(self):
+        r = handle_request('{"jsonrpc":"2.0","id":5}')
+        self.assertIn('"code":-32600', r)
+        self.assertIn('"id":5', r)
+
+        r = handle_request('{"jsonrpc":"2.0","id":6,"method":123}')
+        self.assertIn('"code":-32600', r)
+
+        r = handle_request('{"jsonrpc":"1.0","id":7,"method":"initialize"}')
+        self.assertIn('"code":-32600', r)
+
+        r = handle_request('{"id":8,"method":"initialize"}')
+        self.assertIn('"code":-32600', r)
+
+    def test_unknown_method_gets_32601(self):
+        r = handle_request('{"jsonrpc":"2.0","id":9,"method":"unknown/method"}')
+        self.assertIn('"code":-32601', r)
+        self.assertIn('"id":9', r)
+        self.assertIn("Method not found", r)
+
+    def test_deep_nesting_is_parse_error(self):
+        deep = "[" * 200 + "]" * 200
+        r = handle_request(deep)
+        self.assertIn('"code":-32700', r)
+        self.assertIn('"id":null', r)
+
+    def test_nan_and_infinity_rejected(self):
+        for bad in ("NaN", "Infinity", "-Infinity"):
+            with self.subTest(value=bad):
+                r = handle_request(f'{{"jsonrpc":"2.0","id":1,"x":{bad}}}')
+                self.assertIn('"code":-32700', r)
+
+    def test_spaces_around_colon_tolerated(self):
+        line = ('{"jsonrpc":"2.0","id":15,"method":"tools/call",'
+                '"params":{"name" : "savvy_plan","arguments":{"intent" : "pay invoice"}}}')
+        r = handle_request(line)
+        self.assertIn("dry-run plan for: pay invoice", r)
+
+    def test_argument_text_cannot_hijack_method_dispatch(self):
+        line = (
+            r'{"jsonrpc":"2.0","id":20,"method":"tools/call","params":'
+            r'{"name":"savvy_plan","arguments":{"intent":'
+            r'"say \"initialize\" and \"tools/list\" and \"tools/call\""}}}'
+        )
+        r = handle_request(line)
+        self.assertIn('"result"', r)
+        self.assertIn(
+            r'dry-run plan for: say \"initialize\" and \"tools/list\" and \"tools/call\"',
+            r,
+        )
+        self.assertNotIn("protocolVersion", r)
+        self.assertNotIn('"tools":[', r)
+
+    def test_nested_name_cannot_change_tool(self):
+        line = (
+            '{"jsonrpc":"2.0","id":22,"method":"tools/call","params":'
+            '{"name":"savvy_stop","arguments":{"name":"savvy_plan","intent":"x"}}}'
+        )
+        r = handle_request(line)
+        self.assertIn("dry-run stop: no active task", r)
+        self.assertNotIn("dry-run plan", r)
+
+
+class EscapingTests(unittest.TestCase):
+    """Replies re-escape quotes/newlines and stay a single line."""
+
+    def test_intent_quotes_and_newlines_are_json_escaped(self):
+        line = call("savvy_plan", '"intent":"he said \\"hi\\"\\nthen left"', "14")
+        r = dispatch(line, "14")
+        self.assertIn(r'he said \"hi\"\nthen left', r)
+        self.assertNotIn("\n", r)
+
+    def test_unicode_passes_through_unescaped(self):
+        r = dispatch(call("savvy_plan", '"intent":"café ✓"'), "1")
+        self.assertIn("dry-run plan for: café ✓", r)
+        self.assertNotIn("\\u", r)
+
+
+class LineCapTests(unittest.TestCase):
+    """The 1 MiB line cap: reject, drain, keep serving."""
+
+    def test_max_line_constant(self):
+        self.assertEqual(MCP_MAX_LINE, 1_048_576)
+
+    def test_capped_reader_returns_lines(self):
+        reader = CappedLineReader(io.BytesIO(b'{"id":1}\n{"id":2}\n'))
+        self.assertEqual(reader.read_line(1024), ('{"id":1}', False))
+        self.assertEqual(reader.read_line(1024), ('{"id":2}', False))
+        self.assertIsNone(reader.read_line(1024))
+
+    def test_capped_reader_last_line_without_newline(self):
+        reader = CappedLineReader(io.BytesIO(b'{"id":1}'))
+        self.assertEqual(reader.read_line(1024), ('{"id":1}', False))
+        self.assertIsNone(reader.read_line(1024))
+
+    def test_capped_reader_strips_crlf(self):
+        reader = CappedLineReader(io.BytesIO(b'{"id":1}\r\n'))
+        self.assertEqual(reader.read_line(1024), ('{"id":1}', False))
+
+    def test_overlong_line_is_flagged_and_drained(self):
+        overlong = b"x" * (1024 + 10)
+        reader = CappedLineReader(io.BytesIO(overlong + b"\n" + b'{"id":2}\n'))
+        self.assertEqual(reader.read_line(1024), ("", True))
+        self.assertEqual(reader.read_line(1024), ('{"id":2}', False))
+
+    def test_exactly_max_bytes_is_allowed(self):
+        line = b"x" * 1024
+        reader = CappedLineReader(io.BytesIO(line + b"\n"))
+        self.assertEqual(reader.read_line(1024), ("x" * 1024, False))
+
+    def test_serve_stdio_rejects_overlong_and_continues(self):
+        payload = b'{"jsonrpc":"2.0","id":1,"method":"initialize"}\n'
+        pad = b" " * (MCP_MAX_LINE + 1)
+        stdin = io.BytesIO(payload + pad + b"\n" + payload + b'   \n')
+        stdout = io.StringIO()
+        serve_stdio(stdin, stdout)
+        lines = stdout.getvalue().splitlines()
+        self.assertEqual(len(lines), 3)
+        self.assertIn('"protocolVersion"', lines[0])
+        self.assertIn('"code":-32600', lines[1])
+        self.assertIn(f"line exceeds {MCP_MAX_LINE} bytes", lines[1])
+        self.assertIn('"protocolVersion"', lines[2])
+
+    def test_serve_stdio_blank_line_produces_no_output(self):
+        stdin = io.BytesIO(b"   \n" + b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n')
+        stdout = io.StringIO()
+        serve_stdio(stdin, stdout)
+        lines = stdout.getvalue().splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertIn('"tools":[', lines[0])
+
+    def test_serve_stdio_supports_binary_stdout(self):
+        stdin = io.BytesIO(b'{"jsonrpc":"2.0","id":1,"method":"initialize"}\n')
+        stdout = io.BytesIO()
+        serve_stdio(stdin, stdout)
+        self.assertIn(b'"protocolVersion"', stdout.getvalue())
+
+
+class CliTests(unittest.TestCase):
+    """`savvy mcp` dispatch and help/unknown-command surfaces."""
+
+    def test_mcp_dispatch_calls_serve_stdio(self):
+        with mock.patch("savvy.mcp_server.serve_stdio") as served:
+            code = cli.main(["mcp"])
+        served.assert_called_once_with()
+        self.assertEqual(code, 0)
+
+    def test_help_lists_mcp(self):
+        for flag in ("-h", "--help", "help"):
+            with self.subTest(flag=flag):
+                out = io.StringIO()
+                with mock.patch("sys.stdout", new=out):
+                    code = cli.main([flag])
+                self.assertEqual(code, 0)
+                self.assertIn("| mcp]", out.getvalue())
+
+    def test_unknown_command_lists_mcp(self):
+        out = io.StringIO()
+        with mock.patch("sys.stdout", new=out):
+            code = cli.main(["nope"])
+        self.assertEqual(code, 2)
+        self.assertIn("unknown command: nope", out.getvalue())
+        self.assertIn("mcp", out.getvalue())
+
+    def test_mcp_extra_args_still_serve(self):
+        with mock.patch("savvy.mcp_server.serve_stdio") as served:
+            code = cli.main(["mcp", "--ignored"])
+        served.assert_called_once_with()
+        self.assertEqual(code, 0)
+
+
+class SubprocessLoopbackTests(unittest.TestCase):
+    """Real stdio loopback: `python -m savvy.mcp_server` via McpClient."""
+
+    @classmethod
+    def setUpClass(cls):
+        env = dict(os.environ)
+        src = str(ROOT / "src")
+        existing = env.get("PYTHONPATH", "")
+        if src not in existing.split(os.pathsep):
+            env["PYTHONPATH"] = src + (os.pathsep + existing if existing else "")
+        cls.env = env
+
+    def _client(self) -> McpClient:
+        transport = StdioTransport(
+            [sys.executable, "-m", "savvy.mcp_server"], timeout=30
+        )
+        self.addCleanup(transport.close)
+        return McpClient(transport, "savvy-python")
+
+    def test_initialize_list_and_call(self):
+        client = self._client()
+        result = client.initialize()
+        self.assertEqual(result["serverInfo"]["name"], "savvy")
+        self.assertEqual(result["protocolVersion"], "2024-11-05")
+
+        tools = client.list_tools()
+        self.assertEqual([tool["name"] for tool in tools], TOOL_NAMES)
+
+        text = client.call_tool("savvy_observe", {})
+        self.assertIn("dry-run observe: scope=screen; no capture in core", text)
+        text = client.call_tool("savvy_act", {"action": {"kind": "click"}})
+        self.assertIn("dry-run act: kind=click", text)
+        text = client.call_tool("savvy_decide", {"question": "should I delete this file"})
+        self.assertIn("speech_for_me=false", text)
+        self.assertIn("is_risky=true", text)
+
+    def test_unicode_survives_the_round_trip(self):
+        client = self._client()
+        client.initialize()
+        text = client.call_tool("savvy_plan", {"intent": "café ✓ plan"})
+        self.assertIn("dry-run plan for: café ✓ plan", text)
+
+    def test_cli_main_mcp_subprocess(self):
+        # `savvy.cli.main(["mcp"])` must serve the same protocol.
+        proc = subprocess.run(
+            [sys.executable, "-c",
+             "from savvy.cli import main; raise SystemExit(main(['mcp']))"],
+            input='{"jsonrpc":"2.0","id":7,"method":"initialize"}\n',
+            capture_output=True, text=True, encoding="utf-8", env=self.env,
+            cwd=str(ROOT), timeout=30,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn('"id":7', proc.stdout)
+        self.assertIn('"protocolVersion":"2024-11-05"', proc.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

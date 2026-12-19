@@ -1,4 +1,4 @@
-"""Savvy CLI: `doctor` environment checks and `demo` offline proof. No clicks by default."""
+"""Savvy CLI: `doctor` environment checks, `demo` offline proof, `mcp` stdio server. No clicks by default."""
 from __future__ import annotations
 
 import argparse
@@ -64,10 +64,15 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_doctor(args[1:])
     if args[0] == "demo":
         return _cmd_demo(args[1:])
-    if args[0] in ("-h", "--help", "help"):
-        print("usage: savvy [doctor [--fix] [--json] | demo [--out DIR] [--quiet]]")
+    if args[0] == "mcp":
+        from .mcp_server import serve_stdio
+
+        serve_stdio()
         return 0
-    print(f"unknown command: {args[0]} (available: doctor, demo)")
+    if args[0] in ("-h", "--help", "help"):
+        print("usage: savvy [doctor [--fix] [--json] | demo [--out DIR] [--quiet] | mcp]")
+        return 0
+    print(f"unknown command: {args[0]} (available: doctor, demo, mcp)")
     return 2
 
 
