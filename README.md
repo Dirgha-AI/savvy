@@ -138,6 +138,16 @@ The grounding paper, evidence and interactive HTML review copy are in
 [`paper/README.md`](https://github.com/Dirgha-AI/savvy/blob/main/paper/README.md) and
 [`paper/savvy-paper.html`](https://github.com/Dirgha-AI/savvy/blob/main/paper/savvy-paper.html).
 
+## Built with SubQ Savant 1.4
+
+Savvy is an open-source, voice-first computer-use safety layer (Apache-2.0,
+[`dirgha-savvy` on PyPI](https://pypi.org/project/dirgha-savvy/), source at
+[Dirgha-AI/savvy](https://github.com/Dirgha-AI/savvy)). Built primarily with SubQ Savant
+end-to-end across research, coding, LoRA training scripts, evaluation harness, and the
+full companion paper—leveraging long context over the multi-module repo, 36 references,
+and receipt logs in one workspace. Audited and verified by DeepSeek v4.1 Flash 1214 after
+Savant did the work.
+
 ## Documentation
 
 | Document | Contents |
