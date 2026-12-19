@@ -112,5 +112,8 @@ Verified via web search / arXiv abstract fetch (titles, authors, IDs) or HTTP 20
 - **Training duration has no machine-readable receipt.** 29 minutes ($0.96 L40S, harmonized across §5.4 and Table 4) comes from the project run notes and is corroborated by checkpoint-240 receipts and step arithmetic; the manuscript states this.
 - **`eval.yaml` image count.** `eval.yaml` lists 1,585 images vs 1,581 in receipts (4-image difference unexplained and disclosed).
 - **`main.tex` is not compiled to PDF on this host.** Static checks passed via `scripts/build_paper.mjs`, but a real LaTeX compile (Overleaf or local TeX) and visual check are still required before arXiv upload.
-- **PDF review copy note.** `savvy-paper.html` is regenerated from the finalized `savvy-paper.md`; `savvy-paper.pdf` remains from the prior pandoc 3.4 + Chrome headless build because no LaTeX/pandoc binary is installed in this container.
+- **PDF review copy note.** `savvy-paper.html` is regenerated from `savvy-paper.md`; `savvy-paper.pdf` is compiled from `main.tex` with Tectonic 0.17 (18 pages, 19 Dec 2026) after the humanizer prose pass, and `dist/arxiv-bundle.tar.gz` is rebuilt from the same `main.tex`.
 - **Evidence files are historical project records.** `paper/evidence/` files are copied from the project record; internal planning-doc names were removed where safe, and they are not part of the submitted manuscript.
+## Figures and Gemini-style layout
+
+`paper/figures/figure-1.png` ... `figure-5.png` are rendered from the AI Studio HTML figures and now included in `main.tex` (Figures 1-5). The LaTeX layout follows a clean Gemini-report style: A4, 0.86 in margins, NewTX serif 11 pt, left-aligned 20.5 pt title, unlabelled abstract block, 13 pt bold numbered headings, centred 8 pt running header on pages 2+, page numbers centred, booktabs tables, captions in small bold-label style. `dist/arxiv-bundle.tar.gz` includes `main.tex`, `00README.XXX` and `figures/`.

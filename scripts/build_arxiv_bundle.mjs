@@ -35,8 +35,13 @@ function buildBundle() {
   fs.rmSync(bundleDir, { recursive: true, force: true });
   fs.mkdirSync(bundleDir, { recursive: true });
 
-  // 1. main.tex
+  // 1. main.tex + figures
   fs.copyFileSync(srcTex, path.join(bundleDir, 'main.tex'));
+  const srcFigs = path.join(ROOT, 'paper', 'figures');
+  const dstFigs = path.join(bundleDir, 'figures');
+  fs.mkdirSync(dstFigs, { recursive: true });
+  const figFiles = fs.readdirSync(srcFigs).filter((f) => /\.(png|pdf|jpg)$/i.test(f)).sort();
+  for (const f of figFiles) fs.copyFileSync(path.join(srcFigs, f), path.join(dstFigs, f));
 
   // 2. arXiv 00README.XXX manifest declaring top-level TeX file
   const readmeManifest = `main.tex toplevel\n`;
@@ -48,14 +53,15 @@ function buildBundle() {
     '==============================================',
     'Compile main.tex with pdfLaTeX (TeX Live 2023+ recommended).',
     'Primary category: cs.AI (or cs.SE) | Cross-list: cs.HC',
-    'Check Tables 1-4 margins and all 36 bibliography entries in the compiled PDF.',
+    'Check Tables 1-4, Figures 1-5, and all 36 bibliography entries in the compiled PDF.',
     'See paper/ARXIV-CHECKLIST.md in the repository for the full submission checklist.',
     '',
   ].join('\n');
   fs.writeFileSync(path.join(bundleDir, 'BUILD-AND-SUBMIT.txt'), submitNote, 'utf8');
 
   // 4. SHA-256 checksums for bundled submission files
-  const files = ['main.tex', '00README.XXX', 'BUILD-AND-SUBMIT.txt'];
+  const files = ['main.tex', '00README.XXX', 'BUILD-AND-SUBMIT.txt',
+    ...figFiles.map((f) => `figures/${f}`)];
   const checksumLines = files.map((name) => {
     const digest = sha256(fs.readFileSync(path.join(bundleDir, name)));
     return `${digest}  ${name}`;
@@ -66,7 +72,7 @@ function buildBundle() {
   const archivePath = path.join(ROOT, 'dist', 'arxiv-bundle.tar.gz');
   let archiveCreated = false;
   try {
-    execFileSync('tar', ['-czf', archivePath, '-C', bundleDir, 'main.tex', '00README.XXX'], {
+    execFileSync('tar', ['-czf', archivePath, '-C', bundleDir, 'main.tex', '00README.XXX', 'figures'], {
       stdio: 'pipe',
     });
     archiveCreated = true;
@@ -81,7 +87,7 @@ function buildBundle() {
         bundleDir: 'dist/arxiv-bundle',
         files: [...files, 'SHA256SUMS.txt'],
         archive: archiveCreated ? 'dist/arxiv-bundle.tar.gz' : null,
-        archiveContains: archiveCreated ? ['main.tex', '00README.XXX'] : [],
+        archiveContains: archiveCreated ? ['main.tex', '00README.XXX', 'figures'] : [],
         archiveSha256: archiveCreated ? sha256(fs.readFileSync(archivePath)) : null,
       },
       null,
