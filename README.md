@@ -8,6 +8,8 @@ channel, and records a hash-chained receipt. Verified runs compile into determin
 Savvy is a library and an MCP server, not an app. Two cores implement the same contracts: a
 zero-dependency Rust crate and a stdlib-only Python package.
 
+**Flow:** `intent → perceive → plan → gate → verify → act → receipt → replay`
+
 ## Status
 
 **Developer alpha.** Dry-run is the default. Nothing clicks, types or dispatches until you
@@ -25,10 +27,10 @@ choose a live mode and wire an executor.
 - **Plugs, not shipped runtime.** Device executors (desktop, browser, phone), voice models
   and UI runtime are injected or installed as optional extras. Phone control ships as action
   mapping and an ADB/WDA client; the real device executor is not built. The overlay is an HTML
-  canvas, not yet a native always-on-top window. Signed installers and PyPI publication are
+  canvas, not yet a native always-on-top window. Signed installers and native mobile apps are
   pending.
 
-See [`ROADMAP.md`](ROADMAP.md) for what is still open.
+See [`ROADMAP.md`](https://github.com/Dirgha-AI/savvy/blob/main/ROADMAP.md) for what is still open.
 
 ## Install
 
@@ -38,16 +40,16 @@ Requires Python 3.11 or newer.
 pip install dirgha-savvy
 ```
 
-PyPI publication is not live yet. Until it is, install from source:
+The import package and the command are both `savvy`; the PyPI distribution name is
+`dirgha-savvy`. The plain `savvy` name on PyPI belongs to an unrelated package.
+
+For development, install from source:
 
 ```bash
 git clone https://github.com/Dirgha-AI/savvy.git
 cd savvy
 pip install -e .
 ```
-
-The PyPI distribution name is `dirgha-savvy`; the import package and the command are both
-`savvy`. The plain `savvy` name on PyPI belongs to an unrelated package.
 
 The Rust core has no external dependencies. Build its CLI with a Rust toolchain:
 
@@ -84,7 +86,8 @@ echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' | ./rust/targe
 The MCP command returns one JSON-RPC line with the protocol version, a `tools` capability and
 `serverInfo.name` set to `savvy`.
 
-Library examples and pasted output are in [`docs/quickstart.md`](docs/quickstart.md).
+Library examples and pasted output are in
+[`docs/quickstart.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/quickstart.md).
 
 ## How it works
 
@@ -111,7 +114,8 @@ The core is stdlib-only Python and zero-dependency Rust. Plugs sit at the edges:
 touches a real device, a model, a microphone, the network or a UI is a class implementing a
 protocol, created by name through the plug registry or injected directly. Importing the core
 opens no sockets, starts no audio and loads no model; a missing optional runtime raises an
-error naming the extra. See [`docs/plugs.md`](docs/plugs.md).
+error naming the extra. See
+[`docs/plugs.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/plugs.md).
 
 ## Prior art
 
@@ -121,45 +125,55 @@ gates and human approval, hash-chained logs, record-and-replay, on-device speech
 MCP all predate it. Savvy's contribution is the combination: embeddable stdlib-only and
 zero-dependency cores, a fail-closed gate before action, media- and secret-free receipts
 with replay, pluggable devices and models, and dry-run by default. See
-[`docs/prior-art.md`](docs/prior-art.md) for references and what Savvy does not claim.
+[`docs/prior-art.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/prior-art.md) for
+references and what Savvy does not claim.
+
+## Research
+
+The grounding paper, evidence and interactive HTML review copy are in
+[`paper/README.md`](https://github.com/Dirgha-AI/savvy/blob/main/paper/README.md) and
+[`paper/savvy-paper.html`](https://github.com/Dirgha-AI/savvy/blob/main/paper/savvy-paper.html).
 
 ## Documentation
 
 | Document | Contents |
 |---|---|
-| [`docs/quickstart.md`](docs/quickstart.md) | Commands, library snippets and pasted output |
-| [`docs/architecture.md`](docs/architecture.md) | Layers, governed-step flow, trust boundaries, module reference |
-| [`docs/prior-art.md`](docs/prior-art.md) | Prior art, references and Savvy's distinct contribution |
-| [`docs/plugs.md`](docs/plugs.md) | Plug registry, extension points and packaging third-party plugs |
-| [`docs/devices.md`](docs/devices.md) | Device matrix and the one-grammar device layer |
-| [`docs/browser.md`](docs/browser.md) | Browser control: DOM driver, CDP transport, extension bridge |
-| [`docs/receipts.md`](docs/receipts.md) | Receipt format, verification, schema and trust limits |
-| [`docs/evaluation.md`](docs/evaluation.md) | Evaluation suites and target gates |
-| [`docs/benchmarks.md`](docs/benchmarks.md) | Measured results, receipts and caveats |
-| [`docs/testing.md`](docs/testing.md) | Test commands, CI workflows and acceptance scripts |
-| [`docs/packaging.md`](docs/packaging.md) | Distribution build, SBOM, checksums and PyPI publishing |
-| [`docs/autolabel.md`](docs/autolabel.md) | Auto-labelled desktop grounding rows from a UIA tree and screenshot |
-| [`paper/README.md`](paper/README.md) | Grounding paper draft and evidence |
-| [`ROADMAP.md`](ROADMAP.md) | Pending work and known blockers |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Development setup, style, test expectations and PR checklist |
-| [`SECURITY.md`](SECURITY.md) | Threat model, invariants, limitations and reporting |
-| [`RELEASE.md`](RELEASE.md) | Release build, tag, assets and PyPI steps |
-| [`CHANGELOG.md`](CHANGELOG.md) | Release notes |
-| [`AGENTS.md`](AGENTS.md) | Guide for coding agents working in this repository |
-| [`schema/receipt.schema.json`](schema/receipt.schema.json) | Published receipt contract |
-| [`examples/README.md`](examples/README.md) | Runnable embedding and custom-plug examples |
-| [`extension/README.md`](extension/README.md) | Optional Chrome extension bridge |
-| [`shell/README.md`](shell/README.md) | Render-only overlay canvas |
-| [`datasets/README.md`](datasets/README.md) | Bundled dataset notes and rules |
+| [`docs/quickstart.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/quickstart.md) | Commands, library snippets and pasted output |
+| [`docs/architecture.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/architecture.md) | Layers, governed-step flow, trust boundaries, module reference |
+| [`docs/prior-art.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/prior-art.md) | Prior art, references and Savvy's distinct contribution |
+| [`docs/plugs.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/plugs.md) | Plug registry, extension points and packaging third-party plugs |
+| [`docs/devices.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/devices.md) | Device matrix and the one-grammar device layer |
+| [`docs/browser.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/browser.md) | Browser control: DOM driver, CDP transport, extension bridge |
+| [`docs/receipts.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/receipts.md) | Receipt format, verification, schema and trust limits |
+| [`docs/evaluation.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/evaluation.md) | Evaluation suites and target gates |
+| [`docs/benchmarks.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/benchmarks.md) | Measured results, receipts and caveats |
+| [`docs/testing.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/testing.md) | Test commands, CI workflows and acceptance scripts |
+| [`docs/packaging.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/packaging.md) | Distribution build, SBOM, checksums and PyPI publishing |
+| [`docs/autolabel.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/autolabel.md) | Auto-labelled desktop grounding rows from a UIA tree and screenshot |
+| [`paper/README.md`](https://github.com/Dirgha-AI/savvy/blob/main/paper/README.md) | Grounding paper, evidence and review copy |
+| [`ROADMAP.md`](https://github.com/Dirgha-AI/savvy/blob/main/ROADMAP.md) | Pending work and known blockers |
+| [`CONTRIBUTING.md`](https://github.com/Dirgha-AI/savvy/blob/main/CONTRIBUTING.md) | Development setup, style, test expectations and PR checklist |
+| [`SECURITY.md`](https://github.com/Dirgha-AI/savvy/blob/main/SECURITY.md) | Threat model, invariants, limitations and reporting |
+| [`RELEASE.md`](https://github.com/Dirgha-AI/savvy/blob/main/RELEASE.md) | Release build, tag, assets and PyPI steps |
+| [`CHANGELOG.md`](https://github.com/Dirgha-AI/savvy/blob/main/CHANGELOG.md) | Release notes |
+| [`AGENTS.md`](https://github.com/Dirgha-AI/savvy/blob/main/AGENTS.md) | Guide for coding agents working in this repository |
+| [`schema/receipt.schema.json`](https://github.com/Dirgha-AI/savvy/blob/main/schema/receipt.schema.json) | Published receipt contract |
+| [`examples/README.md`](https://github.com/Dirgha-AI/savvy/blob/main/examples/README.md) | Runnable embedding and custom-plug examples |
+| [`extension/README.md`](https://github.com/Dirgha-AI/savvy/blob/main/extension/README.md) | Optional Chrome extension bridge |
+| [`shell/README.md`](https://github.com/Dirgha-AI/savvy/blob/main/shell/README.md) | Render-only overlay canvas |
+| [`datasets/README.md`](https://github.com/Dirgha-AI/savvy/blob/main/datasets/README.md) | Bundled dataset notes and rules |
 
 ## Contributing, security and licence
 
 **Contributing.** Keep the gate fail-closed: a new device or channel needs a test and a
-receipt; never put secrets or media into receipts. See [`CONTRIBUTING.md`](CONTRIBUTING.md)
-and [`docs/testing.md`](docs/testing.md).
+receipt; never put secrets or media into receipts. See
+[`CONTRIBUTING.md`](https://github.com/Dirgha-AI/savvy/blob/main/CONTRIBUTING.md) and
+[`docs/testing.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/testing.md).
 
 **Security.** Report vulnerabilities privately through GitHub Security Advisories; never open
-a public issue. Read [`SECURITY.md`](SECURITY.md) for the threat model and known limitations.
+a public issue. Read
+[`SECURITY.md`](https://github.com/Dirgha-AI/savvy/blob/main/SECURITY.md) for the threat model
+and known limitations.
 
 **Licence.** Apache-2.0. Third-party model and dataset licences are recorded in the catalogs
 and dataset cards.
