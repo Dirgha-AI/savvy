@@ -31,6 +31,7 @@ LAZY_MODULES = (
     "savvy.voice_local",
     "savvy.drivers.uia",
     "savvy.exec_cli",
+    "savvy.phone_executor",
 )
 
 
@@ -178,6 +179,7 @@ class DefaultRegistryTests(unittest.TestCase):
             "decider": ["rules"],
             "driver": ["uia"],
             "exec": ["cli-hub"],
+            "phone": ["android-adb", "ios-wda"],
             "stt": ["faster-whisper"],
             "tts": ["phonon-31m"],
         })

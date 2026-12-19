@@ -157,6 +157,18 @@ def _cli_hub_executor(*args, **kwargs):
     return CliHubExecutor(*args, **kwargs)
 
 
+def _phone_adb(*args, **kwargs):
+    from .phone_executor import AndroidPhoneExecutor
+
+    return AndroidPhoneExecutor(*args, **kwargs)
+
+
+def _phone_wda(*args, **kwargs):
+    from .phone_executor import WdaPhoneExecutor
+
+    return WdaPhoneExecutor(*args, **kwargs)
+
+
 #: ``(kind, name, lazy factory)`` for the built-ins that exist today.
 _BUILTINS = (
     ("decider", "rules", _rules_decider),
@@ -164,6 +176,8 @@ _BUILTINS = (
     ("tts", "phonon-31m", _phonon_tts),
     ("driver", "uia", _uia_driver),
     ("exec", "cli-hub", _cli_hub_executor),
+    ("phone", "android-adb", _phone_adb),
+    ("phone", "ios-wda", _phone_wda),
 )
 
 

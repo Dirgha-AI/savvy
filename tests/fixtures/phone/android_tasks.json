@@ -1,0 +1,55 @@
+{
+  "platform": "android",
+  "ui_fixture": "android_ui.xml",
+  "screenshot_fixture": "screenshot.png",
+  "tasks": [
+    {
+      "id": "android-observe-tap-save",
+      "description": "Observe the UI dump, then tap the Save button by name.",
+      "steps": [
+        {"kind": "observe"},
+        {"kind": "tap", "target": "Save"}
+      ],
+      "expect_statuses": ["executed", "executed"],
+      "expect_commands": ["uiautomator dump", "input tap 975 2260"]
+    },
+    {
+      "id": "android-screenshot",
+      "description": "Capture a screenshot into a hashed artifact.",
+      "steps": [
+        {"kind": "screenshot"}
+      ],
+      "expect_statuses": ["executed"],
+      "expect_commands": ["screencap"]
+    },
+    {
+      "id": "android-focus-search-type",
+      "description": "Focus the Search field by name and type a query.",
+      "steps": [
+        {"kind": "type", "text": "weather", "target": "Search"}
+      ],
+      "expect_statuses": ["executed"],
+      "expect_commands": ["input tap 540 260", "input text 'weather'"]
+    },
+    {
+      "id": "android-swipe-back",
+      "description": "Swipe with normalized coordinates, then send the back key event.",
+      "steps": [
+        {"kind": "swipe", "target": "500,800,500,200,400"},
+        {"kind": "keyevent", "text": "back"}
+      ],
+      "expect_statuses": ["executed", "executed"],
+      "expect_commands": ["input swipe 540 1920 540 480 400", "input keyevent 4"]
+    },
+    {
+      "id": "android-launch-home",
+      "description": "Launch an app package, then press home.",
+      "steps": [
+        {"kind": "launch", "text": "com.example.notes"},
+        {"kind": "keyevent", "text": "home"}
+      ],
+      "expect_statuses": ["executed", "executed"],
+      "expect_commands": ["monkey -p com.example.notes", "input keyevent 3"]
+    }
+  ]
+}

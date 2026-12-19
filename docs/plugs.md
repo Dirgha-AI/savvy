@@ -47,7 +47,8 @@ registry.describe()         # {'stt': ['word-count']}
 registry.unregister("stt", "word-count")               # True if it existed
 
 default_registry()  # decider/rules, stt/faster-whisper, tts/phonon-31m,
-                    # driver/uia, exec/cli-hub - all lazy
+                    # driver/uia, exec/cli-hub, phone/android-adb,
+                    # phone/ios-wda - all lazy
 register_entry_points(registry)  # add installed savvy.plug.<kind> entry points
 ```
 
@@ -79,7 +80,14 @@ tree.
 | `browser` | `savvy.browser_dom.Transport` (`call(method, params) -> dict`) | `FakeTransport`; `PlaywrightTransport` | `src/savvy/browser_dom.py` |
 | `verifier` | `savvy.click_verify.Verifier` (`verify(point, element) -> Verdict`) | `GeometryVerifier`; `ModelVerifier`; `CompositeVerifier` | `src/savvy/click_verify.py` |
 | `executor` | `savvy.actuator.DeviceExecutor` (`run(command) -> str`) | none in-tree - `Actuator` dispatches to it | `src/savvy/actuator.py` |
+| `phone` | `savvy.phone_executor` (`act(action, approval) -> PhoneOutcome`) | `phone/android-adb` -> `AndroidPhoneExecutor`; `phone/ios-wda` -> `WdaPhoneExecutor` | `src/savvy/phone_executor.py` |
 | `probe` | `savvy.envrisk.StateProbe` (`state() -> State`) | none in-tree - a sandbox implements it | `src/savvy/envrisk.py` |
+
+The `phone/android-adb` and `phone/ios-wda` factories take the transport as
+their first argument (`AdbRunner` / `HttpTransport`), plus optional `serial`,
+`session_id`, `receipts`, `mode` and `artifact_store` keyword arguments. With no
+transport they build the lazy defaults (`SubprocessAdbRunner`, `UrllibTransport`),
+which stay inert until a live action dispatches. Dry-run is the default mode.
 
 There is a second, injection-only route: `savvy.api.Savvy` takes plugs directly
 as constructor arguments (`decider`, `observer`, `planner`, `actuator_executor`,
