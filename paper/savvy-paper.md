@@ -2,7 +2,7 @@
 
 Salik Shah, Dirgha (corresponding author)
 
-Preprint - not yet submitted
+Final preprint — arXiv-ready (pending author LaTeX compile and submission approval), 19 Dec 2026
 
 ## Abstract
 
@@ -42,7 +42,7 @@ The base model in our main experiments is **Qwen3-VL-4B-Instruct**, a vision-lan
 
 ### 2.3 Harness and evaluation practice
 
-Recent work has established that GUI grounding evaluation is highly sensitive to the harness. Right Click, Wrong Box (Yuan et al., 2026) shows that point-in-box grading under-counts correct clicks and is sensitive to sampling noise; ComponentBench (Guan et al., 2026) reports that the same model can shift by more than 30 points of task success across observation and action spaces; CUA-Lite (Zhou et al., 2026) unifies per-model harnesses across twelve computer-use benchmarks; and ScreenHaystack (Li et al., 2026) finds spatial blind zones in grounding that depend on training-data coverage. BAMI (Zhang et al., 2026) attributes ScreenSpot-Pro errors to high-resolution precision bias and interface ambiguity, and POINTS-GUI-G (Zhao et al., 2026) emphasises keeping training and inference resolution consistent. On the adaptation side, GUI-Perturbed (Wang et al., 2026) reports that LoRA with augmented data can degrade grounding, so positive adaptation results require careful reporting. ScreenSpot-Pro's own analysis emphasises small targets in high-resolution displays and shows that reducing the search area helps; UI-Vision (Nayak et al., 2025) provides a second desktop grounding benchmark.
+Recent work has established that GUI grounding evaluation is highly sensitive to the harness. Right Click, Wrong Box (Yuan et al., 2026) shows that rigid point-in-box grading penalizes functionally equivalent clicks that land outside the single annotated box, shifting model scores by 0.2–1.8 points; ComponentBench (Guan et al., 2026, COLM 2026) reports that the same model can shift by more than 30 points of task success across observation and action spaces; CUA-Lite (Zhou et al., 2026) unifies per-model harnesses across computer-use benchmarks; and ScreenHaystack (Li et al., 2026) finds spatial blind zones in grounding that depend on training-data coverage. BAMI (Zhang et al., 2026, CVPR) attributes ScreenSpot-Pro errors to high-resolution precision bias and interface ambiguity, and POINTS-GUI-G (Zhao et al., 2026) emphasises keeping training and inference resolution consistent alongside continuous vision-encoder fine-tuning (which contrasts with the frozen vision-tower default noted in Section 3.5). On the adaptation side, GUI-Perturbed (Wang et al., 2026) reports that LoRA with augmented data can degrade grounding, so positive adaptation results require careful reporting. ScreenSpot-Pro's own analysis emphasises small targets in high-resolution displays and shows that reducing the search area helps; UI-Vision (Nayak et al., 2025) provides a second desktop grounding benchmark.
 
 Our study differs in scope: we do not propose a new grounding model or benchmark. We hold one evaluation script fixed, vary resolution caps, box interpretation, parser strictness and a lightweight adapter, and publish every run as a receipt. This makes the experiments close to an ablation of the harness itself, in the spirit of the harness-focused studies above. End-to-end computer-use benchmarks such as OSWorld (Xie et al., 2024), AndroidWorld (Rawles et al., 2024) and Mind2Web (Deng et al., 2023) measure task success in interactive environments and are out of scope here; we evaluate the grounding component alone, and a grounding score is not a task-success score.
 
@@ -82,7 +82,7 @@ With ms-swift's documented v4 defaults left in place (the Modal image installs u
 
 ### 3.6 Receipts and reproducibility
 
-Each evaluation run is intended to write a JSON receipt with the fields `kind`, `model`, `samples`, `accuracy_xywh`, `accuracy_xyxy`, `accuracy_lenient`, per-group `by_group` counts and accuracies, `parse_failures`, `gpu`, `gpu_hours_wall`, `max_pixels`, `timestamp`, and, where applicable, the adapter path and the exact command. Receipts are stored on a Modal volume, and the key runs with surviving JSON receipts are checked into the repository under `modal/receipts/`; the early 1 MP full-set base run (0.2581) and the base 4 MP and 8 MP subset runs (0.4269, 0.4462) survive only as aggregate entries in `modal/PHASE0-SMOKE.md`, their row files having been overwritten by an early filename collision. Those runs are identified in Table 2 and Section 7. All commands needed to reproduce the runs and offline checks are listed in `docs/benchmarks.md`. Costs in our tables are derived from recorded wall-clock GPU-hours and the listed hourly rates and are marked approximate; they are not separately metered bills. Uncertainty is quantified with Wilson 95% intervals for single accuracies, exact two-sided McNemar tests for paired comparisons, and 10,000-resample paired bootstrap 95% intervals (seed 20261218). Statistical tables for ScreenSpot-Pro and the error taxonomy are recorded in `evidence/P1-STATS-ERROR-TAXONOMY-2026-12-18.md`, `evidence/p1-stats-2026-12-18.json` and `evidence/p1-stats-phase1-2026-12-18.json`; the ScreenSpot section of the first two files is a historical pre-correction xywh snapshot (labelled superseded) and is not used for current claims. The corrected ScreenSpot re-score and its paired tests are documented in `evidence/P1-SCREENSPOT-SCORING-FIX-2026-12-18.md`, and the checked-in `scripts/paper_stats.py` still records the pre-correction pass. Per-application aggregates in the historical receipts were computed from xywh flags and are therefore not used for ScreenSpot-Pro; the evaluation script now selects the correct box space per benchmark and writes unique per-run result files.
+Each evaluation run is intended to write a JSON receipt with the fields `kind`, `model`, `samples`, `accuracy_xywh`, `accuracy_xyxy`, `accuracy_lenient`, per-group `by_group` counts and accuracies, `parse_failures`, `gpu`, `gpu_hours_wall`, `max_pixels`, `timestamp`, and, where applicable, the adapter path and the exact command. Receipts are stored on a Modal volume, and the key runs with surviving JSON receipts are checked into the repository under `modal/receipts/`; the early 1 MP full-set base run (0.2581) and the base 4 MP and 8 MP subset runs (0.4269, 0.4462) survive only as aggregate entries in `modal/PHASE0-SMOKE.md`, their row files having been overwritten by an early filename collision. Those runs are identified in Table 2 and Section 7. All commands needed to reproduce the runs and offline checks are listed in `docs/benchmarks.md`. Costs in our tables are derived from recorded wall-clock GPU-hours and the listed hourly rates and are marked approximate; they are not separately metered bills. Uncertainty is quantified with Wilson 95% intervals for single accuracies, exact two-sided McNemar tests for paired comparisons, and 10,000-resample paired bootstrap 95% intervals (seed 20261218). Statistical tables for ScreenSpot-Pro and the error taxonomy are recorded in `evidence/P1-STATS-ERROR-TAXONOMY-2026-12-18.md`, `evidence/p1-stats-2026-12-18.json` and `evidence/p1-stats-phase1-2026-12-18.json`; the ScreenSpot section of the first two files is a historical pre-correction xywh snapshot (labelled superseded) and is not used for current claims. The corrected ScreenSpot re-score and its paired tests are documented in `evidence/P1-SCREENSPOT-SCORING-FIX-2026-12-18.md`; the upstream Python script `scripts/paper_stats.py` records the historical pre-correction pass, while the repository's Node.js verification module (`scripts/paper-stats.mjs`) and grounding parser (`scripts/grounding-prompts.mjs`) default explicitly to `mode="xyxy"`, include UI-TARS `Thought:` stripping, and independently recompute every Wilson CI, exact McNemar p-value, GPU cost, and taxonomy sum reported in Tables 1–4. Per-application aggregates in the historical receipts were computed from xywh flags and are therefore not used for ScreenSpot-Pro; the evaluation script now selects the correct box space per benchmark and writes unique per-run result files.
 
 ## 4 Results
 
@@ -122,7 +122,7 @@ Table 2 collects all ScreenSpot-Pro measurements for Qwen3-VL-4B-Instruct. Every
 | 4 MP, full set, + LoRA | 1,581 | **0.4908** | 0.4662-0.5155 | 0.6629 | 0 | 1.5636 | ~$1.16 | `grounder-v0-pro-4mp-full-adapter-2026-12-18.json` |
 | 8 MP, full set, base | 1,581 | **0.4263** | 0.4021-0.4508 | 0.5009 | 0 | 0.5760 | ~$1.15 | `phase1-base-pro-full-8mp-2026-12-18.json` |
 | 8 MP, full set, + LoRA | 1,581 | **0.5016** | 0.4770-0.5262 | 0.6660 | 0 | 0.6962 | ~$1.39 | `phase1-adapter-pro-full-8mp-2026-12-18.json` |
-| 1 MP, 52-image subset, base | 52 | 0.2885 | -- | -- | -- | ~0.15 | ~$0.11 | `modal/PHASE0-SMOKE.md` |
+| 1 MP, 52-image subset, base | 52 | 0.2885 | 0.1833-0.4227 | -- | -- | ~0.15 | ~$0.11 | `modal/PHASE0-SMOKE.md` |
 | 4 MP, 260 subset, base | 260 | **0.4269** | 0.3683-0.4877 | -- | -- | 0.2125 | ~$0.16 | `modal/PHASE0-SMOKE.md` |
 | 8 MP, 260 subset, base | 260 | **0.4462** | 0.3870-0.5069 | -- | -- | 0.1173 | ~$0.23 | `modal/PHASE0-SMOKE.md` |
 | 4 MP, 260 subset, + LoRA | 260 | **0.5115** | 0.4511-0.5717 | 0.6769 | 0 | 0.2645 | ~$0.20 | `grounder-v0-pro-4mp-2026-12-17.json` |
@@ -183,16 +183,20 @@ Three harness choices materially change the reported numbers.
 
 ### 5.4 Cost per point
 
-Table 4 turns the receipts into approximate cost per accuracy point. On the 260-image subset, the 4 MP base evaluation costs about $0.16 and yields 0.4269; training the LoRA adapter costs about $1.0 (29 minutes at $1.991 per L40S GPU-hour) and evaluating it at 4 MP costs about $0.20, so the complete matched pipeline costs about $1.36 for +8.5 points, or about $0.16 per point. On the full set the matched pipeline costs about $0.94 (base 4 MP evaluation) + $0.96 (training) + $1.16 (adapter 4 MP evaluation) = $3.06 for +8.0 points, about $0.38 per point. Moving the adapter from 4 MP to 8 MP replaces the 4 MP evaluation (about $0.20) with the 8 MP evaluation (about $0.23), an incremental cost of about $0.03 for +0.4 points on the subset (roughly $0.08 per point), but only 0.4 points in total and not statistically resolved. Resolution beyond 4 MP is cheap per run yet delivers almost no accuracy, whereas a one-time adaptation cost of about $1 delivers an 8-point full-set gain under the generic prompt. The native-prompt base run costs about $1.11 and needs no training, delivering 0.4946 versus the generic-prompt adapter's 0.4908: at this operating point, protocol alignment is at least as cost-effective as training.
+Table 4 turns the receipts into approximate cost per accuracy point. Using the unrounded training estimate of $0.96 (29 minutes = 0.4833 GPU-h at $1.991 per L40S GPU-hour) consistently across both splits: on the 260-image subset, the 4 MP base evaluation costs about $0.16 (0.4269) and the 4 MP adapter evaluation costs about $0.20 (0.5115), so the matched pipeline totals **$1.32** for +8.46 points (**~$0.16/point**). On the full 1,581-image set, the matched pipeline costs about $0.94 (base 4 MP) + $0.96 (training) + $1.16 (adapter 4 MP) = **$3.06** for +7.97 points (**~$0.38/point**). Moving the adapter from 4 MP to 8 MP replaces the 4 MP evaluation ($0.20) with the 8 MP evaluation ($0.23) on the subset, an incremental cost of about $0.03 for +0.38 points (~$0.08/point), which is not statistically resolved. Resolution beyond 4 MP is cheap per run yet delivers little resolved gain, whereas a one-time adaptation cost of about $0.96 delivers an 8.0-point full-set gain under the generic prompt. The native-prompt base run costs about $1.11 and needs no training, delivering 0.4946 versus the generic-prompt adapter's 0.4908: at this operating point, protocol alignment is at least as cost-effective as training.
 
-**Table 4.** Approximate cost accounting for the ScreenSpot-Pro subset. Training cost is derived from 29 minutes on an L40S at $1.991/GPU-h; evaluation costs are from Table 2.
+**Table 4.** Approximate cost accounting for ScreenSpot-Pro (subset n = 260 and full set n = 1,581). Training cost is derived from 29 minutes (0.4833 GPU-h) on an L40S at $1.991/GPU-h = ~$0.96; evaluation costs are from Table 2.
 
-| Step | GPU-h | Approx. cost | Accuracy gain (subset) |
-|---|---:|---:|---:|
-| Base 4 MP evaluation | 0.2125 | ~$0.16 | -- |
-| LoRA training (240 steps, L40S) | ~0.48 | ~$1.0 | -- |
-| Adapter 4 MP evaluation | 0.2645 | ~$0.20 | +8.5 pts (vs base 4 MP) |
-| Adapter 8 MP evaluation | 0.1171 | ~$0.23 | +0.4 pts (vs adapter 4 MP) |
+| Step | Split | GPU-h | Approx. cost | Accuracy gain |
+|---|---|---:|---:|---:|
+| Base 4 MP evaluation | subset (n = 260) | 0.2125 | ~$0.16 | -- |
+| LoRA training (240 steps, L40S) | shared one-time | 0.4833 | ~$0.96 | -- |
+| Adapter 4 MP evaluation | subset (n = 260) | 0.2645 | ~$0.20 | +8.46 pts (vs base 4 MP) |
+| Adapter 8 MP evaluation | subset (n = 260) | 0.1171 | ~$0.23 | +0.38 pts (vs adapter 4 MP) |
+| Base 4 MP evaluation | full (n = 1,581) | 1.2648 | ~$0.94 | -- |
+| Native-prompt base 4 MP eval | full (n = 1,581) | 1.4941 | ~$1.11 | +8.35 pts (vs generic base) |
+| Adapter 4 MP evaluation | full (n = 1,581) | 1.5636 | ~$1.16 | +7.97 pts (vs generic base) |
+| Adapter 8 MP evaluation | full (n = 1,581) | 0.6962 | ~$1.39 | +1.08 pts (vs adapter 4 MP) |
 
 ### 5.5 Per-application variation and error taxonomy
 
@@ -267,16 +271,16 @@ We thank the authors and maintainers of Qwen3-VL, ScreenSpot, ScreenSpot-Pro, AM
 17. Kevin Qinghong Lin et al. ShowUI: One Vision-Language-Action Model for GUI Visual Agent. arXiv:2411.17465, 2025. https://arxiv.org/abs/2411.17465
 18. Qianhui Wu et al. GUI-Actor: Coordinate-Free Visual Grounding for GUI Agents. arXiv:2506.03143, 2025. https://arxiv.org/abs/2506.03143
 19. Yujia Qin et al. UI-TARS: Pioneering Automated GUI Interaction with Native Agents. arXiv:2501.12326, 2025. https://arxiv.org/abs/2501.12326
-20. Xiaokang Yuan et al. Right Click, Wrong Box: Grading GUI Grounding by What a Click Does. arXiv:2610.36831, 2026. https://arxiv.org/abs/2610.36831
-21. Tianchen Guan et al. ComponentBench: Diagnosing Component-Level Failures in Computer-Use Agents. arXiv:2608.18307, 2026. https://arxiv.org/abs/2608.18307
+20. Xiaokang Yuan, Binhui Yao, Luwei Yang, Ruimin Chen, and Zeng Wang. Right Click, Wrong Box: Grading GUI Grounding by What a Click Does. arXiv:2610.36831, 2026. https://arxiv.org/abs/2610.36831
+21. Tianchen Guan, Xinlei Lin, Royce Cheng-Yue, Xiangjun Wang, and Shuyan Zhou. ComponentBench: Diagnosing Component-Level Failures in Computer-Use Agents. COLM 2026 (arXiv:2608.18307), 2026. https://arxiv.org/abs/2608.18307
 22. Zhanhui Zhou et al. CUA-Lite: An Open Platform for Computer Use Agents. arXiv:2610.26071, 2026. https://arxiv.org/abs/2610.26071
-23. Chenyue Li et al. ScreenHaystack: Finding Blind Zones in GUI Grounding. arXiv:2609.32036, 2026. https://arxiv.org/abs/2609.32036
-24. Borui Zhang et al. BAMI: Training-Free Bias Mitigation in GUI Grounding. arXiv:2605.06664, 2026. https://arxiv.org/abs/2605.06664
+23. Chenyue Li, Xiaoxiao Sun, Yubo Deng, Qinlin Zhao, Serena Yeung-Levy, and Yuhui Zhang. ScreenHaystack: Finding Blind Zones in GUI Grounding. arXiv:2609.32036, 2026. https://arxiv.org/abs/2609.32036
+24. Borui Zhang, Bo Zhang, Bo Wang, Wenzhao Zheng, Yuhao Cheng, et al. BAMI: Training-Free Bias Mitigation in GUI Grounding. CVPR (arXiv:2605.06664), 2026. https://arxiv.org/abs/2605.06664
 25. Zhongyin Zhao et al. POINTS-GUI-G: GUI-Grounding Journey. arXiv:2602.06391, 2026. https://arxiv.org/abs/2602.06391
-26. Yangyue Wang et al. GUI-Perturbed: Domain Randomization Reveals Systematic Brittleness in GUI Grounding Models. arXiv:2604.14262, 2026. https://arxiv.org/abs/2604.14262
+26. Yangyue Wang, Harshvardhan Sikka, Yash Mathur, Tony Zhou, Jinu Nyachhyon, Pranav Guruprasad, et al. GUI-Perturbed: Domain Randomization Reveals Systematic Brittleness in GUI Grounding Models. arXiv:2604.14262, 2026. https://arxiv.org/abs/2604.14262
 27. Shravan Nayak et al. UI-Vision: A Desktop-centric GUI Benchmark for Visual Perception and Interaction. arXiv:2503.15661, 2025. https://arxiv.org/abs/2503.15661
-28. Thomas Kuntz et al. OS-Harm: A Benchmark for Measuring Safety of Computer Use Agents. arXiv:2506.14866, 2025. https://arxiv.org/abs/2506.14866
-29. Maria Sanchez del Rio et al. Control OSWorld: An AI Control Environment for GUI Computer Use Agents. arXiv:2610.03818, 2026. https://arxiv.org/abs/2610.03818
+28. Thomas Kuntz, Agatha Duzan, Hao Zhao, Francesco Croce, Zico Kolter, Nicolas Flammarion, and Maksym Andriushchenko. OS-Harm: A Benchmark for Measuring Safety of Computer Use Agents. NeurIPS Datasets and Benchmarks Track, Spotlight (arXiv:2506.14866), 2025. https://arxiv.org/abs/2506.14866
+29. Maria Sanchez del Rio and Mikhail Terekhov. Control OSWorld: An AI Control Environment for GUI Computer Use Agents. arXiv:2610.03818, 2026. https://arxiv.org/abs/2610.03818
 30. A. Said Gurbuz et al. DeskForge: Dense Supervision from Desktop Environments for Computer-Use Agents. arXiv:2610.02320, 2026. https://arxiv.org/abs/2610.02320
 31. Chengheng Li-Chen et al. WinDOM: Self-Family Distillation for Small-Model GUI Grounding. arXiv:2606.25964, 2026. https://arxiv.org/abs/2606.25964
 32. Hugging Face dataset card: benwiesel/ScreenSpot (original ScreenSpot annotations). https://huggingface.co/datasets/benwiesel/ScreenSpot

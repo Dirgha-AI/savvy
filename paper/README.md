@@ -8,7 +8,8 @@ The manuscript reports receipted GUI-grounding harness experiments on ScreenSpot
 
 - `savvy-paper.md` - manuscript source (Markdown); verified evidence only.
 - `main.tex` - arXiv-ready LaTeX source mirroring the Markdown manuscript. **Not compiled on this host** (no LaTeX installation); compile on Overleaf or a local TeX install and check tables and references render.
-- `savvy-paper.html`, `savvy-paper.pdf` - **review copies generated from the current Markdown** with pandoc 3.4 and Chrome headless (regenerated after the 19 Dec 2026 editorial pass). `main.tex` remains the canonical arXiv source pending a LaTeX compile.
+- `savvy-paper.html` - **review copy regenerated directly from the finalized `savvy-paper.md`** via `scripts/build_paper.mjs` (Node.js zero-dep Markdown→HTML renderer with safe HTML escaping and `paper.css`). Includes links to `main.tex`, `savvy-paper.md`, `ARXIV-CHECKLIST.md`, and the stats audit script (`scripts/paper-stats.mjs`).
+- `savvy-paper.pdf` - **prior pandoc 3.4 + Chrome headless PDF snapshot** retained from before the final reference/cost edits (no LaTeX/pandoc binary is installed in this container). Regenerate from `main.tex` or `savvy-paper.html` on a host with TeX or headless Chrome before submission.
 - `paper.css` - print stylesheet for the review copies.
 - `evidence/` - evidence documents and statistics JSON copied from the project record:
   - `P1-PHASE1-RESULTS-2026-12-18.md`
@@ -79,18 +80,37 @@ Verified via web search / arXiv abstract fetch (titles, authors, IDs) or HTTP 20
 - Dataset cards (HTTP 200): https://huggingface.co/datasets/likaixin/ScreenSpot-Pro, https://huggingface.co/datasets/OS-Copilot/ScreenSpot-v2, https://huggingface.co/datasets/bevaya/ScreenSpot, https://huggingface.co/datasets/zonghanHZH/AMEX-8k, https://huggingface.co/datasets/Miaosen/Grounding-Anything-GUI
 - Added 19 Dec 2026 after arXiv abstract fetch: OSWorld (Xie et al.) https://arxiv.org/abs/2404.07972; AndroidWorld (Rawles et al.) https://arxiv.org/abs/2405.14573; Mind2Web (Deng et al.) https://arxiv.org/abs/2306.06070; OmniParser (Lu et al.) https://arxiv.org/abs/2408.00203
 - arXiv endorsement policy: https://info.arxiv.org/help/endorsement.html and https://blog.arxiv.org/2026/01/21/attention-authors-updated-endorsement-policy
-- Text-only bibliographic items not individually re-checked in the 19 Dec 2026 pass: references 20-31 (2025-2026 arXiv items carried over from the earlier draft).
+- Verified 19 Dec 2026 (all 36/36 references now verified): Refs 20-31 checked against arXiv/venue records:
+  - 20 *Right Click, Wrong Box* (`arXiv:2610.36831`) — Yuan, Yao, Yang, Chen, Wang (clarified point-in-box grading penalizes functionally equivalent clicks, 0.2-1.8 pts, not sampling noise)
+  - 21 *ComponentBench* (`arXiv:2608.18307`) — Guan, Lin, Cheng-Yue, Wang, Zhou (COLM 2026)
+  - 22 *CUA-Lite* (`arXiv:2610.26071`) — Zhou et al.
+  - 23 *ScreenHaystack* (`arXiv:2609.32036`) — Li, Sun, Deng, Zhao, Yeung-Levy, Zhang
+  - 24 *BAMI* (`arXiv:2605.06664`) — Zhang, Zhang, Wang, Zheng, Cheng, et al. (CVPR)
+  - 25 *POINTS-GUI-G* (`arXiv:2602.06391`) — Zhao et al. (noted continuous vision-encoder fine-tuning)
+  - 26 *GUI-Perturbed* (`arXiv:2604.14262`) — Wang, Sikka, Mathur, Zhou, Nyachhyon, Guruprasad, et al.
+  - 27 *UI-Vision* (`arXiv:2503.15661`) — Nayak et al.
+  - 28 *OS-Harm* (`arXiv:2506.14866`) — Kuntz, Duzan, Zhao, Croce, Kolter, Flammarion, Andriushchenko (NeurIPS D&B Track, Spotlight)
+  - 29 *Control OSWorld* (`arXiv:2610.03818`) — Maria Sanchez del Rio and Mikhail Terekhov (two authors)
+  - 30 *DeskForge* (`arXiv:2610.02320`) — Gurbuz et al.
+  - 31 *WinDOM* (`arXiv:2606.25964`) — Li-Chen, Zhou, Chen, Chauvin
+
+## Code & verification tooling added (19 Dec 2026)
+
+- `scripts/grounding-prompts.mjs` — multi-family grounding prompt builder & parser (`generic`, `qwen3-vl`, `qwen2.5-vl`, `fara1.5`, `ui-tars-1.5` with `Thought:` / `<think>` stripping) and `insideBox` defaulting explicitly to `xyxy`.
+- `scripts/paper-stats.mjs` — zero-dependency Wilson 95% CI, exact two-sided McNemar test, seeded paired bootstrap CI, `xyxy`-default batch scorer, and `verifyPaperMetrics()` verifying Tables 1-4, paired tests, costs ($0.96 training; $1.32 subset / $3.06 full pipelines), and taxonomy conservation.
+- `scripts/build_paper.mjs` — regenerates `paper/savvy-paper.html` from `paper/savvy-paper.md`, runs the paper metrics audit (`verifyPaperMetrics()`), and statically validates `paper/main.tex` (braces, environments, math delimiters, tabular column counts, 36 `\bibitem` entries, `\cite` cross-references).
+- `scripts/build_arxiv_bundle.mjs` & `paper/ARXIV-CHECKLIST.md` — builds a clean Overleaf/arXiv submission bundle (`dist/arxiv-bundle/` + `dist/arxiv-bundle.tar.gz`) containing only `main.tex` and `00README.XXX`, with SHA-256 checksums and a step-by-step upload checklist.
+- `docs/benchmarks.md` — removed stale uncited `"49-62%"` range and linked the new Node.js harness/stats modules.
 
 ## Open items / blocked
 
 - **Paired tests awaiting a base re-run.** The base 4 MP full rerun for the paired adaptation test was never started (Modal workspace disabled mid-run), and base ScreenSpot-Pro row files for 1 MP full, 4 MP full, 4 MP subset and 8 MP subset were overwritten by the old result-filename scheme. Pending comparisons: base generic vs adapter full set, base 1 MP vs 4 MP full set, base 4 MP vs 8 MP subset, base vs adapter on the subset. Unblock: restore the Modal workspace; about $0.94 for the base 4 MP full rerun, about $1.85 for four base reruns.
 - **Matched-prompt 4 MP adapter not trained.** Training aborted at step 129/150 with no checkpoint when the Modal workspace was disabled (about 1.11 L40S GPU-h, about $2.21). Unblock: restore the workspace and rerun with `--save_steps 50`; expected remaining cost about $1.0.
-- **Not run before first submission.** Full-set 8 MP for the second model family (Qwen2.5-VL-7B is subset-only); native-prompt ScreenSpot runs for Qwen3-VL and Qwen2.5-VL; longer generation budget or Thought stripping for UI-TARS native (282/1,272 parse failures at the 256-token cap).
-- **Statistics files are marked as historical snapshots.** `evidence/P1-STATS-ERROR-TAXONOMY-2026-12-18.md` (Section 1) and `evidence/p1-stats-2026-12-18.json` (`historical_pre_correction_xywh`) record the old xywh ScreenSpot pass and are labelled superseded; they are not used for current claims. Corrected xyxy values and paired tests are in `evidence/P1-SCREENSPOT-SCORING-FIX-2026-12-18.md`. `scripts/paper_stats.py` still computes the pre-correction pass; regenerating it is future work.
-- **`scripts/rescore_screenspot.py` default box mode is xywh**, and the CLI has no mode option in the current snapshot; corrected ScreenSpot values were produced with `inside(..., mode="xyxy")`. Add a CLI mode option and corrected stats regeneration before release.
-- **Four base ScreenSpot-Pro rows have only checked-in log aggregates**, not JSON receipts: 1 MP full (0.2581), 52-image 1 MP subset (0.2885), 4 MP subset (0.4269), 8 MP subset (0.4462), all in `modal/PHASE0-SMOKE.md`. The manuscript states this.
-- **Training duration has no machine-readable receipt.** 29 minutes comes from the project run notes and is corroborated by checkpoint-240 receipts and step arithmetic; the manuscript states this.
-- **Uncited external range removed.** The earlier "49-62%" published-range sentence was removed from the manuscript; leaderboard standing is now discussed qualitatively.
-- **`main.tex` is not compiled.** Static checks passed (braces, environments, math delimiters, table column counts, bibliography count, no unescaped specials), but a real LaTeX compile and visual check are still required.
-- **Review copies regenerated.** `savvy-paper.html` and `savvy-paper.pdf` were regenerated from the current Markdown after the 19 Dec 2026 edits. `main.tex` still needs a real LaTeX compile.
+- **Not run before first submission.** Full-set 8 MP for the second model family (Qwen2.5-VL-7B is subset-only); native-prompt ScreenSpot runs for Qwen3-VL and Qwen2.5-VL; longer generation budget GPU rerun with Thought stripping for UI-TARS native (282/1,272 parse failures at the 256-token cap). Note: Thought stripping is now implemented in `scripts/grounding-prompts.mjs` for the next GPU run.
+- **Historical evidence snapshots.** `evidence/P1-STATS-ERROR-TAXONOMY-2026-12-18.md` (Section 1) and `evidence/p1-stats-2026-12-18.json` (`historical_pre_correction_xywh`) record the old xywh ScreenSpot pass and are labelled superseded; they are not used for current claims. Corrected xyxy values and paired tests are independently verified by `scripts/paper-stats.mjs` (`node scripts/build_paper.mjs`).
+- **Four base ScreenSpot-Pro rows have only checked-in log aggregates**, not JSON receipts: 1 MP full (0.2581), 52-image 1 MP subset (0.2885; Wilson 95% CI 0.1833-0.4227 filled in Table 2), 4 MP subset (0.4269), 8 MP subset (0.4462), all in `modal/PHASE0-SMOKE.md`. The manuscript states this.
+- **Training duration has no machine-readable receipt.** 29 minutes ($0.96 L40S, harmonized across §5.4 and Table 4) comes from the project run notes and is corroborated by checkpoint-240 receipts and step arithmetic; the manuscript states this.
+- **`eval.yaml` image count.** `eval.yaml` lists 1,585 images vs 1,581 in receipts (4-image difference unexplained and disclosed).
+- **`main.tex` is not compiled to PDF on this host.** Static checks passed via `scripts/build_paper.mjs`, but a real LaTeX compile (Overleaf or local TeX) and visual check are still required before arXiv upload.
+- **PDF review copy note.** `savvy-paper.html` is regenerated from the finalized `savvy-paper.md`; `savvy-paper.pdf` remains from the prior pandoc 3.4 + Chrome headless build because no LaTeX/pandoc binary is installed in this container.
 - **Evidence files are historical project records.** `paper/evidence/` files are copied from the project record; internal planning-doc names were removed where safe, and they are not part of the submitted manuscript.

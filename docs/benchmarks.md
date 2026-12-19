@@ -99,9 +99,10 @@ geometry in `scripts/sspro_bbox_check.py`).
   (0.2581 → 0.4111); on the 260-image subset, 4 → 8 MP adds only +1.9 points
   (0.4269 → 0.4462), five images with an unpaired 95% CI crossing zero, so we report it as
   **no detected further gain** rather than proven saturation. The internal 0.55 engineering
-  criterion is not met under this harness. Published 7B-class Pro numbers of 49–62% use the
-  official protocol at higher resolution, which is a protocol difference, not a like-for-like
-  comparison (source: modal/PHASE0-SMOKE.md, receipts).
+  criterion is not met under this harness. Published 7B-class ScreenSpot-Pro results use the
+  official protocol at higher resolution, which is a protocol difference rather than a like-for-like
+  comparison (source: modal/PHASE0-SMOKE.md, receipts). Reconciled via `scripts/paper-stats.mjs`
+  and `scripts/grounding-prompts.mjs` (default `mode="xyxy"` and UI-TARS reasoning stripping).
 - **Full-set 4 MP check (base):** 0.4111 xyxy / 0.4864 xywh, n=1,581, 0 parse failures,
   1.2648 GPU-h on L4 (~$0.94). The 4 MP 260-image subset (0.4269) sits +1.6 pts above the
   full set, so the subset reads directionally as intended (source:
