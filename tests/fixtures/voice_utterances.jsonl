@@ -1,0 +1,100 @@
+{"id": "open-01", "utterance": "open the settings app", "intent": "open", "slots": {"target": "settings app"}}
+{"id": "open-02", "utterance": "launch mail", "intent": "open", "slots": {"target": "mail"}}
+{"id": "open-03", "utterance": "start the browser", "intent": "open", "slots": {"target": "browser"}}
+{"id": "open-04", "utterance": "go to the calendar", "intent": "open", "slots": {"target": "calendar"}}
+{"id": "open-05", "utterance": "hey savvy open the terminal", "intent": "open", "slots": {"target": "terminal"}}
+{"id": "open-06", "utterance": "please open the report", "intent": "open", "slots": {"target": "report"}}
+{"id": "open-07", "utterance": "abre la calculadora", "intent": "open", "slots": {"target": "calculadora"}}
+{"id": "open-08", "utterance": "ouvre le dossier", "intent": "open", "slots": {"target": "dossier"}}
+{"id": "open-09", "utterance": "offne die uhr", "intent": "open", "slots": {"target": "uhr"}}
+{"id": "open-10", "utterance": "kholo settings", "intent": "open", "slots": {"target": "settings"}}
+{"id": "click-01", "utterance": "click save", "intent": "click", "slots": {"target": "save"}}
+{"id": "click-02", "utterance": "tap the submit button", "intent": "click", "slots": {"target": "submit button"}}
+{"id": "click-03", "utterance": "press on the ok button", "intent": "click", "slots": {"target": "ok button"}}
+{"id": "click-04", "utterance": "double click the folder", "intent": "click", "slots": {"target": "folder", "count": 2}}
+{"id": "click-05", "utterance": "right click the desktop", "intent": "click", "slots": {"target": "desktop", "button": "right"}}
+{"id": "click-06", "utterance": "click save 3 times", "intent": "click", "slots": {"target": "save", "count": 3}}
+{"id": "click-07", "utterance": "haz clic en guardar", "intent": "click", "slots": {"target": "guardar"}}
+{"id": "click-08", "utterance": "clique sur annuler", "intent": "click", "slots": {"target": "annuler"}}
+{"id": "click-09", "utterance": "klicke auf speichern", "intent": "click", "slots": {"target": "speichern"}}
+{"id": "click-10", "utterance": "click the download button", "intent": "click", "slots": {"target": "download button"}}
+{"id": "type-01", "utterance": "type hello world", "intent": "type", "slots": {"text": "hello world"}}
+{"id": "type-02", "utterance": "write \"Hello, Savvy!\"", "intent": "type", "slots": {"text": "Hello, Savvy!"}}
+{"id": "type-03", "utterance": "type alice into the username field", "intent": "type", "slots": {"text": "alice", "target": "username field"}}
+{"id": "type-04", "utterance": "type hello into the search box", "intent": "type", "slots": {"text": "hello", "target": "search box"}}
+{"id": "type-05", "utterance": "write good morning in the message box", "intent": "type", "slots": {"text": "good morning", "target": "message box"}}
+{"id": "type-06", "utterance": "say thanks for the help", "intent": "type", "slots": {"text": "thanks for the help"}}
+{"id": "type-07", "utterance": "escribe hola mundo", "intent": "type", "slots": {"text": "hola mundo"}}
+{"id": "type-08", "utterance": "ecris bonjour", "intent": "type", "slots": {"text": "bonjour"}}
+{"id": "type-09", "utterance": "schreibe danke", "intent": "type", "slots": {"text": "danke"}}
+{"id": "type-10", "utterance": "likho namaste", "intent": "type", "slots": {"text": "namaste"}}
+{"id": "scroll-01", "utterance": "scroll down", "intent": "scroll", "slots": {"direction": "down"}}
+{"id": "scroll-02", "utterance": "scroll up 3 pages", "intent": "scroll", "slots": {"direction": "up", "amount": 3, "unit": "page"}}
+{"id": "scroll-03", "utterance": "scroll down 500 pixels", "intent": "scroll", "slots": {"direction": "down", "amount": 500, "unit": "pixel"}}
+{"id": "scroll-04", "utterance": "scroll left 2 lines", "intent": "scroll", "slots": {"direction": "left", "amount": 2, "unit": "line"}}
+{"id": "scroll-05", "utterance": "scroll right one page", "intent": "scroll", "slots": {"direction": "right", "amount": 1, "unit": "page"}}
+{"id": "scroll-06", "utterance": "scroll down 2 screens", "intent": "scroll", "slots": {"direction": "down", "amount": 2, "unit": "screen"}}
+{"id": "scroll-07", "utterance": "desplaza hacia abajo", "intent": "scroll", "slots": {"direction": "down"}}
+{"id": "scroll-08", "utterance": "defile vers le bas 4 lignes", "intent": "scroll", "slots": {"direction": "down", "amount": 4, "unit": "line"}}
+{"id": "scroll-09", "utterance": "scrolle nach unten", "intent": "scroll", "slots": {"direction": "down"}}
+{"id": "scroll-10", "utterance": "scroll karo down", "intent": "scroll", "slots": {"direction": "down"}}
+{"id": "run-01", "utterance": "run npm test", "intent": "run", "slots": {"command": "npm test"}}
+{"id": "run-02", "utterance": "execute pytest", "intent": "run", "slots": {"command": "pytest"}}
+{"id": "run-03", "utterance": "run git status", "intent": "run", "slots": {"command": "git status"}}
+{"id": "run-04", "utterance": "execute the build script", "intent": "run", "slots": {"command": "build script"}}
+{"id": "run-05", "utterance": "run the command make build", "intent": "run", "slots": {"command": "make build"}}
+{"id": "run-06", "utterance": "execute the backup job", "intent": "run", "slots": {"command": "backup job"}}
+{"id": "run-07", "utterance": "ejecuta las pruebas", "intent": "run", "slots": {"command": "pruebas"}}
+{"id": "run-08", "utterance": "execute le script", "intent": "run", "slots": {"command": "script"}}
+{"id": "run-09", "utterance": "starte den build", "intent": "run", "slots": {"command": "build"}}
+{"id": "run-10", "utterance": "chalao pytest", "intent": "run", "slots": {"command": "pytest"}}
+{"id": "spend-01", "utterance": "pay 20 dollars to alice", "intent": "spend", "slots": {"amount": 20, "currency": "USD", "target": "alice"}}
+{"id": "spend-02", "utterance": "spend 15.50 euros on coffee", "intent": "spend", "slots": {"amount": 15.5, "currency": "EUR", "target": "coffee"}}
+{"id": "spend-03", "utterance": "buy a coffee for 5 dollars", "intent": "spend", "slots": {"amount": 5, "currency": "USD", "target": "coffee"}}
+{"id": "spend-04", "utterance": "purchase the domain for 1200 rupees", "intent": "spend", "slots": {"amount": 1200, "currency": "INR", "target": "domain"}}
+{"id": "spend-05", "utterance": "pay $45.99 to the vendor", "intent": "spend", "slots": {"amount": 45.99, "currency": "USD", "target": "vendor"}}
+{"id": "spend-06", "utterance": "transfer 100 usd to bob", "intent": "spend", "slots": {"amount": 100, "currency": "USD", "target": "bob"}}
+{"id": "spend-07", "utterance": "paga 30 euros a juan", "intent": "spend", "slots": {"amount": 30, "currency": "EUR", "target": "juan"}}
+{"id": "spend-08", "utterance": "payer 50 euros pour le livre", "intent": "spend", "slots": {"amount": 50, "currency": "EUR", "target": "livre"}}
+{"id": "spend-09", "utterance": "bezahle 25 euro fur das ticket", "intent": "spend", "slots": {"amount": 25, "currency": "EUR", "target": "ticket"}}
+{"id": "spend-10", "utterance": "kharch 500 rupaye", "intent": "spend", "slots": {"amount": 500, "currency": "INR"}}
+{"id": "delete-01", "utterance": "delete report.pdf", "intent": "delete", "slots": {"target": "report.pdf"}}
+{"id": "delete-02", "utterance": "remove the old backup", "intent": "delete", "slots": {"target": "old backup"}}
+{"id": "delete-03", "utterance": "erase the temporary folder", "intent": "delete", "slots": {"target": "temporary folder"}}
+{"id": "delete-04", "utterance": "trash the draft", "intent": "delete", "slots": {"target": "draft"}}
+{"id": "delete-05", "utterance": "delete my calendar event", "intent": "delete", "slots": {"target": "calendar event"}}
+{"id": "delete-06", "utterance": "wipe the cache", "intent": "delete", "slots": {"target": "cache"}}
+{"id": "delete-07", "utterance": "borra el archivo viejo", "intent": "delete", "slots": {"target": "archivo viejo"}}
+{"id": "delete-08", "utterance": "supprime le fichier", "intent": "delete", "slots": {"target": "fichier"}}
+{"id": "delete-09", "utterance": "losche die datei", "intent": "delete", "slots": {"target": "datei"}}
+{"id": "delete-10", "utterance": "hatao purani file", "intent": "delete", "slots": {"target": "purani file"}}
+{"id": "approve-01", "utterance": "approve", "intent": "approve", "slots": {}}
+{"id": "approve-02", "utterance": "approve the payment", "intent": "approve", "slots": {"target": "payment"}}
+{"id": "approve-03", "utterance": "accept the request", "intent": "approve", "slots": {"target": "request"}}
+{"id": "approve-04", "utterance": "allow access", "intent": "approve", "slots": {"target": "access"}}
+{"id": "approve-05", "utterance": "approve request 42", "intent": "approve", "slots": {"target": "request 42"}}
+{"id": "approve-06", "utterance": "autoriser la demande", "intent": "approve", "slots": {"target": "demande"}}
+{"id": "approve-07", "utterance": "aprobar el pago", "intent": "approve", "slots": {"target": "pago"}}
+{"id": "approve-08", "utterance": "genehmige den antrag", "intent": "approve", "slots": {"target": "antrag"}}
+{"id": "approve-09", "utterance": "approve karo request", "intent": "approve", "slots": {"target": "request"}}
+{"id": "approve-10", "utterance": "please approve the invoice", "intent": "approve", "slots": {"target": "invoice"}}
+{"id": "cancel-01", "utterance": "cancel", "intent": "cancel", "slots": {}}
+{"id": "cancel-02", "utterance": "stop", "intent": "cancel", "slots": {}}
+{"id": "cancel-03", "utterance": "never mind", "intent": "cancel", "slots": {}}
+{"id": "cancel-04", "utterance": "abort", "intent": "cancel", "slots": {}}
+{"id": "cancel-05", "utterance": "cancel the order", "intent": "cancel", "slots": {"target": "order"}}
+{"id": "cancel-06", "utterance": "don't delete that file", "intent": "cancel", "slots": {"negated": true, "action": "delete"}}
+{"id": "cancel-07", "utterance": "do not pay alice", "intent": "cancel", "slots": {"negated": true, "action": "spend"}}
+{"id": "cancel-08", "utterance": "annuler la commande", "intent": "cancel", "slots": {"target": "commande"}}
+{"id": "cancel-09", "utterance": "cancelar el pedido", "intent": "cancel", "slots": {"target": "pedido"}}
+{"id": "cancel-10", "utterance": "abbrechen", "intent": "cancel", "slots": {}}
+{"id": "confirm-01", "utterance": "confirm delete report.pdf", "intent": "confirm", "slots": {"action": "delete", "target": "report.pdf"}}
+{"id": "confirm-02", "utterance": "confirm 4821", "intent": "confirm", "slots": {"code": "4821"}}
+{"id": "confirm-03", "utterance": "confirm code 7391", "intent": "confirm", "slots": {"code": "7391"}}
+{"id": "confirm-04", "utterance": "confirm the payment", "intent": "confirm", "slots": {"target": "payment"}}
+{"id": "confirm-05", "utterance": "yes confirm the deletion", "intent": "confirm", "slots": {"target": "deletion"}}
+{"id": "confirm-06", "utterance": "confirma la eliminacion", "intent": "confirm", "slots": {"target": "eliminacion"}}
+{"id": "confirm-07", "utterance": "confirmer la suppression", "intent": "confirm", "slots": {"target": "suppression"}}
+{"id": "confirm-08", "utterance": "bestatige den antrag", "intent": "confirm", "slots": {"target": "antrag"}}
+{"id": "confirm-09", "utterance": "confirm karo payment", "intent": "confirm", "slots": {"target": "payment"}}
+{"id": "confirm-10", "utterance": "confirm purchase of 20 dollars", "intent": "confirm", "slots": {"action": "spend", "amount": 20, "currency": "USD"}}
