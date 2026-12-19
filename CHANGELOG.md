@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Gate hardening (S8): exhaustive read/write/spend/destructive action
+  classification; unknown, malformed and unparseable JSON actions fail closed
+  with named `fail-closed:` reasons (`classify_json`); unicode NFKC/confusable
+  normalization; hard blocks for obfuscated destructive shell/API commands,
+  command injection, path traversal, secret values, secret-file access and
+  exfiltration; and a `DomainGuard` for browser/network targets (allow/deny
+  domain patterns, IP literals including decimal/hex/octal/IPv6, unsafe
+  schemes, userinfo, non-ASCII/percent-encoded hosts and internal hostnames).
+- 146-case red-team corpus (`tests/fixtures/gate_redteam.jsonl`) across eight
+  adversarial categories with deterministic output and zero bypass, plus unit
+  tests in `tests/test_gate_hardening.py` and `tests/test_gate_redteam.py`.
+- Gate/security documentation in `docs/gate.md`, `SECURITY.md`,
+  `docs/architecture.md` and `docs/browser.md`.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added
