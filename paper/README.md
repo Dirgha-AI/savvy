@@ -7,9 +7,9 @@ The manuscript reports receipted GUI-grounding harness experiments on ScreenSpot
 ## Files
 
 - `savvy-paper.md` - manuscript source (Markdown); verified evidence only.
-- `main.tex` - arXiv-ready LaTeX source mirroring the Markdown manuscript. **Not compiled on this host** (no LaTeX installation); compile on Overleaf or a local TeX install and check tables and references render.
+- `main.tex` - arXiv-ready LaTeX source mirroring the Markdown manuscript. Compiled locally with Tectonic 0.17 to `savvy-paper.pdf` (18 pages; static checks pass, tables fit via `\resizebox`, no overfull hboxes).
 - `savvy-paper.html` - **review copy regenerated directly from the finalized `savvy-paper.md`** via `scripts/build_paper.mjs` (Node.js zero-dep Markdown→HTML renderer with safe HTML escaping and `paper.css`). Includes links to `main.tex`, `savvy-paper.md`, `ARXIV-CHECKLIST.md`, and the stats audit script (`scripts/paper-stats.mjs`).
-- `savvy-paper.pdf` - **prior pandoc 3.4 + Chrome headless PDF snapshot** retained from before the final reference/cost edits (no LaTeX/pandoc binary is installed in this container). Regenerate from `main.tex` or `savvy-paper.html` on a host with TeX or headless Chrome before submission.
+- `savvy-paper.pdf` - **compiled from the current `main.tex` with Tectonic 0.17 (18 pages)**, 19 Dec 2026.
 - `paper.css` - print stylesheet for the review copies.
 - `evidence/` - evidence documents and statistics JSON copied from the project record:
   - `P1-PHASE1-RESULTS-2026-12-18.md`

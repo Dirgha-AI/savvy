@@ -6,6 +6,9 @@
 \usepackage{url}
 \usepackage{xcolor}
 \usepackage[hidelinks]{hyperref}
+\usepackage{xurl}
+\usepackage[htt]{hyphenat}
+\emergencystretch=3em
 
 \title{Harness Matters: Prompt Protocol, Resolution Scaling, and Cheap LoRA Adaptation for GUI Grounding on ScreenSpot and ScreenSpot-Pro}
 \author{Salik Shah\\Dirgha (corresponding author)}
@@ -110,6 +113,7 @@ Table~1 reports the full original ScreenSpot test split ($n = 1{,}272$) for the 
 \small
 \caption{ScreenSpot (original test split, $n = 1{,}272$; \texttt{bevaya/ScreenSpot}), one-shot grounding, generic JSON prompt re-scored offline with one parser under the correct xyxy box convention, plus native-prompt runs (documented model formats, xyxy). An earlier pass scored these normalized boxes with xywh, inflating the values; corrected numbers are in \texttt{evidence/P1-SCREENSPOT-SCORING-FIX-2026-12-18.md}. Cost is derived from GPU-hours and listed rates.}
 \label{tab:screenspot}
+\resizebox{\textwidth}{!}{%
 \begin{tabular}{lrrrrrr}
 \toprule
 Model (GPU) & Recorded first pass & Strict & Lenient & No parseable point & GPU-h & Cost \\
@@ -120,7 +124,8 @@ UI-TARS-1.5-7B (L40S) & 0.1336 & 0.0417 & 0.0425 & 30 & 0.325 & $\sim$ \$0.65 \\
 Fara1.5-9B (L40S), native prompt & -- & \textbf{0.8876} & -- & 0 & 0.6467 & $\sim$ \$1.29 \\
 UI-TARS-1.5-7B (L40S), native prompt & -- & \textbf{0.0755} & -- & 282 & 0.6833 & $\sim$ \$1.36 \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
 Under the common prompt, Qwen3-VL-4B-Instruct is the strongest model by a wide margin and produces no parse failures. Fara1.5-9B and UI-TARS-1.5-7B produce 38 and 30 replies respectively from which no point can be parsed. Re-scoring with the shared parser changes the recorded first-pass numbers substantially: Fara1.5-9B moves from 0.0770 to 0.1895, UI-TARS-1.5-7B from 0.1336 to 0.0417, and Qwen3-VL-4B from 0.6297 to 0.6242. The gap between strict and lenient accuracy is small (zero for Qwen3-VL-4B, 0.0008 for both other models), so the main format effect is the no-parseable-point count, not candidate ambiguity. These values use the correct xyxy box convention; our original re-scoring run defaulted to xywh on the normalized ScreenSpot boxes, which inflated the numbers, and the values above supersede it (\texttt{evidence/P1-SCREENSPOT-SCORING-FIX-2026-12-18.md}).
@@ -141,6 +146,7 @@ Table~2 collects all ScreenSpot-Pro measurements for Qwen3-VL-4B-Instruct. Every
 \setlength{\tabcolsep}{2pt}
 \caption{ScreenSpot-Pro results for Qwen3-VL-4B-Instruct (base, base with native prompt as marked, and with the grounder LoRA adapter, checkpoint-240). Acc xyxy is the primary metric (correct box interpretation); Acc xywh is the secondary metric (incorrect interpretation, shown to expose the convention error); CI is the Wilson 95\% interval on xyxy accuracy. Full-set rows ($n = 1{,}581$) are listed first, then subset rows ($n = 260$, 10 images per application group; one $n = 52$ row), which are directional. Receipt filenames refer to \texttt{modal/receipts/}. Cost is derived from GPU-hours and listed rates.}
 \label{tab:screenspotpro}
+\resizebox{\textwidth}{!}{%
 \begin{tabular}{lrrlrrrrl}
 \toprule
 Config & $n$ & Acc xyxy & 95\% CI & Acc xywh & Parse failures & GPU-h & Cost & Receipt / source \\
@@ -158,7 +164,8 @@ Config & $n$ & Acc xyxy & 95\% CI & Acc xywh & Parse failures & GPU-h & Cost & R
 4 MP, 260 subset, + LoRA & 260 & \textbf{0.5115} & 0.4511--0.5717 & 0.6769 & 0 & 0.2645 & $\sim$ \$0.20 & \texttt{grounder-v0-pro-4mp-2026-12-17.json} \\
 8 MP, 260 subset, + LoRA & 260 & \textbf{0.5154} & 0.4549--0.5755 & 0.6731 & 0 & 0.1171 & $\sim$ \$0.23 & \texttt{grounder-v0-pro-8mp-2026-12-18.json} \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
 The full-set 1 MP baseline reaches 0.2581 under the correct xyxy interpretation (Wilson 95\% CI 0.2371--0.2802), with 0 parse failures, in 0.7016 GPU-hours (about \$0.52). Reading the same receipt under the wrong xywh interpretation yields 0.3789.
@@ -186,6 +193,7 @@ Table~3 summarises the accuracy deltas for ScreenSpot-Pro. On the full set, movi
 \small
 \caption{Deltas on ScreenSpot-Pro. Rows use the same sample set: full-set rows use $n = 1{,}581$ and subset rows use the 260-image convenience subset. Base-model deltas are unpaired because the base row files were overwritten; paired comparisons are marked in the text. Points are percentage points of accuracy; all values are derived from Table~2.}
 \label{tab:deltas}
+\resizebox{\textwidth}{!}{%
 \begin{tabular}{lrrr}
 \toprule
 Comparison & From & To & Delta \\
@@ -199,7 +207,8 @@ Base full set 4 MP, generic to native prompt & 0.4111 & 0.4946 & +8.35 pts \\
 Base 260 subset 4 MP to + LoRA 260 subset 4 MP & 0.4269 & 0.5115 & +8.5 pts \\
 + LoRA 260 subset, 4 MP to 8 MP & 0.5115 & 0.5154 & +0.4 pts \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
 No configuration meets the 0.55 internal engineering criterion: the best base-model full-set result is 0.4946 with the native prompt at 4 MP (0.4263 under the generic prompt at 8 MP), and the best adapted result is 0.5016 at 8 MP. The generic-prompt base model's resolution curve flattens near 0.43. This is the evidence behind the decision to adapt the model with LoRA rather than spend further on resolution alone.
@@ -231,6 +240,7 @@ Table~4 turns the receipts into approximate cost per accuracy point. Using the u
 \small
 \caption{Approximate cost accounting for ScreenSpot-Pro (subset $n = 260$ and full set $n = 1{,}581$). Training cost is derived from 29 minutes (0.4833 GPU-h) on an L40S at \$1.991/GPU-h = $\sim$\$0.96; evaluation costs are from Table~2.}
 \label{tab:cost}
+\resizebox{\textwidth}{!}{%
 \begin{tabular}{llrrr}
 \toprule
 Step & Split & GPU-h & Approx. cost & Accuracy gain \\
@@ -245,7 +255,8 @@ Native-prompt base 4 MP eval & full ($n = 1{,}581$) & 1.4941 & $\sim$ \$1.11 & +
 Adapter 4 MP evaluation & full ($n = 1{,}581$) & 1.5636 & $\sim$ \$1.16 & +7.97 pts (vs generic base) \\
 Adapter 8 MP evaluation & full ($n = 1{,}581$) & 0.6962 & $\sim$ \$1.39 & +1.08 pts (vs adapter 4 MP) \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
 \subsection{Per-application variation and error taxonomy}
@@ -284,7 +295,7 @@ Grounding data is expensive because human annotation of screenshots is slow. As 
 
 \textbf{Evaluation-only benchmark use.} ScreenSpot and ScreenSpot-Pro are used strictly for evaluation and are never included in training data. The SFT mix comes from two public datasets whose licences permit training: \texttt{zonghanHZH/AMEX-8k} (Apache-2.0) and \texttt{Miaosen/Grounding-Anything-GUI} (Apache-2.0). AMEX (Chai et al., 2024) is a public research dataset, and we use its Apache-2.0 subset. The evaluation datasets are \texttt{likaixin/ScreenSpot-Pro} (MIT) and the original ScreenSpot test split via \texttt{bevaya/ScreenSpot} (Apache-2.0), which reproduces the \texttt{benwiesel/ScreenSpot} annotations; the corrected \texttt{OS-Copilot/ScreenSpot-v2} release (Apache-2.0) is referenced for context only and was not evaluated.
 
-\textbf{Code and receipts.} The Savvy repository is licensed under Apache-2.0 (\texttt{LICENSE}, with \texttt{NOTICE} naming Savvy, Copyright 2026 Salik Shah). The code and evidence live at \url{https://github.com/Dirgha-AI/savvy} (currently private; a public release and archive DOI will be minted before submission). Receipts for the grounding runs are stored as JSON files on the results volume, and the receipts cited here are kept in \texttt{modal/receipts/}; the early runs without JSON receipts are listed in Section~7, and the benchmark log and reproduction commands are in \texttt{docs/benchmarks.md}.
+\textbf{Code and receipts.} The Savvy repository is licensed under Apache-2.0 (\texttt{LICENSE}, with \texttt{NOTICE} naming Savvy, Copyright 2026 Salik Shah). The code and evidence live at \url{https://github.com/Dirgha-AI/savvy} (public repository; the package is available as \texttt{dirgha-savvy} on PyPI). Receipts for the grounding runs are stored as JSON files on the results volume, and the receipts cited here are kept in \texttt{modal/receipts/}; the early runs without JSON receipts are listed in Section~7, and the benchmark log and reproduction commands are in \texttt{docs/benchmarks.md}.
 
 \textbf{Personal data and privacy.} No human-subject data were collected. The training and evaluation images come from public datasets. The auto-label tool captures a screenshot of the whole desktop on the host where it runs; its documented rules are that screenshots stay local, are never committed to the repository (the tool refuses output directories inside the repository tree), and are not shared without review. No auto-labelled screenshots are included in this paper or in the reported training mix.
 

@@ -2,7 +2,7 @@
 
 **Manuscript:** *Harness Matters: Prompt Protocol, Resolution Scaling, and Cheap LoRA Adaptation for GUI Grounding on ScreenSpot and ScreenSpot-Pro*  
 **Author:** Salik Shah, Dirgha  
-**Status:** Ready for Overleaf compile and arXiv submission review (no upload happens without explicit author approval).
+**Status:** Ready for arXiv submission review (compiled locally with Tectonic 0.17 to 18-page PDF; no upload happens without explicit author approval).
 
 ## 1. Build the clean submission bundle
 
@@ -35,6 +35,7 @@ This creates:
 - [x] **36/36 references** verified against arXiv / venue / Hugging Face records (including Refs 20–31 corrections).
 - [x] **24/24 statistical & cost checks** passing in `scripts/paper-stats.mjs` (`node scripts/build_paper.mjs`): Table 1–2 Wilson 95% CIs (including 52-image subset `0.1833–0.4227`), exact two-sided McNemar p-values, harmonized `$0.96` training cost (`$1.32` subset / `$3.06` full pipelines), and error taxonomy conservation.
 - [x] Static LaTeX checks passed via `scripts/build_paper.mjs` (braces, environments, math delimiters, 4 tables, 36 `\bibitem` entries).
+- [x] LaTeX compiled locally with Tectonic 0.17 to `paper/savvy-paper.pdf` (18 pages; no overfull hboxes; tables fit).
 - [x] No benchmark images, secrets, or proprietary competitor product names inside `main.tex`.
 - [x] Honest disclosures preserved for GPU-paused items (missing paired base 4 MP full rerun, aborted matched-prompt adapter at step 129/150, subset-only Qwen2.5-VL probe, 282 truncated UI-TARS outputs, log-only early ScreenSpot-Pro rows, and `eval.yaml` 1,585 vs 1,581 image count note).
 
