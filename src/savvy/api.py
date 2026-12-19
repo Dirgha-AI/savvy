@@ -29,10 +29,11 @@ from .gate import Action, ActuationMode
 from .memory import SessionMemory
 from .observe import Observation, Observer
 from .planner import LinePlanner
-from .privacy import redact_for_receipt
+from .privacy import known_secret_values, redact_for_model, redact_for_receipt
 from .receipts import ReceiptLog
 from .session import IllegalTransition, SessionMachine, SessionState
 from .skills import SkillRegistry
+from .vault import SecretScope, SecretVault
 
 
 def _as_judgment(raw: object, options: list[str] | None) -> Judgment:
@@ -94,6 +95,7 @@ class Savvy:
         memory: SessionMemory | None = None,
         skills: SkillRegistry | None = None,
         approval: ApprovalAuthority | None = None,
+        vault: SecretVault | None = None,
     ) -> None:
         if not isinstance(config, SavvyConfig):
             raise TypeError("config must be a SavvyConfig")
@@ -109,6 +111,9 @@ class Savvy:
         self.memory = memory
         self.skills = skills
         self.approval = approval
+        self.vault = vault
+        if vault is not None and hasattr(receipts, "bind_secrets"):
+            receipts.bind_secrets(vault)
         self.session = SessionMachine()
         self._actuator: Actuator | None = None
 
@@ -125,6 +130,7 @@ class Savvy:
             "memory": self.memory,
             "skills": self.skills,
             "approval": self.approval,
+            "vault": self.vault,
         }
         return sorted(name for name, plug in plugs.items() if plug is not None)
 
@@ -198,11 +204,16 @@ class Savvy:
         })
         return observation
 
+    def _secret_values(self) -> tuple[str, ...]:
+        return known_secret_values(self.vault)
+
     def decide(self, question: str, options: list[str] | None = None) -> Judgment:
-        """Ask the decider one bounded question; the receipt keeps it redacted."""
-        judgment = _ask_decider(self.decider, question, options)
+        """Ask the decider one bounded question; model input and receipt are redacted."""
+        values = self._secret_values()
+        safe_question = redact_for_model(question, secrets=values)
+        judgment = _ask_decider(self.decider, safe_question, options)
         self.receipts.append("judgment", {
-            "question": redact_for_receipt(question),
+            "question": redact_for_receipt(safe_question, secrets=values),
             "value": bool(judgment.value),
         })
         return judgment
@@ -211,15 +222,18 @@ class Savvy:
         """Plan an intent through the planner plug; raises when none is wired."""
         if self.planner is None:
             raise RuntimeError("no planner configured")
-        commands = list(self.planner.plan(intent))
+        values = self._secret_values()
+        safe_intent = redact_for_model(intent, secrets=values)
+        commands = list(self.planner.plan(safe_intent))
         self.receipts.append("plan", {
-            "intent": redact_for_receipt(intent),
+            "intent": redact_for_receipt(safe_intent, secrets=values),
             "commands": len(commands),
         })
         return commands
 
     def act(self, action: Action, element=None, point=None,
-            approved: bool = False) -> ActOutcome:
+            approved: bool = False,
+            scope: SecretScope | dict[str, str] | None = None) -> ActOutcome:
         """Run one step through the actuator (which writes its own receipts)."""
         if self._actuator is None:
             self._actuator = Actuator(
@@ -227,8 +241,10 @@ class Savvy:
                 mode=self._actuation_mode(),
                 executor=self.actuator_executor,
                 verifier=self.verifier,
+                vault=self.vault,
             )
-        return self._actuator.act(action, element, point, approved=approved)
+        return self._actuator.act(action, element, point, approved=approved,
+                                  scope=scope)
 
     # -- internals ----------------------------------------------------------
 

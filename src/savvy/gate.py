@@ -104,8 +104,17 @@ _CREDENTIAL_RE = re.compile(
 
 
 def is_credential_text(text: str) -> bool:
-    """True if text looks like a credential that must never be typed by an agent."""
-    return bool(text) and bool(_CREDENTIAL_RE.search(text))
+    """True if text looks like a credential that must never be typed by an agent.
+
+    Secret placeholders (``{{secret:name}}``) are handles, not credentials: the
+    vault resolves them only at the actuator boundary under a scope. Literal
+    credential words outside a placeholder still block.
+    """
+    if not text:
+        return False
+    from .vault import strip_placeholders
+
+    return bool(_CREDENTIAL_RE.search(strip_placeholders(text)))
 
 
 class ActuationMode(str, Enum):

@@ -180,6 +180,7 @@ class DefaultRegistryTests(unittest.TestCase):
             "exec": ["cli-hub"],
             "stt": ["faster-whisper"],
             "tts": ["phonon-31m"],
+            "vault": ["file-encrypted", "memory"],
         })
 
     def test_default_registry_is_fresh_each_call(self):

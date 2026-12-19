@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Secret vault indirection (`savvy.vault`): stdlib-only `SecretVault` protocol with
+  in-memory (`vault/memory`) and encrypted-file (`vault/file-encrypted`) plugs;
+  `{{secret:name}}` handles in plans and prompts are resolved only at the actuator
+  boundary with domain/app/target/action scope, and unknown, malformed or out-of-scope
+  handles fail closed without leaking the value.
+- Known-secret redaction helpers (`privacy.known_secret_values`, `redact_payload`,
+  `redact_metadata`) applied to planner prompts, decider input, receipts, error reasons
+  and `Observation` screenshot metadata; `ReceiptLog` can bind a vault and reject payload
+  values containing known secrets.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

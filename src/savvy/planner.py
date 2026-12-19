@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from typing import Protocol
 
 from .grammar import LineParser, ParsedCommand
+from .privacy import known_secret_values, redact_for_model
 from .providers import parse_provider
 
 
@@ -89,20 +90,23 @@ class LinePlanner:
     """Streams a transport through `LineParser`, one command per completed line."""
 
     def __init__(self, transport: Transport, model: str, system_prompt: str,
-                 parser: LineParser | None = None, element_ids: set[int] | None = None):
+                 parser: LineParser | None = None, element_ids: set[int] | None = None,
+                 secrets: object | None = None):
         self.transport = transport
         self.model = model
         self.system_prompt = system_prompt
         self.parser = parser if parser is not None else LineParser(element_ids=element_ids)
+        self.secrets = secrets
         self.last_raw = ""
         self.command_count = 0
 
     def plan(self, intent: str, context: str = "",
              allow_empty: bool = False) -> Iterator[ParsedCommand]:
+        values = known_secret_values(self.secrets)
         user = intent if not context else f"{intent}\n\nContext:\n{context}"
         messages = [
-            {"role": "system", "content": self.system_prompt},
-            {"role": "user", "content": user},
+            {"role": "system", "content": redact_for_model(self.system_prompt, secrets=values)},
+            {"role": "user", "content": redact_for_model(user, secrets=values)},
         ]
         self.last_raw = ""
         self.command_count = 0
@@ -117,8 +121,9 @@ class LinePlanner:
         except PlannerError:
             raise
         except Exception as exc:  # fail closed: any transport failure is a PlannerError
+            detail = redact_for_model(str(exc), secrets=values)
             raise PlannerError(
-                f"planner transport error ({_provider_label(self.model)}): {exc}") from exc
+                f"planner transport error ({_provider_label(self.model)}): {detail}") from exc
         for command in self.parser.flush():
             self.command_count += 1
             yield command
@@ -127,17 +132,25 @@ class LinePlanner:
 
 
 def build_plan_prompt(intent: str, skills: str = "",
-                      elements: set[int] | None = None) -> str:
-    """Planner prompt: intent + optional skills + grammar one-liner + element hint."""
+                      elements: set[int] | None = None,
+                      secrets: object | None = None) -> str:
+    """Planner prompt: intent + optional skills + grammar one-liner + element hint.
+
+    Secret values known to ``secrets`` (vault or iterable) are scrubbed;
+    ``{{secret:name}}`` handles are left intact for the actuator boundary.
+    """
+    values = known_secret_values(secrets)
+    safe_intent = redact_for_model(intent, secrets=values)
+    safe_skills = redact_for_model(skills, secrets=values) if skills else ""
     lines = [
         "You are Savvy's planner. Reply with one command per line; each line runs as its newline arrives.",
-        f"Intent: {intent}",
+        f"Intent: {safe_intent}",
         "Grammar: one command per line as `verb args` "
         "(e.g. `click 10 20`, `type hello`, `press #3`, `say done`).",
     ]
     if skills:
         lines.append("Skills available:")
-        lines.append(skills)
+        lines.append(safe_skills)
     if elements:
         ids = ", ".join(f"#{e}" for e in sorted(elements))
         lines.append(f"Element table: {ids}. `press/type/focus #N` is valid only for these ids.")

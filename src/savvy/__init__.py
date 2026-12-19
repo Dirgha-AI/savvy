@@ -16,18 +16,32 @@ from .perception import Rect, changed_regions
 from .providers import DeciderRef, ProviderRef, parse_decider, parse_provider
 from .receipts import TIMING_PHASES, ReceiptLog, compile_workflow, timing_payload, verify
 from .session import Admission, IllegalTransition, PolicyDenied, SessionMachine, SessionState, Worker
+from .vault import (
+    EncryptedFileVault,
+    InMemoryVault,
+    SecretScope,
+    SecretScopeError,
+    SecretVault,
+    SecretVaultError,
+    UnknownSecretError,
+    VaultDecryptionError,
+    has_placeholder,
+    resolve_text,
+)
 from .voice import DEFAULT_TTS, REGISTRY, BackendInfo, NullVoice
 
 __version__ = "0.2.0"
 __all__ = [
     "Action", "ActuationMode", "Admission", "BackendInfo", "ConfigError", "DEFAULT_TTS",
-    "DeciderRef", "DeviceKind", "DeviceOutcome", "GateDecision", "IllegalTransition",
-    "Judgment", "LineParser", "MacroStep", "PhoneAction",
-    "ModelCalibration", "NullVoice", "OneTokenDecider", "ParsedCommand", "PolicyDenied",
-    "ProviderRef", "REGISTRY", "ReceiptLog", "Rect", "Risk", "RulesDecider",
-    "SavvyConfig", "SessionMachine", "SessionState", "TIMING_PHASES", "Worker",
+    "DeciderRef", "DeviceKind", "DeviceOutcome", "EncryptedFileVault", "GateDecision",
+    "IllegalTransition", "InMemoryVault", "Judgment", "LineParser", "MacroStep",
+    "PhoneAction", "ModelCalibration", "NullVoice", "OneTokenDecider", "ParsedCommand",
+    "PolicyDenied", "ProviderRef", "REGISTRY", "ReceiptLog", "Rect", "Risk",
+    "RulesDecider", "SavvyConfig", "SecretScope", "SecretScopeError", "SecretVault",
+    "SecretVaultError", "SessionMachine", "SessionState", "TIMING_PHASES",
+    "UnknownSecretError", "VaultDecryptionError", "Worker",
     "__version__", "calibrate", "changed_regions", "classify", "compile_workflow",
-    "is_credential_text", "judged", "mode_allows", "parse_decider", "parse_line",
-    "cli_hub_command", "parse_provider", "redacted_repr", "route_macro",
-    "timing_payload", "verify",
+    "has_placeholder", "is_credential_text", "judged", "mode_allows",
+    "parse_decider", "parse_line", "cli_hub_command", "parse_provider",
+    "redacted_repr", "resolve_text", "route_macro", "timing_payload", "verify",
 ]

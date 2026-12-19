@@ -157,6 +157,18 @@ def _cli_hub_executor(*args, **kwargs):
     return CliHubExecutor(*args, **kwargs)
 
 
+def _vault_memory(*args, **kwargs):
+    from .vault import InMemoryVault
+
+    return InMemoryVault(*args, **kwargs)
+
+
+def _vault_file_encrypted(*args, **kwargs):
+    from .vault import EncryptedFileVault
+
+    return EncryptedFileVault(*args, **kwargs)
+
+
 #: ``(kind, name, lazy factory)`` for the built-ins that exist today.
 _BUILTINS = (
     ("decider", "rules", _rules_decider),
@@ -164,6 +176,8 @@ _BUILTINS = (
     ("tts", "phonon-31m", _phonon_tts),
     ("driver", "uia", _uia_driver),
     ("exec", "cli-hub", _cli_hub_executor),
+    ("vault", "memory", _vault_memory),
+    ("vault", "file-encrypted", _vault_file_encrypted),
 )
 
 
