@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - 2026-12-19
+
+### Added
+
+- Browser executor plug (`savvy.browser_executor.BrowserExecutor`, registered as
+  `browser-executor/cdp`): gate-first `navigate`, `click`, `type`, `select`, `upload`,
+  `scroll`, `screenshot` and `snapshot` over an injectable CDP transport; dry-run is the
+  default and every step appends a hash-only `browser` receipt.
+- Accessibility-tree fast path (`savvy.browser_a11y`): `Accessibility.getFullAXTree`
+  flattened into a numbered element table with deterministic `a11y-*` ids; selector-free
+  target resolution fails closed on missing, disabled or ambiguous targets.
+- Content-addressed artifacts for a11y snapshots and screenshots (SHA-256 + path) with
+  selector-free `BrowserReplay`; 20-task web fixture suite replays against a loopback fake
+  CDP server (login, forms, search, list, upload, settings, checkout, logout, filters).
+- `CdpTransport` page actions (`a11y_snapshot`, `navigate`, `select`, `upload`, `scroll`,
+  `screenshot`) and optional `launch_chromium()` with bounded readiness wait, process
+  cleanup and temporary-profile removal; typed timeout errors name the failed call.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

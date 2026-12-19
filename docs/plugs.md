@@ -47,7 +47,7 @@ registry.describe()         # {'stt': ['word-count']}
 registry.unregister("stt", "word-count")               # True if it existed
 
 default_registry()  # decider/rules, stt/faster-whisper, tts/phonon-31m,
-                    # driver/uia, exec/cli-hub - all lazy
+                    # driver/uia, exec/cli-hub, browser-executor/cdp - all lazy
 register_entry_points(registry)  # add installed savvy.plug.<kind> entry points
 ```
 
@@ -76,7 +76,8 @@ tree.
 | `exec` (terminal) | `savvy.exec_terminal.Runner` (`run(argv, timeout_s, env)`) | `SubprocessRunner` | `src/savvy/exec_terminal.py` |
 | `gate` | `savvy.exec_terminal.Gate` (`classify(action)`) | `savvy.gate.classify` (function - wrap it) | `src/savvy/exec_terminal.py` |
 | `mcp` | `savvy.mcp_client.Transport` (`send(line) -> str`) | `StdioTransport` | `src/savvy/mcp_client.py` |
-| `browser` | `savvy.browser_dom.Transport` (`call(method, params) -> dict`) | `FakeTransport`; `PlaywrightTransport` | `src/savvy/browser_dom.py` |
+| `browser` | `savvy.browser_dom.Transport` (`call(method, params) -> dict`) | `FakeTransport`; `PlaywrightTransport`; `CdpTransport` | `src/savvy/browser_dom.py` |
+| `browser-executor` | `savvy.browser_executor.BrowserExecutor` (`act(step) -> BrowserExecOutcome`, `replay(plan) -> BrowserReplayResult`) | `browser-executor/cdp` -> `BrowserExecutor` over `CdpTransport` | `src/savvy/browser_executor.py` |
 | `verifier` | `savvy.click_verify.Verifier` (`verify(point, element) -> Verdict`) | `GeometryVerifier`; `ModelVerifier`; `CompositeVerifier` | `src/savvy/click_verify.py` |
 | `executor` | `savvy.actuator.DeviceExecutor` (`run(command) -> str`) | none in-tree - `Actuator` dispatches to it | `src/savvy/actuator.py` |
 | `probe` | `savvy.envrisk.StateProbe` (`state() -> State`) | none in-tree - a sandbox implements it | `src/savvy/envrisk.py` |

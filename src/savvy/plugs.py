@@ -157,6 +157,20 @@ def _cli_hub_executor(*args, **kwargs):
     return CliHubExecutor(*args, **kwargs)
 
 
+def _browser_cdp_executor(*args, **kwargs):
+    from .browser_cdp import CdpTransport
+    from .browser_executor import BrowserExecutor
+
+    if not args and "transport" not in kwargs:
+        kwargs["transport"] = CdpTransport(
+            host=kwargs.pop("host", "127.0.0.1"),
+            port=kwargs.pop("port", 9222),
+            target_url=kwargs.pop("target_url", None),
+            timeout=kwargs.pop("timeout", 10.0),
+        )
+    return BrowserExecutor(*args, **kwargs)
+
+
 #: ``(kind, name, lazy factory)`` for the built-ins that exist today.
 _BUILTINS = (
     ("decider", "rules", _rules_decider),
@@ -164,6 +178,7 @@ _BUILTINS = (
     ("tts", "phonon-31m", _phonon_tts),
     ("driver", "uia", _uia_driver),
     ("exec", "cli-hub", _cli_hub_executor),
+    ("browser-executor", "cdp", _browser_cdp_executor),
 )
 
 

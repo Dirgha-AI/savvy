@@ -1,16 +1,18 @@
 # Browser use in Savvy
 
-Savvy drives a browser at the **DOM level** through one small interface:
-`Transport.call(method, params) -> dict` with `snapshot`, `click`, `fill` and `press`.
-`browser_dom.DomDriver` normalizes snapshots into elements and forwards actions;
-`browser_device.BrowserDevice` wraps it as a gate-first device. No browser plugin is
-required; the extension is an optional second path.
+Savvy drives a browser at the **DOM and accessibility level** through one small
+interface: `Transport.call(method, params) -> dict`. `browser_dom.DomDriver`
+normalizes DOM snapshots into elements and forwards `snapshot`/`click`/`fill`/`press`;
+`browser_executor.BrowserExecutor` is the gate-first action plug with the
+accessibility-tree fast path, artifact storage and selector-free replay;
+`browser_device.BrowserDevice` wraps the DOM driver as a gate-first device. No
+browser plugin is required; the extension is an optional second path.
 
 ## Choosing a connection
 
 | Path | Needs | Drives | Status |
 |---|---|---|---|
-| `CdpTransport` (`browser_cdp.py`) | Chrome started with `--remote-debugging-port=9222` | That Chrome instance | Stdlib WebSocket client; exercised against headless Chrome |
+| `CdpTransport` (`browser_cdp.py`) | Chrome started with `--remote-debugging-port=9222`, or `launch_chromium()` | That Chrome instance | Stdlib WebSocket client; exercised against headless Chrome and loopback fakes |
 | `ExtensionBridge` (`browser_extension.py`) + `extension/` | Load the unpacked extension at `chrome://extensions` | The already open Chrome (existing logins and tabs) | Unit-tested with a loopback fake server; live logged-in session not yet exercised |
 | `PlaywrightTransport` (`browser_dom.py`) | The optional `dirgha-savvy[ui]` extra | A Playwright-launched page | Tested against a fake page; real-browser smoke pending |
 
@@ -43,6 +45,13 @@ cdp.close()
 - Caveat: this attaches to a Chrome launched with the debug port. Chrome will not open
   the port in an already-running default profile.
 
+For a local headless launch, `launch_chromium()` finds a Chromium/Chrome binary
+(`SAVVY_CHROMIUM` or `PATH`), starts it with a temporary profile and a bounded readiness
+wait, and returns a `ChromiumProcess` whose `close()` stops the child and removes the
+temporary profile. On timeout or launch failure the child and profile are cleaned up
+before `CdpError("launch", ...)` is raised. It is optional: the fake CDP fixture tests
+never require a browser binary.
+
 ### 2. Optional extension: drive the browser you already use
 
 `extension/` is a Manifest V3 service worker with no build step and no dependencies
@@ -68,6 +77,80 @@ bridge.close()
 - Not yet exercised end to end in a live browser session. The unit tests use a loopback
   fake server, and the JavaScript passes `node --check` and manifest parsing.
 
+## Browser executor plug: a11y fast path and selector-free replay
+
+`browser_executor.BrowserExecutor` is the action plug over an injectable
+`Transport.call(method, params)` (default `CdpTransport` via the
+`browser-executor/cdp` built-in). It is registered lazily; importing `savvy.plugs`
+does not import a browser module or open a socket.
+
+| Action kind | Transport call | Notes |
+|---|---|---|
+| `navigate` | `navigate` | `http`, `https`, `about` and `data` URLs only; `javascript:` is refused |
+| `click` | `click` | Target by numbered `ref`, `a11y_id` or role/label; gate sees the label |
+| `type` | `fill` | Target by `ref`/`a11y_id`/label; credential text is blocked by the gate |
+| `select` | `select` | Sets the option by value or visible text and fires input/change |
+| `upload` | `upload` | Selector-free file input via the node's backend id; confirmation required |
+| `scroll` | `scroll` | `dx`/`dy` page scroll |
+| `screenshot` | `screenshot` | PNG/JPEG capture stored as a hashed artifact |
+| `snapshot` | `a11y_snapshot` | Numbered accessibility element table stored as a JSON artifact |
+
+`a11y_snapshot` calls `Accessibility.getFullAXTree`, drops ignored/non-actionable nodes,
+and numbers the rest `1..N`. Each element also gets a deterministic id
+(`a11y-<12 hex>` from normalized role and name, suffixed on duplicates). Actions resolve
+a target against a fresh snapshot: `a11y_id` first, then exact role/label. Ambiguous
+labels and missing/disabled targets fail closed; no CSS or XPath selector is sent to the
+page.
+
+Safety follows the same ladder as the rest of Savvy:
+
+- **Dry-run is the default.** In `ActuationMode.DRY_RUN` every step is validated,
+  classified and recorded in `planned`, but the transport is never called.
+- **Gate first.** `gate.classify` runs before any transport call: credential text and
+  hard rules block, destructive/send/spend/upload surfaces require an
+  `browser_device.Approval(granted=True)`, and `guide` mode only allows guidance verbs.
+- **Receipts are hash-only.** Every outcome appends a `browser` receipt with the step
+  kind, mode, status, target/command hashes, artifact hashes/paths and a fixed reason
+  code. Raw typed text, URLs, upload paths and exception messages stay out of receipts.
+- **Artifacts are content-addressed.** Snapshots land under `a11y/<sha16>.json` and
+  screenshots under `screenshots/<sha16>.png` (or `.jpg`), with `sha256`, size and path
+  returned on the outcome and recorded in the receipt. Pass `artifacts=` (an
+  `ArtifactStore` or directory path) to choose the root; otherwise a temporary directory
+  is used.
+
+### Selector-free replay
+
+A recorded plan is plain JSON whose steps cite accessibility ids and labels:
+
+```json
+{
+  "version": 1,
+  "task": "login",
+  "steps": [
+    {"kind": "navigate", "url": "https://fixture.test/login"},
+    {"kind": "type", "a11y_id": "a11y-...", "role": "textbox", "label": "Email",
+     "text": "user@example.com"},
+    {"kind": "click", "a11y_id": "a11y-...", "role": "button", "label": "Sign in"},
+    {"kind": "assert_text", "text": "Welcome back"},
+    {"kind": "screenshot", "name": "login-done"}
+  ]
+}
+```
+
+`BrowserReplay(executor, approval=None).replay(plan)` validates the plan shape, rejects
+`selector`/`css`/`xpath` keys outright, and replays with zero model calls. Each target
+step refreshes the a11y snapshot, resolves by id then role/label, and stops at the first
+blocked, unapproved, missing-target or failed assertion. The default executor is
+dry-run, so replay plans without dispatching until a live mode (`background`/`drive`) is
+chosen. `load_plan(path)` loads and validates a plan file.
+
+The fixture suite in `tests/test_browser_executor.py` records 20 web tasks (login,
+password reset, signup and validation, search and pagination, list navigation/delete/
+scroll, upload and missing file, forms and contact, settings, checkout, logout, report
+filter) against a loopback fake CDP server. All 20 replay selector-free through the real
+`CdpTransport` and `BrowserExecutor`, storing a11y snapshots and screenshots and
+verifying the receipt chain.
+
 ## Safety: the device gate
 
 `BrowserDevice(dom, log=None).act(action, approval=None)` runs `gate.classify` **before**
@@ -83,7 +166,7 @@ any DOM call:
 
 ## Known limits
 
-- DOM level only: no OS-level browser control (windows, tabs, native dialogs).
+- DOM/accessibility level only: no OS-level browser control (windows, tabs, native dialogs).
 - The extension transport speaks raw CDP; mapping CDP methods onto `DomDriver`'s
   `snapshot`/`click`/`fill` vocabulary is the caller's job (the CDP transport does this
   mapping itself).
