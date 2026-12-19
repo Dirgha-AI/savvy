@@ -140,6 +140,10 @@ The grounding paper, evidence and interactive HTML review copy are in
 [`paper/README.md`](https://github.com/Dirgha-AI/savvy/blob/main/paper/README.md) and
 [`paper/savvy-paper.html`](https://github.com/Dirgha-AI/savvy/blob/main/paper/savvy-paper.html).
 
+The preprint is archived on Zenodo: **DOI
+[10.5281/zenodo.25416440](https://doi.org/10.5281/zenodo.25416440)** (concept DOI
+[10.5281/zenodo.25415659](https://doi.org/10.5281/zenodo.25415659); PDF and LaTeX source).
+
 ## Built with SubQ Savant 1.4
 
 Savvy is an open-source, voice-first computer-use safety layer (Apache-2.0,
