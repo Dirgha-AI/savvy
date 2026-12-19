@@ -18,7 +18,7 @@ from .receipts import TIMING_PHASES, ReceiptLog, compile_workflow, timing_payloa
 from .session import Admission, IllegalTransition, PolicyDenied, SessionMachine, SessionState, Worker
 from .voice import DEFAULT_TTS, REGISTRY, BackendInfo, NullVoice
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 __all__ = [
     "Action", "ActuationMode", "Admission", "BackendInfo", "ConfigError", "DEFAULT_TTS",
     "DeciderRef", "DeviceKind", "DeviceOutcome", "GateDecision", "IllegalTransition",

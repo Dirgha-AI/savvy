@@ -75,7 +75,7 @@ class McpClientTests(unittest.TestCase):
             {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {},
-                "clientInfo": {"name": "savvy", "version": "0.1.0"},
+                "clientInfo": {"name": "savvy", "version": "0.1.1"},
             },
         )
 

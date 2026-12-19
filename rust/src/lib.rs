@@ -19,4 +19,4 @@ pub mod sha256;
 pub mod verify;
 pub mod voice;
 
-pub const VERSION: &str = "0.1.0";
+pub const VERSION: &str = "0.1.1";

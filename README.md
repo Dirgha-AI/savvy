@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/assets/savvy-banner.png" alt="Savvy — Voice-first Computer Use by Dirgha AI — Salik Shah" width="100%" />
+  <img src="https://raw.githubusercontent.com/Dirgha-AI/savvy/main/docs/assets/savvy-banner.png" alt="Savvy — Voice-first Computer Use by Dirgha AI — Salik Shah" width="100%" />
   <h1 align="center">Savvy</h1>
   <p align="center"><strong>Savvy: an embeddable, voice-first computer-use layer for agents.</strong></p>
 </div>
