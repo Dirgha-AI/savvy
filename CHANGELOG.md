@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Before-click identity gate (`savvy.identity_gate`): compares a planned
+  window/element context against fresh evidence through an injectable
+  `ContextProvider`, failing closed with fixed reason codes for unavailable
+  evidence, stale/future/backwards evidence, wrong window, missing/disabled/
+  changed/moved/ambiguous targets, plus `ObservationContextProvider`.
+- Mandatory write read-back (`savvy.readback`): polls an injectable
+  `ReadBackProbe` with an injected clock/sleeper for `value_equals`,
+  `state_changed` or `target_present`, bounded by attempts/timeout, with
+  hash-only evidence that never stores raw typed text.
+- `Observation` records window identity, monotonic sequence, frame SHA-256 and
+  capture clock; `Element` carries optional `stable_id` and `value`.
+- Actuator live writes require a planned identity context and a read-back
+  probe; new statuses `identity_failed`/`readback_failed` and receipt fields
+  `identity_ok`, `identity_reason`, `readback_ok`, `readback_reason`,
+  `readback_attempts`, `readback_evidence_sha256`. Dry-run/guide make no probe
+  calls. `Savvy` facade wires the new plugs; docs in
+  `docs/identity-and-readback.md` and `docs/plugs.md`.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

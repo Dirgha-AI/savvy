@@ -1,22 +1,32 @@
 """Actuation coordinator: the ladder for ONE step, composed in order.
 
 The gate decides *whether* an action may happen, the mode decides *where*,
-the verifier re-checks the target, the device layer renders the command and
-an injected executor runs it. This module wires those rungs together and
+the identity gate proves a live target is still the planned window/element,
+the verifier re-checks the target geometry, the device layer renders the
+command, an injected executor runs it, and a live write is read back before it
+may be reported ``executed``. This module wires those rungs together and
 never re-implements them:
 
 1. ``classify`` -- a hard rule or credential types BLOCK outright; a
    destructive/send/spend surface needs human approval (``approved=True``).
 2. ``mode_allows`` -- a mode that forbids the verb blocks the step.
-3. verifier -- for a pointer action (click/press/tap) with a point, the
+3. identity -- for a live pointer/write step, a required ``planned_context``
+   is verified against fresh evidence through an injected ``IdentityGate``;
+   anything unproven is ``identity_failed`` before dispatch.
+4. verifier -- for a pointer action (click/press/tap) with a point, the
    point must be accepted for the grounded element, else verify_failed.
-4. command -- phone-ish kinds (tap, type, key back/home) render through
+5. command -- phone-ish kinds (tap, type, key back/home) render through
    ``devices.PhoneAction.to_adb`` with normalized coordinates; everything
    else renders as a plain script line ``<kind> <text> [target]`` (the
    non-element target is appended when present, e.g. ``click 10,20``) so a
    CLI/DOM backend can parse it.
-5. dispatch -- DRY_RUN plans, GUIDE only speaks; only BACKGROUND/DRIVE
-   dispatch, and only through an executor (fail closed without one).
+6. read-back -- a live write requires an injected ``WriteReadBack`` and a
+   before snapshot (missing blocks ``readback_unavailable``); after dispatch
+   the resulting state is polled and verified. Failure is ``readback_failed``;
+   ``executed`` is returned only when read-back succeeded.
+7. dispatch -- DRY_RUN plans, GUIDE only speaks; only BACKGROUND/DRIVE
+   dispatch, and only through an executor (fail closed without one). Dry-run
+   and guide make no identity/read-back probe calls.
 
 Every return path appends a hash-chained receipt holding timing phases and
 the outcome status -- never media, raw action text or credentials. An
@@ -30,8 +40,14 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from .devices import PhoneAction
-from .gate import Action, ActuationMode, GateDecision, classify, mode_allows
+from .gate import Action, ActuationMode, GateDecision, Risk, classify, mode_allows
+from .identity_gate import (
+    ContextProvider, IdentityGate, IdentityVerdict, TargetContext,
+)
 from .locate import Element
+from .readback import (
+    Clock, ReadBackResult, ReadBackSpec, SystemClock, WriteReadBack,
+)
 from .receipts import ReceiptLog, timing_payload
 from .click_verify import CompositeVerifier, GeometryVerifier, Verdict
 
@@ -41,6 +57,9 @@ _TAP_KINDS = frozenset({"click", "tap"})
 _VERIFY_KINDS = frozenset({"click", "press", "tap"})
 # Guidance is never a device command: the embedding product speaks/draws it.
 _GUIDANCE_KINDS = frozenset({"point", "say", "done", "wait", "observe", "read"})
+# Kinds that mutate state and therefore need identity + read-back when live.
+_WRITE_KINDS = frozenset(
+    {"click", "type", "key", "script", "api", "press", "tap", "scroll"})
 # Modes that may dispatch: DRY_RUN plans, GUIDE only speaks.
 _LIVE_MODES = frozenset({ActuationMode.BACKGROUND, ActuationMode.DRIVE})
 _KEY_NAMES = frozenset({"back", "home"})
@@ -52,14 +71,16 @@ class ActuationDenied(ValueError):
 
 @dataclass
 class ActOutcome:
-    """One step's result: status, the action, verification and dispatch evidence."""
+    """One step's result: status, action, verification and dispatch evidence."""
 
-    status: str  # executed | dry_run | needs_approval | blocked | verify_failed
+    status: str  # executed | dry_run | needs_approval | blocked | verify_failed | identity_failed | readback_failed
     action: Action
     verdict: Verdict | None = None
     command: str = ""
     receipt_hash: str = ""
     reason: str = ""
+    identity: IdentityVerdict | None = None
+    readback: ReadBackResult | None = None
 
 
 class DeviceExecutor(Protocol):
@@ -88,7 +109,7 @@ def _script_line(action: Action) -> str:
 
 
 class Actuator:
-    """Composes gate -> mode -> verify -> render -> dispatch -> receipt for one step.
+    """Composes gate -> mode -> identity -> verify -> read-back -> dispatch.
 
     ``history`` keeps every returned outcome (and the blocked attempt that
     raised for a missing executor) in order, for audit and replay.
@@ -97,17 +118,31 @@ class Actuator:
     def __init__(self, receipts: ReceiptLog,
                  mode: ActuationMode = ActuationMode.DRY_RUN,
                  executor: DeviceExecutor | None = None,
-                 verifier: CompositeVerifier | None = None) -> None:
+                 verifier: CompositeVerifier | None = None,
+                 identity_gate: IdentityGate | None = None,
+                 context_provider: ContextProvider | None = None,
+                 readback: WriteReadBack | None = None,
+                 clock: Clock | None = None,
+                 sleeper=time.sleep) -> None:
         self.receipts = receipts
         self.mode = ActuationMode(mode)
         self.executor = executor
         # Fail closed by default: geometry rejects anything not grounded.
         self.verifier = verifier if verifier is not None else CompositeVerifier(GeometryVerifier())
+        self.context_provider = context_provider
+        if identity_gate is None and context_provider is not None:
+            identity_gate = IdentityGate(context_provider)
+        self.identity_gate = identity_gate
+        self.readback = readback
+        self.clock = clock if clock is not None else SystemClock()
+        self.sleeper = sleeper
         self.history: list[ActOutcome] = []
 
     def act(self, action: Action, element: Element | None,
             point: tuple[float, float] | None, width: int = 1080,
-            height: int = 2400, approved: bool = False) -> ActOutcome:
+            height: int = 2400, approved: bool = False,
+            planned_context: TargetContext | None = None,
+            readback_spec: ReadBackSpec | None = None) -> ActOutcome:
         risk, decision, gate_reason = classify(action)
         if decision is GateDecision.BLOCK:
             return self._finish("blocked", action, reason=gate_reason)
@@ -118,20 +153,61 @@ class Actuator:
             return self._finish("blocked", action,
                                 reason=f"mode {self.mode.value} forbids {action.kind}")
 
+        is_live = (self.mode in _LIVE_MODES
+                   and action.kind not in _GUIDANCE_KINDS)
+        is_write = (action.kind in _WRITE_KINDS
+                    or risk in (Risk.WRITE, Risk.SPEND, Risk.DESTRUCTIVE))
+
+        identity: IdentityVerdict | None = None
+        if is_live and is_write:
+            identity = self._verify_identity(planned_context)
+            if not identity.ok:
+                return self._finish(
+                    "identity_failed", action, identity=identity,
+                    reason=f"{identity.reason_code}: {identity.detail}",
+                    receipt_reason=f"identity_failed:{identity.reason_code}")
+
         verdict: Verdict | None = None
         if point is not None and action.kind in _VERIFY_KINDS:
             verdict = self.verifier.verify(point, element)
             if not verdict.ok:
                 return self._finish("verify_failed", action, verdict=verdict,
+                                    identity=identity,
                                     reason=f"target not verified: {verdict.reason}")
 
         command = self._command(action, point, width, height)
-        if self.mode not in _LIVE_MODES or action.kind in _GUIDANCE_KINDS:
-            return self._finish("dry_run", action, verdict=verdict, command=command,
+        if not is_live:
+            return self._finish("dry_run", action, verdict=verdict,
+                                command=command,
                                 reason=f"{self.mode.value}: nothing dispatched")
 
+        before_snapshot = None
+        if is_write:
+            if self.readback is None:
+                result = ReadBackResult(
+                    ok=False, reason_code="readback_unavailable",
+                    detail="no read-back probe configured", attempts=0,
+                    before_sha256="", after_sha256="", evidence_sha256="")
+                return self._finish(
+                    "blocked", action, verdict=verdict, identity=identity,
+                    readback=result, command=command,
+                    reason="readback_unavailable: no read-back probe configured",
+                    receipt_reason="readback_unavailable")
+            before_snapshot, error = self.readback.capture_before(action, element)
+            if before_snapshot is None:
+                detail = error or "readback_unavailable: before snapshot missing"
+                result = ReadBackResult(
+                    ok=False, reason_code="readback_unavailable", detail=detail,
+                    attempts=0, before_sha256="", after_sha256="",
+                    evidence_sha256="")
+                return self._finish(
+                    "blocked", action, verdict=verdict, identity=identity,
+                    readback=result, command=command, reason=detail,
+                    receipt_reason="readback_unavailable")
+
         if self.executor is None:
-            self._finish("blocked", action, verdict=verdict, command=command,
+            self._finish("blocked", action, verdict=verdict, identity=identity,
+                         command=command,
                          reason="live actuation requires an executor")
             raise ActuationDenied("live actuation requires an executor")
 
@@ -141,15 +217,44 @@ class Actuator:
         except Exception as exc:  # fail closed: a device error is not a crash
             dispatch = time.perf_counter() - started
             return self._finish("blocked", action, verdict=verdict,
-                                command=command,
+                                identity=identity, command=command,
                                 reason=f"executor error: {exc}",
                                 receipt_reason="executor error",
                                 dispatch=dispatch)
         dispatch = time.perf_counter() - started
-        return self._finish("executed", action, verdict=verdict, command=command,
-                            reason="dispatched", dispatch=dispatch)
+
+        readback_result: ReadBackResult | None = None
+        if is_write:
+            readback_result = self.readback.verify(
+                action, element, before_snapshot, spec=readback_spec)
+            if not readback_result.ok:
+                return self._finish(
+                    "readback_failed", action, verdict=verdict,
+                    identity=identity, readback=readback_result,
+                    command=command,
+                    reason=(f"{readback_result.reason_code}: "
+                            f"{readback_result.detail}"),
+                    receipt_reason=(
+                        f"readback_failed:{readback_result.reason_code}"),
+                    dispatch=dispatch)
+        return self._finish("executed", action, verdict=verdict,
+                            identity=identity, readback=readback_result,
+                            command=command, reason="dispatched",
+                            dispatch=dispatch)
 
     # -- internals ---------------------------------------------------------
+
+    def _verify_identity(self, planned_context: TargetContext | None
+                         ) -> IdentityVerdict:
+        if planned_context is None:
+            return IdentityVerdict(
+                ok=False, reason_code="identity_unavailable",
+                detail="planned target context required", confidence=0.0)
+        if self.identity_gate is None:
+            return IdentityVerdict(
+                ok=False, reason_code="identity_unavailable",
+                detail="no identity gate configured", confidence=0.0)
+        return self.identity_gate.verify(planned_context)
 
     def _command(self, action: Action, point: tuple[float, float] | None,
                  width: int, height: int) -> str:
@@ -163,8 +268,11 @@ class Actuator:
         return _script_line(action)
 
     def _finish(self, status: str, action: Action, *,
-                verdict: Verdict | None = None, command: str = "",
-                reason: str = "", receipt_reason: str | None = None,
+                verdict: Verdict | None = None,
+                identity: IdentityVerdict | None = None,
+                readback: ReadBackResult | None = None,
+                command: str = "", reason: str = "",
+                receipt_reason: str | None = None,
                 dispatch: float = 0.0) -> ActOutcome:
         """Append the receipt, record history and build the outcome.
 
@@ -179,11 +287,19 @@ class Actuator:
             "command_sha256": (hashlib.sha256(command.encode("utf-8")).hexdigest()
                                if command else ""),
             "verdict_ok": bool(verdict.ok) if verdict is not None else None,
+            "identity_ok": bool(identity.ok) if identity is not None else None,
+            "identity_reason": identity.reason_code if identity is not None else "",
+            "readback_ok": bool(readback.ok) if readback is not None else None,
+            "readback_reason": readback.reason_code if readback is not None else "",
+            "readback_attempts": int(readback.attempts) if readback is not None else 0,
+            "readback_evidence_sha256": (readback.evidence_sha256
+                                         if readback is not None else ""),
             "reason": reason if receipt_reason is None else receipt_reason,
         }
         record = self.receipts.append("actuation", payload)
         outcome = ActOutcome(status=status, action=action, verdict=verdict,
                              command=command, receipt_hash=record["hash"],
-                             reason=reason)
+                             reason=reason, identity=identity,
+                             readback=readback)
         self.history.append(outcome)
         return outcome

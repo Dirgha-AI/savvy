@@ -16,10 +16,13 @@ default capture falls back to the real driver, imported lazily.
 """
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 
+from .identity_gate import WindowIdentity
 from .locate import Element, fuse, pixel_candidate, to_element_table
 from .perception import Rect, changed_regions
+from .readback import SystemClock
 
 DEFAULT_WIDTH = 960
 DEFAULT_HEIGHT = 540
@@ -71,13 +74,15 @@ def _rows(raw, source: str) -> list[dict]:
             "bounds": row.get("bounds"),
             "enabled": row.get("enabled", True),
             "offscreen": row.get("offscreen", False),
+            "stable_id": row.get("stable_id", ""),
+            "value": row.get("value", ""),
         })
     return out
 
 
 @dataclass
 class Observation:
-    """One pass: frame (or None), changed block origins, fused elements, error."""
+    """One pass: frame (or None), changed blocks, elements, identity metadata."""
 
     frame: bytes | None
     width: int
@@ -85,6 +90,10 @@ class Observation:
     changed: list[tuple[int, int]]
     elements: list[Element]
     error: str | None = None
+    window: WindowIdentity | None = None
+    seq: int = 0
+    frame_sha256: str = ""
+    captured_at_ms: int = 0
 
     def summary(self, max_elements: int = 10) -> str:
         """One compact line: size, changed count, top elements, error if any."""
@@ -116,13 +125,16 @@ class Observer:
 
     def __init__(self, capture=None, uia=None, dom=None,
                  width: int = DEFAULT_WIDTH, height: int = DEFAULT_HEIGHT,
-                 exclude=()):
+                 exclude=(), clock=None, window_probe=None):
         self.width = int(width)
         self.height = int(height)
         self.exclude = _rects(exclude)
         self._capture_fn = capture
         self._uia_fn = uia
         self._dom = dom
+        self._clock = clock if clock is not None else SystemClock()
+        self._window_probe = window_probe
+        self._seq = 0
         self.last_frame: bytes | None = None
         self.last_observation: Observation | None = None
 
@@ -186,12 +198,49 @@ class Observer:
             except Exception as exc:  # fuse is pure, but a pass never raises
                 errors.append(_error("fuse", exc))
 
+        self._seq += 1
+        frame_sha256 = (hashlib.sha256(frame).hexdigest()
+                        if frame is not None else "")
+        captured_at_ms = 0
+        try:
+            captured_at_ms = int(self._clock.now_ms())
+        except Exception as exc:
+            errors.append(_error("clock", exc))
+        window = None
+        if self._window_probe is not None:
+            try:
+                window = self._read_window()
+            except Exception as exc:
+                errors.append(_error("window", exc))
+
         observation = Observation(frame=frame, width=self.width,
                                   height=self.height, changed=changed,
                                   elements=elements,
-                                  error="; ".join(errors) or None)
+                                  error="; ".join(errors) or None,
+                                  window=window, seq=self._seq,
+                                  frame_sha256=frame_sha256,
+                                  captured_at_ms=captured_at_ms)
         self.last_observation = observation
         return observation
+
+    def _read_window(self) -> WindowIdentity | None:
+        probe = self._window_probe
+        if callable(probe):
+            raw = probe()
+        else:
+            raw = probe.snapshot()
+        if raw is None or isinstance(raw, WindowIdentity):
+            return raw
+        if isinstance(raw, dict):
+            return WindowIdentity(
+                app_id=str(raw.get("app_id", "")),
+                pid=int(raw.get("pid", 0) or 0),
+                window_id=str(raw.get("window_id", "")),
+                title_sha256=str(raw.get("title_sha256", "")),
+                origin=str(raw.get("origin", "")),
+            )
+        raise TypeError(
+            f"window_probe returned {type(raw).__name__}, expected WindowIdentity")
 
     def element_table(self) -> set[int]:
         """Fused refs from the last observation (empty before the first pass)."""

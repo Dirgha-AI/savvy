@@ -18,6 +18,13 @@ sys.path.insert(0, str(ROOT / "src"))
 import drive_demo  # noqa: E402
 from savvy.actuator import Actuator  # noqa: E402
 from savvy.gate import ActuationMode  # noqa: E402
+from savvy.identity_gate import (  # noqa: E402
+    ElementKey, FreshEvidence, IdentityGate, TargetContext, WindowIdentity,
+)
+from savvy.locate import Element  # noqa: E402
+from savvy.readback import (  # noqa: E402
+    ReadBackSnapshot, WriteReadBack,
+)
 from savvy.receipts import ReceiptLog  # noqa: E402
 
 MARKER = "savvy drive test 20261218-143001"
@@ -87,8 +94,58 @@ class DriveWiringTests(unittest.TestCase):
     def actuator(self, mode):
         return Actuator(self.receipts, mode=mode, executor=self.executor)
 
+    def _live_plugs(self):
+        window = WindowIdentity(app_id="notepad", pid=1234,
+                                window_id="win-1", origin="desktop")
+        el = Element(ref=2, source="uia", role="Document", name="Text Editor",
+                     bounds=(0, 0, 800, 600), enabled=True, score=1.0,
+                     stable_id="notepad-doc", value="")
+
+        class Provider:
+            def snapshot(self, *, timeout_ms=500):
+                return FreshEvidence(
+                    window=window, elements=(el,), frame_sha256="f2",
+                    observation_seq=2, captured_at_ms=1050)
+
+        class Probe:
+            def __init__(self):
+                self.calls = 0
+
+            def capture(self, action, element):
+                self.calls += 1
+                return ReadBackSnapshot(
+                    window_key="win-1",
+                    frame_sha256="f1" if self.calls == 1 else "f2",
+                    target_present=True, target_enabled=True,
+                    target_value="" if self.calls == 1 else action.text,
+                    captured_at_ms=1000 + self.calls)
+
+        class Clock:
+            def now_ms(self):
+                return 0
+
+        class Sleeper:
+            def sleep_ms(self, ms):
+                pass
+
+        probe = Probe()
+        readback = WriteReadBack(probe, clock=Clock(), sleeper=Sleeper())
+        gate = IdentityGate(Provider())
+        planned = TargetContext(
+            window=window,
+            element=ElementKey(role=el.role, name=el.name,
+                               stable_id=el.stable_id, bounds=el.bounds,
+                               source=el.source),
+            frame_sha256="f1", observation_seq=1, captured_at_ms=1000)
+        actuator = Actuator(
+            self.receipts, mode=ActuationMode.DRIVE, executor=self.executor,
+            identity_gate=gate, readback=readback)
+        return actuator, planned
+
     def test_drive_mode_dispatches_the_marker_once(self):
-        outcome = drive_demo.send_marker(self.actuator(ActuationMode.DRIVE), MARKER)
+        actuator, planned = self._live_plugs()
+        outcome = drive_demo.send_marker(actuator, MARKER,
+                                         planned_context=planned)
         self.assertEqual(outcome.status, "executed")
         self.assertEqual(self.executor.calls, [f"input text '{MARKER}'"])
 

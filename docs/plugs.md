@@ -78,16 +78,22 @@ tree.
 | `mcp` | `savvy.mcp_client.Transport` (`send(line) -> str`) | `StdioTransport` | `src/savvy/mcp_client.py` |
 | `browser` | `savvy.browser_dom.Transport` (`call(method, params) -> dict`) | `FakeTransport`; `PlaywrightTransport` | `src/savvy/browser_dom.py` |
 | `verifier` | `savvy.click_verify.Verifier` (`verify(point, element) -> Verdict`) | `GeometryVerifier`; `ModelVerifier`; `CompositeVerifier` | `src/savvy/click_verify.py` |
+| `identity` | `savvy.identity_gate.ContextProvider` (`snapshot(timeout_ms=500) -> FreshEvidence`) | `ObservationContextProvider` (observer + window probe) | `src/savvy/identity_gate.py` |
+| `readback` | `savvy.readback.ReadBackProbe` (`capture(action, element) -> ReadBackSnapshot`) | `WriteReadBack` (polling engine over a probe) | `src/savvy/readback.py` |
 | `executor` | `savvy.actuator.DeviceExecutor` (`run(command) -> str`) | none in-tree - `Actuator` dispatches to it | `src/savvy/actuator.py` |
 | `probe` | `savvy.envrisk.StateProbe` (`state() -> State`) | none in-tree - a sandbox implements it | `src/savvy/envrisk.py` |
 
 There is a second, injection-only route: `savvy.api.Savvy` takes plugs directly
 as constructor arguments (`decider`, `observer`, `planner`, `actuator_executor`,
-`verifier`, `memory`, `skills`, `approval`, alongside `config` and `receipts`).
+`verifier`, `memory`, `skills`, `approval`, `identity_gate`, `context_provider`,
+`readback`, `clock`, `sleeper`, alongside `config` and `receipts`).
 `None` means "not wired", `component_names()` lists what is wired, and the
 methods that need an absent plug fail closed instead of guessing. Use the
 registry when a product selects implementations by name at runtime; pass
 arguments when it builds the object graph itself.
+
+Live writes fail closed unless an identity gate and a read-back probe are
+wired: see [identity-and-readback.md](identity-and-readback.md).
 
 ## Worked example
 
