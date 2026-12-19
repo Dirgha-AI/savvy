@@ -1,6 +1,10 @@
-# Savvy
+<div align="center">
+  <img src="docs/assets/savvy-banner.png" alt="Savvy — Voice-first Computer Use by Dirgha AI — Salik Shah" width="100%" />
+  <h1 align="center">Savvy</h1>
+  <p align="center"><strong>Savvy: an embeddable, voice-first computer-use layer for agents.</strong></p>
+</div>
 
-Savvy is an embeddable, voice-first computer-use layer for agents. A user speaks or types an
+A user speaks or types an
 intent; Savvy perceives the current state, plans in small steps, checks every step with a
 fail-closed policy gate, verifies pointer targets, acts through the most precise available
 channel, and records a hash-chained receipt. Verified runs compile into deterministic replays.
