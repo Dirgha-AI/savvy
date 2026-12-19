@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Stdlib-only local overlay/HUD (`savvy.overlay`): loopback-only HTML/canvas server (rejects
+  non-loopback bind hosts) showing session status, current step, action-highlight bounds and an
+  accessible approval prompt (ARIA dialog/status roles, labels, tabindex, A/D/Escape shortcuts,
+  focus trap with deny-focused safe default, reduced-motion support).
+- Pluggable pending-approval store (`ApprovalStore` / `InMemoryApprovalStore`) with approve/deny
+  state transitions; decisions append `overlay.approval` receipts with timestamp, step and
+  decision (injected input can never approve).
+- Observation capture exclusion for overlay windows (`OverlayWindow`, `Observer(exclude_windows=...)`):
+  overlay pixels are masked from frames, skipped by changed-region diffing, removed from the fused
+  element table, and listed in observation metadata.
+- Docs: `docs/overlay.md`, architecture/quickstart/README overlay notes and tests.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

@@ -17,8 +17,8 @@ instead of degrading it, and credentials are never part of model-visible state.
 
 Paths below are relative to the repository root. Sibling documents:
 [quickstart](quickstart.md), [plugs](plugs.md), [devices](devices.md),
-[browser](browser.md), [receipts](receipts.md), [testing](testing.md),
-[packaging](packaging.md), [prior art](prior-art.md).
+[browser](browser.md), [receipts](receipts.md), [overlay](overlay.md),
+[testing](testing.md), [packaging](packaging.md), [prior art](prior-art.md).
 
 ## Repository layout
 
@@ -67,6 +67,7 @@ Paths below are relative to the repository root. Sibling documents:
 | Macros | - | `src/savvy/macros.py` | Named app workflows made of macro steps, validation, routing, success statistics, stable JSON persistence, replay planning. | Executes nothing itself. |
 | App map | - | `src/savvy/app_map.py` | Per-app operation map (open a page, search, complete a booking) with round-0 routing before any vision call and mining from recorded sequences. | Executes nothing itself; operations persist as stable JSON. |
 | Privacy | - | `src/savvy/privacy.py` | Identifier redaction (e-mail, card, phone, Aadhaar, PAN, OTP, secret assignments) before text is stored or logged. | Fixed order so the most specific pattern wins; redaction is idempotent. |
+| Overlay / HUD | - | `src/savvy/overlay.py`, `shell/overlay.html` | Loopback-only HTML/canvas HUD with status, current step, action highlight and accessible approval prompt; pluggable pending-approval store; receipt-backed decisions; capture exclusion via `OverlayWindow`. | Loopback binding only; only `human` input can approve; overlay bounds are masked from observation frames/diffs/elements and recorded in metadata. |
 | Env risk | `rust/src/sha256.rs` (hashing only) | `src/savvy/envrisk.py`, `src/savvy/envrisk_runner.py` | Consequence-grounded effect detection: snapshot a sandbox, diff before/after, turn effects into gate labels; bounded episode runner. | Stdlib-only and VM-free; labels come from observed effects, not opinion. |
 | Conformance | - | `src/savvy/conformance.py` | Runs sealed task directories: baseline program, broken control, evaluator subprocess with an allowlisted environment. | A non-conformant task is never run; the evaluator runs without a shell and with keys/tokens dropped. |
 | MCP server | `rust/src/main.rs`, `rust/src/mcp_tools.rs` | `src/savvy/mcp_server.py` | Newline-delimited JSON-RPC stdio server: `initialize`, `tools/list`, `tools/call` for dry-run tools. | No tool executes an action; every reply is one JSON-RPC line and over-long request lines are rejected (`MCP_MAX_LINE`). |
