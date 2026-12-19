@@ -90,6 +90,8 @@ alone before treating a failure as a regression.
 | Drivers | `tests/test_drivers_ax.py`, `tests/test_drivers_atspi.py`, `tests/test_uia.py`, `tests/test_wda.py`, `tests/test_android.py`, `tests/test_screen_win.py`; fakes only |
 | Browser paths | `tests/test_browser_dom.py`, `tests/test_browser_device.py`, `tests/test_browser_cdp.py`, `tests/test_browser_extension.py` |
 | Voice loop, barge-in, local backends | `tests/test_voice_loop.py`, `tests/test_voice_backends.py`, `tests/test_voice_local.py`, `tests/test_voice_sherpa.py`, `tests/test_voice_realtime.py`, `tests/test_audio_win.py`, `tests/test_dictation.py` |
+| Spoken command grammar | `tests/test_voice_grammar.py` (100-utterance corpus gate with printed intent accuracy, slot, ambiguity and negation tests), fixture `tests/fixtures/voice_utterances.jsonl` |
+| Spoken confirmation | `tests/test_spoken_confirm.py` (gate-first, explicit confirm/cancel/timeout, supersede, receipt privacy and binding, dry-run default) |
 | Privacy, memory, skills, macros, app map | `tests/test_privacy.py`, `tests/test_memory.py`, `tests/test_skills.py`, `tests/test_skill_conformance.py`, `tests/test_macros.py`, `tests/test_app_map.py` |
 | Conformance, policy manifest, EnvRisk | `tests/test_conformance.py`, `tests/test_policy_manifest.py`, `tests/test_envrisk.py`, `tests/test_envrisk_runner.py` |
 | CLI, onboarding, release scripts | `tests/test_cli_onboarding.py`, `tests/test_run_demo.py`, `tests/test_sbom.py`, `rust/tests/cli_contract.rs` |
