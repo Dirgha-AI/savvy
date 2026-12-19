@@ -16,7 +16,7 @@ import threading
 from typing import Any, Protocol
 
 PROTOCOL_VERSION = "2024-11-05"
-CLIENT_INFO = {"name": "savvy", "version": "0.1.1"}
+CLIENT_INFO = {"name": "savvy", "version": "0.2.0"}
 MAX_ERROR_CHARS = 200
 DEFAULT_TIMEOUT_S = 30.0
 

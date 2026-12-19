@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-19
+
+### Added
+
+- Python stdlib MCP stdio server (`savvy.mcp_server` / `savvy mcp`) with the same six dry-run
+  tools and JSON-RPC behavior as the Rust CLI; loopback client tests and CLI subcommand.
+- Final paper PDF compiled with Tectonic 0.17 (18 pages); public repository/PyPI wording and
+  arXiv bundle refreshed.
+
 ## [0.1.1] - 2026-12-19
 
 ### Changed

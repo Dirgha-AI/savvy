@@ -26,8 +26,9 @@ choose a live mode and wire an executor.
   macros, app map, privacy redaction, conformance, MCP client, drivers and optional local
   voice backends.
 - **MCP server.** Six tools over stdio (`savvy_observe`, `savvy_plan`, `savvy_act`,
-  `savvy_decide`, `savvy_stop`, `savvy_replay`). Every call returns a dry-run answer; the
-  server executes nothing.
+  `savvy_decide`, `savvy_stop`, `savvy_replay`). Both the Python package (`savvy mcp`) and the
+  Rust CLI (`savvy mcp`) expose the same dry-run server. Every call returns a dry-run answer;
+  the server executes nothing.
 - **Plugs, not shipped runtime.** Device executors (desktop, browser, phone), voice models
   and UI runtime are injected or installed as optional extras. Phone control ships as action
   mapping and an ADB/WDA client; the real device executor is not built. The overlay is an HTML
@@ -76,6 +77,7 @@ Python CLI:
 ```bash
 savvy doctor                 # environment checks; --fix creates ~/.savvy with a dry-run config
 savvy demo                   # offline gate -> receipts -> replay demo
+savvy mcp                    # stdio MCP server (six dry-run tools)
 python -m savvy.cli doctor   # same as `savvy doctor` when the console script is not on PATH
 ```
 

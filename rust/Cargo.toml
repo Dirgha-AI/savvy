@@ -1,6 +1,6 @@
 [package]
 name = "savvy"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 license = "Apache-2.0"
 description = "Savvy core: super-light, fast Rust voice-first computer-use engine (planner/decider/gate/grammar). Zero dependencies."
