@@ -8,9 +8,10 @@ disposes, a verifier re-checks pointer targets, the actuator renders one command
 injected executor runs it, and every step lands in a hash-chained receipt log from
 which a replay workflow is compiled.
 
-The Rust core also exposes the MCP stdio server (`rust/src/main.rs`,
-`rust/src/mcp_tools.rs`); the Python core speaks MCP as a client
-(`src/savvy/mcp_client.py`). Policy is fail-closed everywhere: malformed input, a
+Both cores expose the MCP stdio server (`rust/src/main.rs`,
+`rust/src/mcp_tools.rs`, and `src/savvy/mcp_server.py` / `savvy mcp`); the Python core
+also speaks MCP as a client (`src/savvy/mcp_client.py`). Policy is fail-closed everywhere:
+malformed input, a
 failed transport, an unverified point or a missing configuration stops the step
 instead of degrading it, and credentials are never part of model-visible state.
 
@@ -68,7 +69,7 @@ Paths below are relative to the repository root. Sibling documents:
 | Privacy | - | `src/savvy/privacy.py` | Identifier redaction (e-mail, card, phone, Aadhaar, PAN, OTP, secret assignments) before text is stored or logged. | Fixed order so the most specific pattern wins; redaction is idempotent. |
 | Env risk | `rust/src/sha256.rs` (hashing only) | `src/savvy/envrisk.py`, `src/savvy/envrisk_runner.py` | Consequence-grounded effect detection: snapshot a sandbox, diff before/after, turn effects into gate labels; bounded episode runner. | Stdlib-only and VM-free; labels come from observed effects, not opinion. |
 | Conformance | - | `src/savvy/conformance.py` | Runs sealed task directories: baseline program, broken control, evaluator subprocess with an allowlisted environment. | A non-conformant task is never run; the evaluator runs without a shell and with keys/tokens dropped. |
-| MCP server | `rust/src/main.rs`, `rust/src/mcp_tools.rs` | - | Newline-delimited JSON-RPC stdio server: `initialize`, `tools/list`, `tools/call` for dry-run tools. | No tool executes an action; every reply is one JSON-RPC line and over-long request lines are rejected (`MCP_MAX_LINE`). |
+| MCP server | `rust/src/main.rs`, `rust/src/mcp_tools.rs` | `src/savvy/mcp_server.py` | Newline-delimited JSON-RPC stdio server: `initialize`, `tools/list`, `tools/call` for dry-run tools. | No tool executes an action; every reply is one JSON-RPC line and over-long request lines are rejected (`MCP_MAX_LINE`). |
 | MCP client | - | `src/savvy/mcp_client.py` | Consumes other MCP servers over newline-delimited JSON-RPC through a one-method transport plug (stdio child process or test fake). | Malformed JSON, mismatched ids, JSON-RPC errors and tool errors raise `McpError`, never a silent `None`. |
 | Exec | `rust/src/main.rs` (CLI) | `src/savvy/exec_cli.py`, `src/savvy/exec_terminal.py` | Command execution rungs: generated CLI as a device, terminal commands, and the CLI entry point. | argv lists only, never a shell; the gate classifies before spawn; sanitized env with `PYTHONPATH` stripped; bounded timeout. |
 | Onboarding / help | `rust/src/demo.rs` | `src/savvy/cli.py`, `src/savvy/onboarding.py`, `src/savvy/diagnostics.py`, `src/savvy/helpdocs.py` | `savvy doctor` environment checks, offline `savvy demo`, read-only diagnostics, per-app help documents built from accessibility snapshots. | Checks never capture, click, open a microphone or touch the network. |
@@ -275,10 +276,10 @@ principles are in [devices.md](devices.md).
 
 ## MCP
 
-**Server** (`rust/src/main.rs`, `rust/src/mcp_tools.rs`): newline-delimited JSON-RPC
-2.0 over stdin/stdout, no SDK or serde. Requests are parsed with a small strict JSON
-parser (depth-capped), so methods, ids and tool arguments are read structurally rather
-than by substring.
+**Server** (`rust/src/main.rs`, `rust/src/mcp_tools.rs`, `src/savvy/mcp_server.py`):
+newline-delimited JSON-RPC 2.0 over stdin/stdout, no SDK or serde in Rust and stdlib-only
+in Python (`savvy mcp`). Requests are parsed structurally (depth-capped), so methods, ids
+and tool arguments are never read by substring.
 
 - `initialize` returns protocol version `2024-11-05`, a `tools` capability and
   `serverInfo` (`name = "savvy"`).

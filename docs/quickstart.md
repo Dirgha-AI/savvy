@@ -88,6 +88,14 @@ python -m savvy.cli demo
 Running `python -m savvy.cli` with no subcommand prints the short environment summary
 (configuration, registered voice backends, a sample gate decision).
 
+The Python CLI also serves MCP over stdio:
+
+```bash
+savvy mcp
+```
+
+It exposes the same six dry-run tools and JSON-RPC replies as the Rust server.
+
 ## 4. Rust CLI
 
 All commands use the built binary.
