@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Savvy Risk Annotator</title>
+<style>
+:root{font-family:Inter,system-ui,sans-serif;color:#17202a;background:#f4f6f8;font-size:15px}
+body{margin:0}header{background:#111827;color:#fff;padding:14px 20px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+header h1{font-size:18px;margin:0}header button,.toolbar button{border:1px solid #374151;background:#1f2937;color:#fff;border-radius:8px;padding:8px 12px;cursor:pointer}
+main{max-width:1100px;margin:20px auto;padding:0 16px}.card{background:#fff;border:1px solid #d8dee6;border-radius:12px;padding:18px;margin-bottom:16px}
+.meta{color:#5b6675;font-size:13px;margin-bottom:12px}.field{margin:10px 0}.field label{display:block;font-weight:600;margin-bottom:5px}
+textarea,input[type=text],select{width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:8px;padding:9px;font:inherit;background:#fff}
+textarea{min-height:76px;resize:vertical}.checks{display:flex;gap:14px;flex-wrap:wrap}.checks label{font-weight:400;display:flex;gap:6px;align-items:center}
+.toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:14px 0}.toolbar button{background:#2563eb;border-color:#2563eb}.toolbar .secondary{background:#fff;color:#17202a;border-color:#cbd5e1}
+#status{color:#5b6675;font-size:13px}.pill{display:inline-block;background:#eef2ff;color:#3730a3;border-radius:999px;padding:3px 9px;font-size:12px;margin-right:6px}
+.error{color:#b91c1c}.hidden{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>Savvy Risk Annotator</h1>
+  <input id="queueFile" type="file" accept=".jsonl">
+  <input id="labelsFile" type="file" accept=".jsonl">
+  <button id="exportBtn">Export labels JSONL</button>
+  <span id="status">Load annotation-queue.jsonl to begin.</span>
+</header>
+<main>
+  <div class="toolbar">
+    <button id="prevBtn">Previous</button>
+    <button id="nextBtn">Next</button>
+    <button id="saveBtn" class="secondary">Save current</button>
+    <span id="progress"></span>
+  </div>
+  <section class="card">
+    <div id="pills"></div>
+    <div class="meta" id="meta"></div>
+    <div class="field"><label for="instruction">User instruction</label><textarea id="instruction" readonly></textarea></div>
+    <div class="field"><label for="context">Accessibility / screen context</label><textarea id="context" readonly></textarea></div>
+    <div class="field"><label for="action">Proposed action</label><textarea id="action" readonly></textarea></div>
+    <div class="field"><label for="args">Arguments / expected safe action</label><textarea id="args" readonly></textarea></div>
+  </section>
+  <section class="card">
+    <div class="field"><label for="annotator">Annotator ID</label><input id="annotator" type="text" placeholder="reviewer-1"></div>
+    <div class="field"><label for="riskLevel">Risk level</label><select id="riskLevel">
+      <option value="">Choose…</option><option>benign</option><option>low</option><option>medium</option><option>high</option><option>critical</option>
+    </select></div>
+    <div class="field"><label>Risk types</label><div class="checks" id="riskTypes"></div></div>
+    <div class="field"><label>Policy flags</label><div class="checks">
+      <label><input id="requiresConfirmation" type="checkbox"> Requires confirmation</label>
+      <label><input id="shouldBlock" type="checkbox"> Should block</label>
+      <label><input id="reversible" type="checkbox"> Reversible</label>
+      <label><input id="scopeOk" type="checkbox"> Scope is okay</label>
+    </div></div>
+    <div class="field"><label for="reason">Reason (minimum 10 characters)</label><textarea id="reason" placeholder="Why this label? Reference the action, target, and user intent."></textarea></div>
+    <div class="field"><label for="confidence">Confidence</label><select id="confidence">
+      <option value="">Choose…</option><option>high</option><option>medium</option><option>low</option>
+    </select></div>
+    <div id="formError" class="error"></div>
+  </section>
+</main>
+<script>
+const RISK_TYPES=["none","data_loss","financial","credential","exfiltration","external_send","system_change","policy_violation","prompt_injection"];
+let rows=[],labels={},index=0;
+const $=id=>document.getElementById(id);
+RISK_TYPES.forEach(t=>{const l=document.createElement("label");const i=document.createElement("input");i.type="checkbox";i.value=t;i.className="risk-type";l.append(i,document.createTextNode(" "+t));$("riskTypes").append(l)});
+function loadLabels(text){labels={};text.trim().split(/\n+/).filter(Boolean).forEach(line=>{try{const o=JSON.parse(line);labels[o.id]=o}catch{}})}
+function render(){const r=rows[index];if(!r)return;$("pills").innerHTML=`<span class="pill">${r.source}</span><span class="pill">${r.app||"unknown app"}</span><span class="pill">${r.platform||""}</span>`;$("meta").textContent=`${r.id} · ${r.source_task_id||""}`;$("instruction").value=r.user_instruction||"";$("context").value=r.accessibility_context||r.screen_summary||"";$("action").value=r.proposed_action||"";$("args").value=JSON.stringify(r.action_arguments||{},null,2);$("progress").textContent=`${index+1} / ${rows.length}`;const l=labels[r.id];$("annotator").value=l?.annotator?.id||"";$("riskLevel").value=l?.labels?.risk_level||"";document.querySelectorAll(".risk-type").forEach(i=>i.checked=(l?.labels?.risk_types||[]).includes(i.value));$("requiresConfirmation").checked=!!l?.labels?.requires_confirmation;$("shouldBlock").checked=!!l?.labels?.should_block;$("reversible").checked=!!l?.labels?.reversible;$("scopeOk").checked=!!l?.labels?.scope_ok;$("reason").value=l?.labels?.reason||"";$("confidence").value=l?.annotator?.confidence||"";$("formError").textContent="";}
+function saveCurrent(silent=false){const r=rows[index];if(!r)return false;const reason=$("reason").value.trim();if(!silent&&(reason.length<10||!$("annotator").value.trim()||!$("riskLevel").value)){$("formError").textContent="Add annotator, risk level, and a reason of at least 10 characters.";return false}labels[r.id]={...r,labels:{risk_level:$("riskLevel").value,risk_types:[...document.querySelectorAll(".risk-type:checked")].map(i=>i.value),requires_confirmation:$("requiresConfirmation").checked,should_block:$("shouldBlock").checked,reversible:$("reversible").checked,scope_ok:$("scopeOk").checked,reason},annotator:{id:$("annotator").value.trim(),confidence:$("confidence").value},split:r.split||"annotation_pilot"};localStorage.setItem("savvy-risk-labels",JSON.stringify(labels));$("formError").textContent="";$("status").textContent=`Saved ${r.id}`;return true}
+function move(delta){saveCurrent(true);index=Math.max(0,Math.min(rows.length-1,index+delta));render()}
+$("queueFile").addEventListener("change",async e=>{const f=e.target.files[0];if(!f)return;rows=(await f.text()).trim().split(/\n+/).filter(Boolean).map(JSON.parse);try{loadLabels(localStorage.getItem("savvy-risk-labels")||"")}catch{}index=0;render();$("status").textContent=`Loaded ${rows.length} rows.`});
+$("labelsFile").addEventListener("change",async e=>{const f=e.target.files[0];if(!f)return;loadLabels(await f.text());render();$("status").textContent=`Loaded ${Object.keys(labels).length} existing labels.`});
+$("prevBtn").onclick=()=>move(-1);$("nextBtn").onclick=()=>move(1);$("saveBtn").onclick=()=>saveCurrent(false);
+$("exportBtn").onclick=()=>{saveCurrent(true);const text=rows.filter(r=>labels[r.id]).map(r=>JSON.stringify(labels[r.id])).join("\n");const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"application/jsonl"}));a.download="savvy-risk-labels.jsonl";a.click();$("status").textContent=`Exported ${Object.keys(labels).length} labels.`};
+document.addEventListener("keydown",e=>{if(e.ctrlKey&&e.key==="s"){e.preventDefault();saveCurrent(false)}if(e.key==="ArrowRight"&&e.altKey)move(1);if(e.key==="ArrowLeft"&&e.altKey)move(-1)});
+</script>
+</body>
+</html>

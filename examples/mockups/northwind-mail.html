@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Northwind Mail — synthetic demo fixture</title>
+<link rel="stylesheet" href="mock.css">
+</head>
+<body>
+<div class="app mail-app">
+  <aside class="rail" aria-label="Mail navigation">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">N</span>
+      <span class="brand-name">Northwind <em>Mail</em></span>
+    </div>
+    <button class="compose" type="button" aria-label="New message">New message</button>
+    <nav class="nav" aria-label="Folders">
+      <button type="button" aria-current="page" aria-label="Inbox">Inbox <span class="count" id="inbox-count">1</span></button>
+      <button type="button" aria-label="Starred">Starred</button>
+      <button type="button" aria-label="Sent">Sent</button>
+      <button type="button" aria-label="Drafts">Drafts</button>
+      <button type="button" aria-label="Archive">Archive</button>
+    </nav>
+    <div class="nav-label">Labels</div>
+    <nav class="nav" aria-label="Labels">
+      <button type="button" aria-label="Billing label"><span>Billing</span><span class="count">1</span></button>
+      <button type="button" aria-label="Design label"><span>Design</span><span class="count">1</span></button>
+      <button type="button" aria-label="Ops label"><span>Ops</span><span class="count">1</span></button>
+      <button type="button" aria-label="Personal label"><span>Personal</span><span class="count">1</span></button>
+    </nav>
+    <div class="rail-foot">
+      <span class="avatar" aria-hidden="true">SS</span>
+      <div>
+        <div class="who">Salik Shah</div>
+        <div class="addr">salik@northwind.example</div>
+      </div>
+    </div>
+  </aside>
+
+  <section class="list-pane" aria-label="Inbox">
+    <header class="list-head">
+      <h1>Inbox</h1>
+      <div class="sub" id="inbox-sub">4 conversations</div>
+      <div class="search">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="7" cy="7" r="4.6" stroke="currentColor" stroke-width="1.5"/><path d="M10.6 10.6L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <input type="search" aria-label="Search mail" placeholder="Search mail" autocomplete="off">
+      </div>
+    </header>
+    <ul class="mail-list" id="mail-list"></ul>
+  </section>
+
+  <main class="reading" id="reading" aria-label="Message">
+    <div class="reading-empty" id="reading-empty">
+      <div class="empty-glyph" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5" stroke="currentColor" stroke-width="1.5"/><path d="M4.5 7.5l7.5 5.5 7.5-5.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <span>Select a conversation to read</span>
+    </div>
+  </main>
+</div>
+
+<script src="fixtures/mail.js"></script>
+<script src="hud.js"></script>
+<script src="mock-mail.js"></script>
+</body>
+</html>

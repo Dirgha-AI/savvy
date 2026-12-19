@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dirgha-savvy"
+version = "0.1.0"
+description = "Savvy: an embeddable, voice-first computer-use layer for agents."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{name = "Salik Shah"}]
+keywords = ["computer-use", "voice-agent", "gui-agent", "mcp", "tool-use"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Libraries :: Application Frameworks",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/Dirgha-AI/savvy"
+Repository = "https://github.com/Dirgha-AI/savvy"
+Documentation = "https://github.com/Dirgha-AI/savvy/blob/main/docs/architecture.md"
+Issues = "https://github.com/Dirgha-AI/savvy/issues"
+
+[project.optional-dependencies]
+# Voice and UI runtimes are plugs, never core dependencies: importing savvy
+# performs no network I/O and loads no model or media runtime.
+voice-local = ["faster-whisper", "openwakeword"]
+voice-sherpa = ["sherpa-onnx"]
+voice-mic = ["sounddevice"]
+voice-phonon = []  # weights via HF cache / xn-ptts runtime; user-managed download
+realtime = ["livekit-agents", "pipecat-ai"]
+ui = ["playwright"]
+dev = ["pytest"]
+
+[project.scripts]
+savvy = "savvy.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

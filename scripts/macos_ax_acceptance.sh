@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# macOS Accessibility (AX) live acceptance: TextEdit fixture -> live JXA dump -> Savvy driver.
+#
+# CI / THROWAWAY RUNNERS ONLY. This script quits TextEdit (saving no) in its
+# cleanup trap, so if TextEdit was already running with unsaved user documents
+# they would be discarded. Do not run it on a personal Mac with open work.
+#
+# Requires: macOS, python3, osascript, and System Events / Accessibility (TCC)
+# permission for the invoking process (hosted GitHub macOS runners pre-grant
+# Accessibility + Screen Recording to bash/osascript; see
+# Exit 0 only when the live dump parses AND contains the TextEdit app/window,
+# the fixture text "Hello from AX fixture", and at least one parsed element.
+# Usage: bash scripts/macos_ax_acceptance.sh [out-dir]
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OUT_DIR="${1:-/tmp/savvy-ax-acceptance}"
+PYTHON="${PYTHON:-python3}"
+export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
+
+mkdir -p "$OUT_DIR"
+
+cleanup() {
+  echo "cleanup: quitting TextEdit (saving no)"
+  osascript -e 'tell application "TextEdit" to quit saving no' >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+echo "step 1/6: creating deterministic TextEdit fixture document"
+osascript -e 'tell application "TextEdit" to make new document with properties {text:"Hello from AX fixture"}'
+
+echo "step 2/6: activating TextEdit"
+osascript -e 'tell application "TextEdit" to activate'
+sleep 2
+
+echo "step 3/6: running live AX smoke against TextEdit"
+"$PYTHON" "$ROOT/scripts/ax_smoke.py" --live --app TextEdit \
+  --save "$OUT_DIR/ax-dump.json" --limit 20 | tee "$OUT_DIR/smoke.txt"
+
+echo "step 4/6: verifying the raw dump through the Savvy AX driver"
+"$PYTHON" - "$OUT_DIR/ax-dump.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+from savvy.drivers.ax import AxParseError, parse_ax_dump, to_elements
+
+
+def fail(message):
+    print(f"FAIL: {message}")
+    raise SystemExit(1)
+
+
+dump_path = Path(sys.argv[1])
+if not dump_path.is_file():
+    fail(f"dump file was not written: {dump_path}")
+try:
+    dump = json.loads(dump_path.read_text(encoding="utf-8"))
+except (OSError, json.JSONDecodeError) as exc:
+    fail(f"dump is not readable JSON: {exc}")
+if not isinstance(dump, dict):
+    fail(f"dump is not a JSON object (got {type(dump).__name__})")
+
+app = str(dump.get("app", "") or "")
+window = str(dump.get("window", "") or "")
+if "TextEdit" not in app:
+    fail(f"dump app is not TextEdit: {app!r}")
+if not window:
+    fail("dump has no window title")
+
+text = json.dumps(dump, ensure_ascii=False)
+if "Hello from AX fixture" not in text:
+    fail("dump does not contain the fixture text 'Hello from AX fixture'")
+
+try:
+    snapshot = parse_ax_dump(dump)
+except AxParseError as exc:
+    fail(f"Savvy AX driver rejected the dump: {exc}")
+elements = to_elements(snapshot)
+if not elements:
+    fail("Savvy AX driver parsed 0 elements from the live dump")
+
+print(f"PASS: live AX dump contains app {app!r}, window {window!r}, "
+      f"the fixture text 'Hello from AX fixture', and {len(elements)} parsed element(s)")
+PY
+
+echo "step 5/6: PASS (dump saved at $OUT_DIR/ax-dump.json)"
+echo "step 6/6: cleanup will quit TextEdit via EXIT trap"

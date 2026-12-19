@@ -1,0 +1,123 @@
+{
+  "kind": "savvy-phase0-screenspot-pro",
+  "model": "Qwen/Qwen2.5-VL-7B-Instruct",
+  "samples": 260,
+  "accuracy_xywh": 0.2731,
+  "accuracy_xyxy": 0.0423,
+  "accuracy_lenient": 0.0423,
+  "by_group": {
+    "android_studio_macos": {
+      "n": 10,
+      "accuracy": 0.0
+    },
+    "autocad_windows": {
+      "n": 10,
+      "accuracy": 0.0
+    },
+    "blender_windows": {
+      "n": 10,
+      "accuracy": 0.0
+    },
+    "davinci_macos": {
+      "n": 10,
+      "accuracy": 0.0
+    },
+    "eviews_windows": {
+      "n": 10,
+      "accuracy": 0.0
+    },
+    "excel_macos": {
+      "n": 10,
+      "accuracy": 0.0
+    },
+    "fruitloops_windows": {
+      "n": 10,
+      "accuracy": 0.0
+    },
+    "illustrator_windows": {
+      "n": 10,
+      "accuracy": 0.0
+    },
+    "inventor_windows": {
+      "n": 10,
+      "accuracy": 0.0
+    },
+    "linux_common_linux": {
+      "n": 10,
+      "accuracy": 0.1
+    },
+    "macos_common_macos": {
+      "n": 10,
+      "accuracy": 0.1
+    },
+    "matlab_macos": {
+      "n": 10,
+      "accuracy": 0.0
+    },
+    "origin_windows": {
+      "n": 10,
+      "accuracy": 0.0
+    },
+    "photoshop_windows": {
+      "n": 10,
+      "accuracy": 0.0
+    },
+    "powerpoint_windows": {
+      "n": 10,
+      "accuracy": 0.0
+    },
+    "premiere_windows": {
+      "n": 10,
+      "accuracy": 0.2
+    },
+    "pycharm_macos": {
+      "n": 10,
+      "accuracy": 0.0
+    },
+    "quartus_windows": {
+      "n": 10,
+      "accuracy": 0.0
+    },
+    "solidworks_windows": {
+      "n": 10,
+      "accuracy": 0.0
+    },
+    "stata_windows": {
+      "n": 10,
+      "accuracy": 0.1
+    },
+    "unreal_engine_windows": {
+      "n": 10,
+      "accuracy": 0.1
+    },
+    "vivado_windows": {
+      "n": 10,
+      "accuracy": 0.0
+    },
+    "vmware_macos": {
+      "n": 10,
+      "accuracy": 0.2
+    },
+    "vscode_macos": {
+      "n": 10,
+      "accuracy": 0.1
+    },
+    "windows_common_windows": {
+      "n": 10,
+      "accuracy": 0.1
+    },
+    "word_macos": {
+      "n": 10,
+      "accuracy": 0.1
+    }
+  },
+  "by_group_box": "xyxy",
+  "parse_failures": 1,
+  "gpu": "L40S",
+  "gpu_hours_wall": 0.1616,
+  "max_pixels": 8388608,
+  "timestamp": "2026-12-18T08:57:16Z",
+  "result_file": "Qwen__Qwen2.5-VL-7B-Instruct__savvy-phase0-screenspot-pro__n260__mp8388608__20261218T085716Z-88a92e9e.json",
+  "command": "modal run modal/screenspot_eval.py::main_large --model Qwen/Qwen2.5-VL-7B-Instruct --pro --per-app 10 --max-pixels 8388608",
+  "finding": "Generic JSON prompt: same coarse-guess failure at 8 MP (0.0423 xyxy)."
+}

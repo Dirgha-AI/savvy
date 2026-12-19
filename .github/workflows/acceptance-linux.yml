@@ -1,0 +1,33 @@
+name: Savvy acceptance (Linux AT-SPI)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  linux-atspi:
+    name: Linux AT-SPI live acceptance (Xvfb + GTK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install AT-SPI + GTK runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb dbus dbus-x11 at-spi2-core python3-gi gir1.2-gtk-3.0
+      # No actions/setup-python here on purpose: the apt python3-gi binds to
+      # the system python3, which is what the script invokes.
+      - name: Headless AT-SPI acceptance
+        run: bash scripts/linux_atspi_acceptance.sh "$RUNNER_TEMP/atspi-out"
+      - name: Upload dump evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: atspi-live-dump
+          path: ${{ runner.temp }}/atspi-out/
+          if-no-files-found: warn

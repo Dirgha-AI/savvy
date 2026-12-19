@@ -1,0 +1,808 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Savvy Overlay</title>
+<style>
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+  }
+
+  #savvy-overlay {
+    position: fixed;
+    inset: 0;
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    background: transparent;
+    pointer-events: none;
+    z-index: 2147483647;
+  }
+</style>
+</head>
+<body>
+<canvas id="savvy-overlay" aria-hidden="true"></canvas>
+<script>
+(function () {
+  'use strict';
+
+  var FADE_TAIL_MS = 500;
+  var DEFAULT_FADE_MS = 6000;
+  var PULSE_PERIOD_MS = 1600;
+  var PILL_H = 26;
+  var RIPPLE_MS = 520;
+  var TRAIL_MS = 380;
+  var TRAIL_MAX = 14;
+  var CURSOR_STEPS = 18;
+  var TOOLTIP_TTL_MS = 8000;
+
+  var COLORS = {
+    point: '#5b8cff',
+    pointRing: 'rgba(91, 140, 255, 0.9)',
+    pillBg: 'rgba(15, 23, 42, 0.92)',
+    pillBorder: 'rgba(248, 250, 252, 0.18)',
+    pillText: '#f8fafc',
+    shape: '#ff9f1c',
+    highlight: 'rgba(255, 213, 74, 0.32)',
+    box: '#5b8cff',
+    cursor: '#5b8cff',
+    cursorFill: '#ffffff',
+    trail: 'rgba(91, 140, 255, 0.55)',
+    ripple: '#5b8cff',
+    tooltipBg: 'rgba(15, 23, 42, 0.95)',
+    tooltipBorder: 'rgba(248, 250, 252, 0.2)',
+    tooltipText: '#f8fafc',
+    tooltipDim: 'rgba(226, 232, 240, 0.72)'
+  };
+
+  var canvas = document.getElementById('savvy-overlay');
+  var ctx = canvas.getContext('2d');
+  var dpr = 1;
+  var cues = [];
+  var rafId = null;
+  var cursor = { x: 0, y: 0 };
+  var cursorReady = false;
+  var cursorPath = [];
+  var pathIndex = 0;
+  var cursorHistory = [];
+  var lastTargetRect = null;
+
+  function fadeMs() {
+    var v = Number(window.SAVVY_FADE_MS);
+    return isFinite(v) && v >= 0 ? v : DEFAULT_FADE_MS;
+  }
+
+  function prefersReducedMotion() {
+    if (window.SAVVY_REDUCED_MOTION) return true;
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  function num(v) {
+    var n = Number(v);
+    return isFinite(n) ? n : null;
+  }
+
+  // Pure helpers -- keep in sync with shell/overlay-lib.js (tested by
+  // shell/overlay.test.mjs). They are inlined because file:// pages cannot
+  // load ES modules, and this overlay must run opened directly from disk.
+  function clamp01(v) {
+    var n = Number(v);
+    if (!isFinite(n)) return 0;
+    return Math.min(1, Math.max(0, n));
+  }
+
+  function easeToward(current, target, factor) {
+    var from = Number(current) || 0;
+    var to = isFinite(Number(target)) ? Number(target) : from;
+    return from + (to - from) * clamp01(factor);
+  }
+
+  function cursorTrail(from, to, steps) {
+    var count = Math.max(1, Math.floor(Number(steps) || 1));
+    var x0 = Number(from && from.x) || 0;
+    var y0 = Number(from && from.y) || 0;
+    var x1 = isFinite(Number(to && to.x)) ? Number(to.x) : x0;
+    var y1 = isFinite(Number(to && to.y)) ? Number(to.y) : y0;
+    var path = [];
+    for (var i = 1; i <= count; i++) {
+      var t = i / count;
+      var eased = t * t * (3 - 2 * t);
+      path.push({ x: x0 + (x1 - x0) * eased, y: y0 + (y1 - y0) * eased });
+    }
+    return path;
+  }
+
+  function rippleFrame(t) {
+    var p = clamp01(t);
+    var eased = 1 - (1 - p) * (1 - p);
+    return { radius: 6 + 30 * eased, opacity: 1 - p };
+  }
+
+  function placeTooltip(anchor, tipSize, viewport) {
+    var gap = 8;
+    var margin = 8;
+    var ax = Number(anchor && anchor.x) || 0;
+    var ay = Number(anchor && anchor.y) || 0;
+    var aw = Number(anchor && anchor.w) || 0;
+    var ah = Number(anchor && anchor.h) || 0;
+    var tw = Math.max(0, Number(tipSize && tipSize.w) || 0);
+    var th = Math.max(0, Number(tipSize && tipSize.h) || 0);
+    var vw = Math.max(1, Number(viewport && viewport.w) || 1);
+    var vh = Math.max(1, Number(viewport && viewport.h) || 1);
+    var x = ax + aw + gap;
+    var flippedX = false;
+    if (x + tw > vw - margin) {
+      x = ax - tw - gap;
+      flippedX = true;
+    }
+    x = Math.min(Math.max(margin, x), Math.max(margin, vw - tw - margin));
+    var y = ay + ah + gap;
+    var flippedY = false;
+    if (y + th > vh - margin) {
+      y = ay - th - gap;
+      flippedY = true;
+    }
+    y = Math.min(Math.max(margin, y), Math.max(margin, vh - th - margin));
+    return { x: x, y: y, flippedX: flippedX, flippedY: flippedY };
+  }
+
+  function highlightBox(rect, pad) {
+    var round = function (v) { return Math.round(v * 1000) / 1000; };
+    var x0 = Number(rect && rect.x) || 0;
+    var y0 = Number(rect && rect.y) || 0;
+    var w0 = Number(rect && rect.w) || 0;
+    var h0 = Number(rect && rect.h) || 0;
+    var p = Math.max(0, Number(pad) || 0);
+    var x = (w0 < 0 ? x0 + w0 : x0) - p;
+    var y = (h0 < 0 ? y0 + h0 : y0) - p;
+    var w = Math.abs(w0) + p * 2;
+    var h = Math.abs(h0) + p * 2;
+    var r = Math.max(0, Math.min(12, w / 2, h / 2));
+    if (r === 0) {
+      return 'M ' + round(x) + ' ' + round(y) + ' H ' + round(x + w) +
+        ' V ' + round(y + h) + ' H ' + round(x) + ' Z';
+    }
+    return [
+      'M ' + round(x + r) + ' ' + round(y),
+      'H ' + round(x + w - r),
+      'A ' + round(r) + ' ' + round(r) + ' 0 0 1 ' + round(x + w) + ' ' + round(y + r),
+      'V ' + round(y + h - r),
+      'A ' + round(r) + ' ' + round(r) + ' 0 0 1 ' + round(x + w - r) + ' ' + round(y + h),
+      'H ' + round(x + r),
+      'A ' + round(r) + ' ' + round(r) + ' 0 0 1 ' + round(x) + ' ' + round(y + h - r),
+      'V ' + round(y + r),
+      'A ' + round(r) + ' ' + round(r) + ' 0 0 1 ' + round(x + r) + ' ' + round(y),
+      'Z'
+    ].join(' ');
+  }
+
+  function trimmedPurpose(purpose) {
+    var text = String(purpose == null ? '' : purpose).replace(/\s+/g, ' ').trim();
+    if (text.length <= 80) return text;
+    return text.slice(0, 79).replace(/\s+$/, '') + '\u2026';
+  }
+
+  function searchSnippet(index, query, limit) {
+    var entries = Array.isArray(index) ? index : [];
+    var q = String(query == null ? '' : query).trim().toLowerCase();
+    var max = Math.max(0, Math.floor(Number(limit == null ? 5 : limit) || 0));
+    if (!q || max === 0) return [];
+    var tokens = q.split(/\s+/).filter(Boolean);
+    var hits = [];
+    entries.forEach(function (entry, order) {
+      if (!entry || typeof entry !== 'object') return;
+      var name = String(entry.name == null ? '' : entry.name);
+      var purpose = String(entry.purpose == null ? '' : entry.purpose);
+      var haystack = (name + ' ' + purpose).toLowerCase();
+      var score = 0;
+      if (name.trim().toLowerCase() === q) score = 3;
+      else if (tokens.every(function (token) { return haystack.indexOf(token) !== -1; })) score = 2;
+      else if (tokens.some(function (token) { return haystack.indexOf(token) !== -1; })) score = 1;
+      if (score === 0) return;
+      hits.push({ entry: entry, order: order, score: score, name: name });
+    });
+    hits.sort(function (a, b) { return b.score - a.score || a.order - b.order; });
+    return hits.slice(0, max).map(function (hit) {
+      var purpose = trimmedPurpose(hit.entry.purpose);
+      return {
+        ref: hit.entry.ref,
+        name: hit.name,
+        score: hit.score,
+        snippet: purpose ? hit.name + ' \u2014 ' + purpose : hit.name
+      };
+    });
+  }
+
+  function resize() {
+    dpr = Math.max(1, window.devicePixelRatio || 1);
+    var w = Math.max(1, window.innerWidth);
+    var h = Math.max(1, window.innerHeight);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    initCursor();
+    ensureLoop();
+  }
+
+  function addCue(cue) {
+    cue.born = performance.now();
+    if (cue.ttl == null) cue.ttl = Infinity;
+    cues.push(cue);
+    ensureLoop();
+    return cue;
+  }
+
+  function annotation(kind, fields) {
+    fields.kind = kind;
+    fields.ttl = fadeMs();
+    return addCue(fields);
+  }
+
+  function cueAlpha(cue, t) {
+    if (!isFinite(cue.ttl)) return 1;
+    var age = t - cue.born;
+    if (age <= cue.ttl) return 1;
+    return Math.max(0, 1 - (age - cue.ttl) / FADE_TAIL_MS);
+  }
+
+  function frame(t) {
+    rafId = null;
+    stepCursor(t);
+    ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    for (var i = cues.length - 1; i >= 0; i--) {
+      if (cueAlpha(cues[i], t) <= 0) cues.splice(i, 1);
+    }
+    for (var j = 0; j < cues.length; j++) drawCue(cues[j], t);
+    drawCursorLayer(t);
+    if (cues.length || pathIndex < cursorPath.length || cursorHistory.length) {
+      rafId = requestAnimationFrame(frame);
+    }
+  }
+
+  function ensureLoop() {
+    if (rafId == null) rafId = requestAnimationFrame(frame);
+  }
+
+  function initCursor() {
+    if (cursorReady) return;
+    cursor.x = Math.round(window.innerWidth / 2);
+    cursor.y = Math.round(window.innerHeight / 2);
+    cursorReady = true;
+  }
+
+  function glideTo(x, y) {
+    initCursor();
+    if (prefersReducedMotion()) {
+      cursor.x = x;
+      cursor.y = y;
+      cursorPath = [];
+      pathIndex = 0;
+      ensureLoop();
+      return;
+    }
+    cursorPath = cursorTrail(cursor, { x: x, y: y }, CURSOR_STEPS);
+    pathIndex = 0;
+    ensureLoop();
+  }
+
+  function stepCursor(now) {
+    if (pathIndex >= cursorPath.length) return;
+    var next = cursorPath[pathIndex];
+    pathIndex += 1;
+    cursor.x = next.x;
+    cursor.y = next.y;
+    cursorHistory.push({ x: cursor.x, y: cursor.y, born: now });
+    if (cursorHistory.length > TRAIL_MAX) cursorHistory.shift();
+  }
+
+  function drawCursorLayer(now) {
+    for (var i = cursorHistory.length - 1; i >= 0; i--) {
+      var age = now - cursorHistory[i].born;
+      if (age > TRAIL_MS) {
+        cursorHistory.splice(i, 1);
+        continue;
+      }
+      var k = 1 - age / TRAIL_MS;
+      ctx.save();
+      ctx.globalAlpha = k * 0.4;
+      ctx.fillStyle = COLORS.trail;
+      ctx.beginPath();
+      ctx.arc(cursorHistory[i].x, cursorHistory[i].y, 1.5 + k * 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    var x = cursor.x;
+    var y = cursor.y;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x + 3, y + 3, 16, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(91, 140, 255, 0.14)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x, y + 17);
+    ctx.lineTo(x + 4.4, y + 12.8);
+    ctx.lineTo(x + 7.4, y + 19.4);
+    ctx.lineTo(x + 10.2, y + 18.1);
+    ctx.lineTo(x + 7.2, y + 11.6);
+    ctx.lineTo(x + 12.6, y + 11.2);
+    ctx.closePath();
+    ctx.fillStyle = COLORS.cursorFill;
+    ctx.strokeStyle = COLORS.cursor;
+    ctx.lineWidth = 1.4;
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function roundRect(x, y, w, h, r) {
+    var rr = Math.max(0, Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2));
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  }
+
+  function pillAt(px, py, text, alpha) {
+    if (!text) return;
+    var margin = 8;
+    var padX = 10;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = '600 13px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+    var w = ctx.measureText(text).width + padX * 2;
+    px = Math.max(margin, Math.min(window.innerWidth - w - margin, px));
+    py = Math.max(margin, Math.min(window.innerHeight - PILL_H - margin, py));
+    roundRect(px, py, w, PILL_H, 13);
+    ctx.fillStyle = COLORS.pillBg;
+    ctx.fill();
+    ctx.strokeStyle = COLORS.pillBorder;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = COLORS.pillText;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, px + padX, py + PILL_H / 2 + 0.5);
+    ctx.restore();
+  }
+
+  function drawPoint(cue, alpha, t) {
+    var reduced = prefersReducedMotion();
+    var phase = reduced ? 0.5 : (Math.sin(((t - cue.born) / PULSE_PERIOD_MS) * Math.PI * 2) + 1) / 2;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.arc(cue.x, cue.y, 13 + phase * 11, 0, Math.PI * 2);
+    ctx.globalAlpha = alpha * (reduced ? 0.45 : 0.6 - phase * 0.35);
+    ctx.strokeStyle = COLORS.pointRing;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.arc(cue.x, cue.y, 9, 0, Math.PI * 2);
+    ctx.strokeStyle = COLORS.point;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cue.x, cue.y, 4, 0, Math.PI * 2);
+    ctx.fillStyle = COLORS.point;
+    ctx.fill();
+    ctx.restore();
+    pillAt(cue.x + 14, cue.y - 12 - PILL_H, cue.label, alpha);
+  }
+
+  function drawCircle(cue, alpha) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.arc(cue.x, cue.y, cue.r, 0, Math.PI * 2);
+    ctx.strokeStyle = cue.color || COLORS.shape;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawArrow(cue, alpha) {
+    var dx = cue.x2 - cue.x1;
+    var dy = cue.y2 - cue.y1;
+    var len = Math.hypot(dx, dy) || 1;
+    var ux = dx / len;
+    var uy = dy / len;
+    var head = Math.min(12, len / 2);
+    var bx = cue.x2 - ux * head;
+    var by = cue.y2 - uy * head;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = COLORS.shape;
+    ctx.fillStyle = COLORS.shape;
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cue.x1, cue.y1);
+    ctx.lineTo(bx, by);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cue.x2, cue.y2);
+    ctx.lineTo(bx - uy * head * 0.45, by + ux * head * 0.45);
+    ctx.lineTo(bx + uy * head * 0.45, by - ux * head * 0.45);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawHighlight(cue, alpha) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    roundRect(cue.x, cue.y, cue.w, cue.h, 6);
+    ctx.fillStyle = COLORS.highlight;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawBox(cue, alpha) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    roundRect(cue.x, cue.y, cue.w, cue.h, 8);
+    ctx.strokeStyle = COLORS.box;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function fitText(text, maxW) {
+    if (ctx.measureText(text).width <= maxW) return text;
+    var t = text;
+    while (t.length > 1 && ctx.measureText(t + '\u2026').width > maxW) t = t.slice(0, -1);
+    return t + '\u2026';
+  }
+
+  function drawTarget(cue, alpha) {
+    var path = new Path2D(highlightBox(cue.rect, 6));
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = COLORS.highlight;
+    ctx.fill(path);
+    ctx.strokeStyle = COLORS.box;
+    ctx.lineWidth = 2;
+    ctx.stroke(path);
+    ctx.restore();
+    pillAt(cue.rect.x + cue.rect.w + 8, cue.rect.y + cue.rect.h + 8, cue.label, alpha);
+  }
+
+  function drawRipple(cue, alpha, t) {
+    var p = Math.min(1, (t - cue.born) / RIPPLE_MS);
+    var shape = rippleFrame(prefersReducedMotion() ? 0.45 : p);
+    ctx.save();
+    ctx.globalAlpha = shape.opacity * alpha;
+    ctx.beginPath();
+    ctx.arc(cue.x, cue.y, shape.radius, 0, Math.PI * 2);
+    ctx.strokeStyle = COLORS.ripple;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cue.x, cue.y, Math.max(2, shape.radius * 0.35), 0, Math.PI * 2);
+    ctx.fillStyle = COLORS.ripple;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  var TOOLTIP_PAD = 10;
+  var TOOLTIP_LINE = 16;
+  var TOOLTIP_FONT_HEAD = '600 11px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  var TOOLTIP_FONT_NAME = '600 12px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  var TOOLTIP_FONT_SNIP = '400 11px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+
+  function tooltipLines(cue) {
+    var lines = [{
+      text: 'Search: "' + cue.query + '"',
+      font: TOOLTIP_FONT_HEAD,
+      color: COLORS.tooltipDim
+    }];
+    if (!cue.rows.length) {
+      lines.push({ text: 'No matching elements', font: TOOLTIP_FONT_NAME, color: COLORS.tooltipText });
+      return lines;
+    }
+    for (var i = 0; i < cue.rows.length; i++) {
+      var row = cue.rows[i];
+      lines.push({ text: '#' + row.ref + '  ' + row.name, font: TOOLTIP_FONT_NAME, color: COLORS.tooltipText });
+      lines.push({ text: row.snippet, font: TOOLTIP_FONT_SNIP, color: COLORS.tooltipDim });
+      if (i < cue.rows.length - 1) lines.push({ gap: 6 });
+    }
+    return lines;
+  }
+
+  function drawTooltip(cue, alpha) {
+    var lines = tooltipLines(cue);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    var maxW = Math.min(340, window.innerWidth - 16);
+    var w = 0;
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].gap) continue;
+      ctx.font = lines[i].font;
+      w = Math.max(w, ctx.measureText(lines[i].text).width);
+    }
+    w = Math.max(160, Math.min(maxW, w + TOOLTIP_PAD * 2));
+    var h = TOOLTIP_PAD * 2;
+    for (var j = 0; j < lines.length; j++) h += lines[j].gap || TOOLTIP_LINE;
+    var spot = placeTooltip(cue.anchor, { w: w, h: h }, {
+      w: window.innerWidth,
+      h: window.innerHeight
+    });
+    roundRect(spot.x, spot.y, w, h, 10);
+    ctx.fillStyle = COLORS.tooltipBg;
+    ctx.fill();
+    ctx.strokeStyle = COLORS.tooltipBorder;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    var y = spot.y + TOOLTIP_PAD + TOOLTIP_LINE / 2;
+    for (var k = 0; k < lines.length; k++) {
+      if (lines[k].gap) {
+        y += lines[k].gap;
+        continue;
+      }
+      ctx.font = lines[k].font;
+      ctx.fillStyle = lines[k].color;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(fitText(lines[k].text, w - TOOLTIP_PAD * 2), spot.x + TOOLTIP_PAD, y);
+      y += TOOLTIP_LINE;
+    }
+    ctx.restore();
+  }
+
+  function drawCue(cue, t) {
+    var alpha = cueAlpha(cue, t);
+    if (alpha <= 0) return;
+    switch (cue.kind) {
+      case 'point':
+        drawPoint(cue, alpha, t);
+        break;
+      case 'circle':
+        drawCircle(cue, alpha);
+        break;
+      case 'arrow':
+        drawArrow(cue, alpha);
+        break;
+      case 'highlight':
+        drawHighlight(cue, alpha);
+        break;
+      case 'box':
+        drawBox(cue, alpha);
+        break;
+      case 'target':
+        drawTarget(cue, alpha);
+        break;
+      case 'ripple':
+        drawRipple(cue, alpha, t);
+        break;
+      case 'tooltip':
+        drawTooltip(cue, alpha);
+        break;
+      case 'label':
+        pillAt(cue.x, cue.y, cue.text, alpha);
+        break;
+    }
+  }
+
+  function point(x, y, label, screen) {
+    var px = num(x);
+    var py = num(y);
+    if (px === null || py === null) return false;
+    var scr = num(screen);
+    scr = scr === null ? 1 : Math.trunc(scr);
+    for (var i = cues.length - 1; i >= 0; i--) {
+      if (cues[i].kind === 'point' && cues[i].screen === scr) cues.splice(i, 1);
+    }
+    return addCue({
+      kind: 'point',
+      x: px,
+      y: py,
+      label: label == null ? '' : String(label),
+      screen: scr,
+      ttl: Infinity
+    });
+  }
+
+  function circle(x, y, r, color) {
+    var px = num(x);
+    var py = num(y);
+    var pr = num(r);
+    if (px === null || py === null || pr === null || pr <= 0) return false;
+    return annotation('circle', { x: px, y: py, r: pr, color: color });
+  }
+
+  function arrow(x1, y1, x2, y2) {
+    var a = num(x1);
+    var b = num(y1);
+    var c = num(x2);
+    var d = num(y2);
+    if (a === null || b === null || c === null || d === null) return false;
+    return annotation('arrow', { x1: a, y1: b, x2: c, y2: d });
+  }
+
+  function highlight(x, y, w, h) {
+    var a = num(x);
+    var b = num(y);
+    var c = num(w);
+    var d = num(h);
+    if (a === null || b === null || c === null || d === null) return false;
+    return annotation('highlight', {
+      x: Math.min(a, a + c),
+      y: Math.min(b, b + d),
+      w: Math.abs(c),
+      h: Math.abs(d)
+    });
+  }
+
+  function box(x, y, w, h) {
+    var a = num(x);
+    var b = num(y);
+    var c = num(w);
+    var d = num(h);
+    if (a === null || b === null || c === null || d === null) return false;
+    return annotation('box', {
+      x: Math.min(a, a + c),
+      y: Math.min(b, b + d),
+      w: Math.abs(c),
+      h: Math.abs(d)
+    });
+  }
+
+  function label(x, y, text) {
+    var a = num(x);
+    var b = num(y);
+    if (a === null || b === null || text == null || String(text) === '') return false;
+    return annotation('label', { x: a, y: b, text: String(text) });
+  }
+
+  function normalizedRect(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var x = num(raw.x);
+    var y = num(raw.y);
+    var w = num(raw.w != null ? raw.w : raw.width);
+    var h = num(raw.h != null ? raw.h : raw.height);
+    if (x === null || y === null || w === null || h === null) return null;
+    return {
+      x: Math.min(x, x + w),
+      y: Math.min(y, y + h),
+      w: Math.abs(w),
+      h: Math.abs(h)
+    };
+  }
+
+  function pointRect(rect, label) {
+    var r = normalizedRect(rect);
+    if (!r) return false;
+    lastTargetRect = r;
+    for (var i = cues.length - 1; i >= 0; i--) {
+      if (cues[i].kind === 'target') cues.splice(i, 1);
+    }
+    addCue({ kind: 'target', rect: r, label: label == null ? '' : String(label), ttl: Infinity });
+    glideTo(r.x + r.w / 2, r.y + r.h / 2);
+    return true;
+  }
+
+  function clickRect(rect) {
+    var r = normalizedRect(rect);
+    if (!r) return false;
+    lastTargetRect = r;
+    var cx = r.x + r.w / 2;
+    var cy = r.y + r.h / 2;
+    glideTo(cx, cy);
+    addCue({ kind: 'ripple', x: cx, y: cy, ttl: RIPPLE_MS + FADE_TAIL_MS });
+    return true;
+  }
+
+  function tooltipCue(query, index) {
+    var q = query == null ? '' : String(query);
+    var anchor = lastTargetRect
+      ? { x: lastTargetRect.x + lastTargetRect.w, y: lastTargetRect.y + lastTargetRect.h, w: 0, h: 0 }
+      : { x: cursor.x, y: cursor.y, w: 0, h: 0 };
+    return addCue({
+      kind: 'tooltip',
+      query: q,
+      rows: searchSnippet(index, q, 4),
+      anchor: anchor,
+      ttl: TOOLTIP_TTL_MS
+    });
+  }
+
+  function applyTags(text) {
+    var tags = parseTags(text);
+    for (var i = 0; i < tags.length; i++) {
+      point(tags[i].x, tags[i].y, tags[i].label, tags[i].screen);
+    }
+    return tags.length > 0;
+  }
+
+  function handleMessage(message) {
+    if (!message || typeof message !== 'object') return false;
+    switch (message.type) {
+      case 'point':
+        return pointRect(message.rect, message.label);
+      case 'click':
+        return clickRect(message.rect);
+      case 'tooltip':
+        return tooltipCue(message.query, message.index);
+      case 'tags':
+        return applyTags(message.text);
+      case 'clear':
+        clear();
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  function clear() {
+    cues.length = 0;
+    ensureLoop();
+  }
+
+  function parseTags(text) {
+    if (text == null) return [];
+    var src = String(text);
+    var re = /\[\s*point\s*:\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*:\s*([^:\]]+?)\s*(?::\s*(?:screen\s*)?(\d+)\s*)?\]/gi;
+    var out = [];
+    var m;
+    while ((m = re.exec(src)) !== null) {
+      out.push({
+        x: parseFloat(m[1]),
+        y: parseFloat(m[2]),
+        label: m[3].trim(),
+        screen: m[4] ? parseInt(m[4], 10) : 1
+      });
+    }
+    return out;
+  }
+
+  function demo() {
+    clear();
+    var w = window.innerWidth;
+    var h = window.innerHeight;
+    var cx = Math.round(w * 0.4);
+    var cy = Math.round(h * 0.44);
+    point(cx, cy, 'Search', 1);
+    circle(cx, cy, 58);
+    highlight(cx - 96, cy - 22, 192, 44);
+    box(cx - 108, cy - 34, 216, 68);
+    arrow(Math.round(w * 0.66), Math.round(h * 0.64), cx + 36, cy + 30);
+    label(Math.round(w * 0.66), Math.round(h * 0.64) + 10, 'Type in the search bar');
+    return { x: cx, y: cy };
+  }
+
+  window.SavvyOverlay = {
+    point: point,
+    circle: circle,
+    arrow: arrow,
+    highlight: highlight,
+    box: box,
+    label: label,
+    clear: clear,
+    parseTags: parseTags,
+    demo: demo,
+    pointRect: pointRect,
+    clickRect: clickRect,
+    tooltip: tooltipCue,
+    handleMessage: handleMessage,
+    cursor: function () { return { x: cursor.x, y: cursor.y }; }
+  };
+
+  window.addEventListener('message', function (event) {
+    handleMessage(event.data);
+  });
+  window.addEventListener('resize', resize);
+  resize();
+})();
+</script>
+</body>
+</html>

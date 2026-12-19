@@ -1,0 +1,201 @@
+"""Facade tests: Savvy wires session, receipts, decider, planner and actuator."""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from savvy.api import Savvy  # noqa: E402
+from savvy.config import SavvyConfig  # noqa: E402
+from savvy.decider import Judgment  # noqa: E402
+from savvy.gate import Action  # noqa: E402
+from savvy.locate import Element  # noqa: E402
+from savvy.observe import Observation  # noqa: E402
+from savvy.receipts import ReceiptLog, verify  # noqa: E402
+from savvy.session import SessionState  # noqa: E402
+
+
+def _element(ref=1, bounds=(10, 10, 50, 20), enabled=True):
+    return Element(ref=ref, source="uia", role="button", name="Save",
+                   bounds=bounds, enabled=enabled, score=1.0)
+
+
+class FakeObserver:
+    def __init__(self, observation):
+        self.observation = observation
+        self.calls = []
+
+    def observe(self, **kwargs):
+        self.calls.append(kwargs)
+        return self.observation
+
+
+class FakePlanner:
+    def __init__(self, commands):
+        self.commands = list(commands)
+        self.intents = []
+
+    def plan(self, intent):
+        self.intents.append(intent)
+        return iter(self.commands)
+
+
+class SavvyFacadeTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = Path(self._tmp.name) / "receipts.jsonl"
+
+    def _make(self, config=None, **kwargs):
+        return Savvy(config or SavvyConfig(), ReceiptLog(self.path), **kwargs)
+
+    def _records(self):
+        if not self.path.exists():
+            return []
+        lines = self.path.read_text(encoding="utf-8").splitlines()
+        return [json.loads(line) for line in lines if line.strip()]
+
+    def test_start_transitions_and_receipt(self):
+        savvy = self._make()
+        result = savvy.start()
+        self.assertEqual(result, {"state": "listening", "mode": "dry-run"})
+        self.assertEqual(savvy.session.state, SessionState.LISTENING)
+        record = self._records()[-1]
+        self.assertEqual(record["kind"], "session.start")
+        self.assertEqual(record["payload"]["mode"], "dry-run")
+        self.assertIn("decider", record["payload"]["components"])
+        ok, message = verify(self.path)
+        self.assertTrue(ok, message)
+
+    def test_stop(self):
+        savvy = self._make()
+        savvy.start()
+        result = savvy.stop()
+        self.assertEqual(result, {"state": "stopped"})
+        self.assertEqual(savvy.session.state, SessionState.STOPPED)
+        self.assertEqual(self._records()[-1]["kind"], "session.stop")
+
+    def test_stop_without_start_forces_stopped(self):
+        savvy = self._make()
+        self.assertEqual(savvy.stop(), {"state": "stopped"})
+        self.assertEqual(savvy.session.state, SessionState.STOPPED)
+        self.assertTrue(self._records()[-1]["payload"]["forced"])
+
+    def test_status_components(self):
+        observer = FakeObserver(Observation(frame=None, width=1, height=1,
+                                            changed=[], elements=[]))
+        savvy = self._make(planner=FakePlanner([]), observer=observer)
+        status = savvy.status()
+        self.assertEqual(status["state"], "idle")
+        self.assertEqual(status["mode"], "dry-run")
+        self.assertEqual(status["receipt_seq"], 0)
+        self.assertEqual(status["components"], ["decider", "observer", "planner"])
+        savvy.start()
+        self.assertEqual(savvy.status()["receipt_seq"], 1)
+
+    def test_decide_receipt_is_redacted(self):
+        savvy = self._make()
+        judgment = savvy.decide("should I reply to alice@example.com?")
+        self.assertIsInstance(judgment, Judgment)
+        raw = self.path.read_text(encoding="utf-8")
+        self.assertNotIn("alice@example.com", raw)
+        self.assertIn("[EMAIL]", raw)
+        self.assertEqual(self._records()[-1]["kind"], "judgment")
+
+    def test_decide_accepts_one_token_decider(self):
+        class OneToken:
+            def decide(self, question, options):
+                return (options[1], 0.9)
+
+        savvy = self._make(decider=OneToken())
+        judgment = savvy.decide("pick one", ["a", "b"])
+        self.assertTrue(judgment.value)
+        self.assertEqual(judgment.confidence, 0.9)
+
+    def test_plan_without_planner_raises(self):
+        savvy = self._make()
+        with self.assertRaises(RuntimeError) as ctx:
+            savvy.plan("open mail")
+        self.assertEqual(str(ctx.exception), "no planner configured")
+        self.assertEqual(self._records(), [])
+
+    def test_plan_receipts_command_count(self):
+        planner = FakePlanner(["click 1", "type hi"])
+        savvy = self._make(planner=planner)
+        commands = savvy.plan("open mail")
+        self.assertEqual(commands, ["click 1", "type hi"])
+        self.assertEqual(planner.intents, ["open mail"])
+        record = self._records()[-1]
+        self.assertEqual(record["kind"], "plan")
+        self.assertEqual(record["payload"]["commands"], 2)
+        self.assertEqual(record["payload"]["intent"], "open mail")
+
+    def test_act_dry_run_grounded_element(self):
+        savvy = self._make()
+        outcome = savvy.act(Action(kind="click"), element=_element(), point=(20, 15))
+        self.assertEqual(outcome.status, "dry_run")
+        self.assertTrue(outcome.verdict.ok)
+        ok, message = verify(self.path)
+        self.assertTrue(ok, message)
+        record = self._records()[-1]
+        self.assertEqual(record["kind"], "actuation")
+        self.assertTrue(record["payload"]["verdict_ok"])
+
+    def test_act_rejects_ungrounded_point(self):
+        savvy = self._make()
+        outcome = savvy.act(Action(kind="click"), element=_element(), point=(500, 500))
+        self.assertEqual(outcome.status, "verify_failed")
+
+    def test_observe_with_fake_observer(self):
+        observation = Observation(frame=None, width=100, height=50,
+                                  changed=[(0, 0), (64, 0)], elements=[_element()])
+        observer = FakeObserver(observation)
+        savvy = self._make(observer=observer)
+        result = savvy.observe(use_uia=False)
+        self.assertIs(result, observation)
+        self.assertEqual(observer.calls, [{"use_uia": False}])
+        record = self._records()[-1]
+        self.assertEqual(record["kind"], "observe")
+        self.assertEqual(record["payload"], {"changed": 2, "elements": 1})
+
+    def test_observe_without_observer_is_none(self):
+        self.assertIsNone(self._make().observe())
+
+    def test_double_start_returns_error_dict(self):
+        savvy = self._make()
+        savvy.start()
+        result = savvy.start()
+        self.assertIn("error", result)
+        self.assertEqual(result["state"], "listening")
+        starts = [r for r in self._records() if r["kind"] == "session.start"]
+        self.assertEqual(len(starts), 1)
+
+    def test_redacted_hides_api_key(self):
+        savvy = self._make(config=SavvyConfig(api_key="top-secret-key"))
+        text = savvy.redacted()
+        self.assertNotIn("top-secret-key", text)
+        self.assertIn("***", text)
+
+    def test_facade_imports_no_heavy_modules(self):
+        # Import hygiene must be checked in a FRESH interpreter: test discovery
+        # imports driver test modules into this process regardless of order.
+        import os
+        import subprocess
+        from pathlib import Path
+
+        code = (
+            "import sys, savvy.api; "
+            "heavy = {'torch','tensorflow','jax','transformers','sounddevice','mss','cv2','numpy'}; "
+            "bad = heavy & set(m.split('.')[0] for m in sys.modules); "
+            "assert not bad, bad; "
+            "assert 'savvy.drivers.screen_win' not in sys.modules, 'screen driver imported'"
+        )
+        env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr[-800:])
+
+
+if __name__ == "__main__":
+    unittest.main()

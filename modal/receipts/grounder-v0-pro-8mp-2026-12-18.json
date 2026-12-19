@@ -1,0 +1,16 @@
+{
+  "kind": "savvy-phase0-screenspot-pro",
+  "model": "Qwen/Qwen3-VL-4B-Instruct",
+  "samples": 260,
+  "accuracy_xywh": 0.6731,
+  "accuracy_xyxy": 0.5154,
+  "accuracy_lenient": 0.6731,
+  "parse_failures": 0,
+  "gpu": "L40S",
+  "gpu_hours_wall": 0.1171,
+  "max_pixels": 8388608,
+  "timestamp": "2026-12-18T05:04:56Z",
+  "adapter": "/models/grounder-v0/v3-20261217-104335/checkpoint-240",
+  "command": "modal run modal/screenspot_eval.py::main_large --pro --per-app 10 --max-pixels 8388608 --adapter /models/grounder-v0/v3-20261217-104335/checkpoint-240",
+  "finding": "8 MP scores 0.5154 vs 0.5115 at 4 MP (+0.4 pts): resolution is saturated for this adapter; the 0.55 gate needs another training round, not more pixels."
+}

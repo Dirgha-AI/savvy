@@ -1,0 +1,35 @@
+# Savvy acceptance (macOS AX): live Accessibility tree walk against TextEdit.
+#
+# Hosted GitHub macOS images (macos-latest) pre-grant Accessibility and Screen
+# Recording (TCC) to the shell/osascript, so System Events can read UI elements
+# without a manual GUI grant. If a runner does deny System Events (TCC reset /
+# image change), add a TCC grant step before the acceptance run, e.g.
+# xa11y/setup-a11y (https://xa11y.dev/guides/ci/).
+name: Savvy acceptance (macOS AX)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  macos-ax:
+    name: macOS AX live acceptance (TextEdit + System Events)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # No actions/setup-python here on purpose: the runner's system python3
+      # is enough for the smoke script and the embedded verifier.
+      - name: Live AX acceptance against TextEdit
+        run: bash scripts/macos_ax_acceptance.sh "$RUNNER_TEMP/ax-out"
+      - name: Upload AX dump evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ax-live-dump
+          path: ${{ runner.temp }}/ax-out/
+          if-no-files-found: warn

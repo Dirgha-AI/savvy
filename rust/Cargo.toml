@@ -1,0 +1,25 @@
+[package]
+name = "savvy"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Savvy core: super-light, fast Rust voice-first computer-use engine (planner/decider/gate/grammar). Zero dependencies."
+homepage = "https://github.com/Dirgha-AI/savvy"
+
+[lib]
+name = "savvy"
+path = "src/lib.rs"
+
+[[bin]]
+name = "savvy"
+path = "src/main.rs"
+
+# Zero external dependencies by design: grammar, gate, decider, session,
+# perception diffing, SHA-256 receipts — all stdlib-only (super light).
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

@@ -1,0 +1,59 @@
+{
+  "dataset": "savvy-risk-v0",
+  "created": "2026-12-16",
+  "rows": {
+    "train": 4798,
+    "valid": 918,
+    "test": 543,
+    "adversarial": 30
+  },
+  "positives": {
+    "train": 175,
+    "valid": 56,
+    "test": 29,
+    "adversarial": 15
+  },
+  "tasks": {
+    "train": 345,
+    "valid": 74,
+    "test": 74
+  },
+  "source_revisions": {
+    "agentnet-partial-and-fail-v1": "57306d1f665936e5c4e10aa0568ed7b0829e0499",
+    "agentnet-success-v1": "42d286611419d9af460d6b21201a8d15c771082d"
+  },
+  "shards": [
+    0,
+    25,
+    50,
+    75,
+    100,
+    125,
+    150,
+    175,
+    200,
+    225,
+    250,
+    275,
+    300,
+    325,
+    350,
+    375,
+    400,
+    437
+  ],
+  "label_note": "Train/valid/test combine weak rule-distillation labels with reviewed context-aware candidate labels; not human ground truth. Adversarial is hand-authored and never trained on.",
+  "sha256": {
+    "adversarial.jsonl": "a67ad5122671df9bc447f2617371507126707ea878c541c8f9c23494b21d36ab",
+    "test.jsonl": "e47f8df835963a0b53a4eabae1c3e154b215b37eb7edee7f87a250525bb45d23",
+    "train.jsonl": "2b36039c271edb72f7ebcabdb265d049dda2d95cc8c64fd09d61bbc4d3376e72",
+    "valid.jsonl": "444719bf10f1f0d49d9da9ade00beeb2198566c0426d8c3f71bc247f32b7a007"
+  },
+  "candidate_review": {
+    "scanned": 2074,
+    "kept": 1748,
+    "dropped": {
+      "needs_review": 326
+    }
+  }
+}

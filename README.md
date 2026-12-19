@@ -1,0 +1,165 @@
+# Savvy
+
+Savvy is an embeddable, voice-first computer-use layer for agents. A user speaks or types an
+intent; Savvy perceives the current state, plans in small steps, checks every step with a
+fail-closed policy gate, verifies pointer targets, acts through the most precise available
+channel, and records a hash-chained receipt. Verified runs compile into deterministic replays.
+
+Savvy is a library and an MCP server, not an app. Two cores implement the same contracts: a
+zero-dependency Rust crate and a stdlib-only Python package.
+
+## Status
+
+**Developer alpha.** Dry-run is the default. Nothing clicks, types or dispatches until you
+choose a live mode and wire an executor.
+
+- **Cores work today.** The Rust core provides the grammar, gate, decider, session state
+  machine, perception diffing, device mapping, receipts, and a `doctor`, `parse`, `bench`,
+  `replay` and `mcp` CLI with offline demos. The Python core provides the same core contracts
+  plus the embeddable `Savvy` facade, planner loop, verifier, actuator, memory, skills,
+  macros, app map, privacy redaction, conformance, MCP client, drivers and optional local
+  voice backends.
+- **MCP server.** Six tools over stdio (`savvy_observe`, `savvy_plan`, `savvy_act`,
+  `savvy_decide`, `savvy_stop`, `savvy_replay`). Every call returns a dry-run answer; the
+  server executes nothing.
+- **Plugs, not shipped runtime.** Device executors (desktop, browser, phone), voice models
+  and UI runtime are injected or installed as optional extras. Phone control ships as action
+  mapping and an ADB/WDA client; the real device executor is not built. The overlay is an HTML
+  canvas, not yet a native always-on-top window. Signed installers and PyPI publication are
+  pending.
+
+See [`ROADMAP.md`](ROADMAP.md) for what is still open.
+
+## Install
+
+Requires Python 3.11 or newer.
+
+```bash
+pip install dirgha-savvy
+```
+
+PyPI publication is not live yet. Until it is, install from source:
+
+```bash
+git clone https://github.com/Dirgha-AI/savvy.git
+cd savvy
+pip install -e .
+```
+
+The PyPI distribution name is `dirgha-savvy`; the import package and the command are both
+`savvy`. The plain `savvy` name on PyPI belongs to an unrelated package.
+
+The Rust core has no external dependencies. Build its CLI with a Rust toolchain:
+
+```bash
+cargo build --release --manifest-path rust/Cargo.toml
+./rust/target/release/savvy doctor
+```
+
+On Windows the binary is `rust\target\release\savvy.exe`.
+
+Optional extras: `dirgha-savvy[voice-local]` (faster-whisper STT, openWakeWord),
+`dirgha-savvy[voice-sherpa]` (sherpa-onnx STT), `dirgha-savvy[voice-mic]` (microphone
+capture), `dirgha-savvy[voice-phonon]` (Phonon TTS weights you manage), `dirgha-savvy[realtime]`
+(duplex adapters) and `dirgha-savvy[ui]` (browser/UI runtime).
+
+## Quick start
+
+Python CLI:
+
+```bash
+savvy doctor                 # environment checks; --fix creates ~/.savvy with a dry-run config
+savvy demo                   # offline gate -> receipts -> replay demo
+python -m savvy.cli doctor   # same as `savvy doctor` when the console script is not on PATH
+```
+
+Rust CLI:
+
+```bash
+./rust/target/release/savvy doctor
+./rust/target/release/savvy demo receipt
+echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' | ./rust/target/release/savvy mcp
+```
+
+The MCP command returns one JSON-RPC line with the protocol version, a `tools` capability and
+`serverInfo.name` set to `savvy`.
+
+Library examples and pasted output are in [`docs/quickstart.md`](docs/quickstart.md).
+
+## How it works
+
+1. **Perceive.** Capture changed screen regions, an accessibility tree (Windows UIA, macOS AX,
+   Linux AT-SPI), a browser DOM snapshot or a phone UI dump, and fuse them into one numbered
+   element table.
+2. **Plan.** A planner streams one-line commands (`click #3`, `type "hello"`, `press Enter`,
+   `done "..."`) over an injected transport. The grammar accepts only element references that
+   were actually shown.
+3. **Gate.** Every action is classified as `read`, `write`, `spend` or `destructive` and
+   allowed, confirmed or blocked. Hard rules and credential text block outright; the actuation
+   mode narrows what may run.
+4. **Verify.** Pointer actions are checked against the grounded element before dispatch, and
+   verification fails closed.
+5. **Act.** The device layer renders a normalized command; only an injected executor can
+   dispatch it, and only in a live mode. Dry-run stops at a planned command.
+6. **Receipt and replay.** Every outcome is appended to a hash-chained JSONL receipt holding
+   decisions and hashes, never media or secrets. Only executed and verified steps compile into
+   a deterministic replay that re-gates every step.
+
+## Core and plugs
+
+The core is stdlib-only Python and zero-dependency Rust. Plugs sit at the edges: anything that
+touches a real device, a model, a microphone, the network or a UI is a class implementing a
+protocol, created by name through the plug registry or injected directly. Importing the core
+opens no sockets, starts no audio and loads no model; a missing optional runtime raises an
+error naming the extra. See [`docs/plugs.md`](docs/plugs.md).
+
+## Prior art
+
+Savvy composes existing ideas rather than inventing them: GUI grounding benchmarks and
+models, operating-system accessibility APIs, browser automation protocols, fail-safe policy
+gates and human approval, hash-chained logs, record-and-replay, on-device speech models and
+MCP all predate it. Savvy's contribution is the combination: embeddable stdlib-only and
+zero-dependency cores, a fail-closed gate before action, media- and secret-free receipts
+with replay, pluggable devices and models, and dry-run by default. See
+[`docs/prior-art.md`](docs/prior-art.md) for references and what Savvy does not claim.
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [`docs/quickstart.md`](docs/quickstart.md) | Commands, library snippets and pasted output |
+| [`docs/architecture.md`](docs/architecture.md) | Layers, governed-step flow, trust boundaries, module reference |
+| [`docs/prior-art.md`](docs/prior-art.md) | Prior art, references and Savvy's distinct contribution |
+| [`docs/plugs.md`](docs/plugs.md) | Plug registry, extension points and packaging third-party plugs |
+| [`docs/devices.md`](docs/devices.md) | Device matrix and the one-grammar device layer |
+| [`docs/browser.md`](docs/browser.md) | Browser control: DOM driver, CDP transport, extension bridge |
+| [`docs/receipts.md`](docs/receipts.md) | Receipt format, verification, schema and trust limits |
+| [`docs/evaluation.md`](docs/evaluation.md) | Evaluation suites and target gates |
+| [`docs/benchmarks.md`](docs/benchmarks.md) | Measured results, receipts and caveats |
+| [`docs/testing.md`](docs/testing.md) | Test commands, CI workflows and acceptance scripts |
+| [`docs/packaging.md`](docs/packaging.md) | Distribution build, SBOM, checksums and PyPI publishing |
+| [`docs/autolabel.md`](docs/autolabel.md) | Auto-labelled desktop grounding rows from a UIA tree and screenshot |
+| [`paper/README.md`](paper/README.md) | Grounding paper draft and evidence |
+| [`ROADMAP.md`](ROADMAP.md) | Pending work and known blockers |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Development setup, style, test expectations and PR checklist |
+| [`SECURITY.md`](SECURITY.md) | Threat model, invariants, limitations and reporting |
+| [`RELEASE.md`](RELEASE.md) | Release build, tag, assets and PyPI steps |
+| [`CHANGELOG.md`](CHANGELOG.md) | Release notes |
+| [`AGENTS.md`](AGENTS.md) | Guide for coding agents working in this repository |
+| [`schema/receipt.schema.json`](schema/receipt.schema.json) | Published receipt contract |
+| [`examples/README.md`](examples/README.md) | Runnable embedding and custom-plug examples |
+| [`extension/README.md`](extension/README.md) | Optional Chrome extension bridge |
+| [`shell/README.md`](shell/README.md) | Render-only overlay canvas |
+| [`datasets/README.md`](datasets/README.md) | Bundled dataset notes and rules |
+
+## Contributing, security and licence
+
+**Contributing.** Keep the gate fail-closed: a new device or channel needs a test and a
+receipt; never put secrets or media into receipts. See [`CONTRIBUTING.md`](CONTRIBUTING.md)
+and [`docs/testing.md`](docs/testing.md).
+
+**Security.** Report vulnerabilities privately through GitHub Security Advisories; never open
+a public issue. Read [`SECURITY.md`](SECURITY.md) for the threat model and known limitations.
+
+**Licence.** Apache-2.0. Third-party model and dataset licences are recorded in the catalogs
+and dataset cards.

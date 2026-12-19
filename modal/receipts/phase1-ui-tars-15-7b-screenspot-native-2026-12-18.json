@@ -1,0 +1,84 @@
+{
+  "kind": "savvy-phase0-screenspot",
+  "model": "ByteDance-Seed/UI-TARS-1.5-7B",
+  "samples": 1272,
+  "accuracy_xywh": 0.2484,
+  "accuracy_xyxy": 0.0755,
+  "accuracy_lenient": 0.2484,
+  "by_group": {
+    "android/icon": {
+      "n": 122,
+      "accuracy": 0.2705
+    },
+    "android/text": {
+      "n": 125,
+      "accuracy": 0.4
+    },
+    "forum/icon": {
+      "n": 43,
+      "accuracy": 0.1163
+    },
+    "forum/text": {
+      "n": 46,
+      "accuracy": 0.1304
+    },
+    "gitlab/icon": {
+      "n": 37,
+      "accuracy": 0.0541
+    },
+    "gitlab/text": {
+      "n": 52,
+      "accuracy": 0.1346
+    },
+    "ios/icon": {
+      "n": 107,
+      "accuracy": 0.1963
+    },
+    "ios/text": {
+      "n": 148,
+      "accuracy": 0.4595
+    },
+    "macos/icon": {
+      "n": 76,
+      "accuracy": 0.3026
+    },
+    "macos/text": {
+      "n": 96,
+      "accuracy": 0.4792
+    },
+    "shop/icon": {
+      "n": 60,
+      "accuracy": 0.0833
+    },
+    "shop/text": {
+      "n": 59,
+      "accuracy": 0.0508
+    },
+    "tool/icon": {
+      "n": 66,
+      "accuracy": 0.0455
+    },
+    "tool/text": {
+      "n": 73,
+      "accuracy": 0.1644
+    },
+    "windows/icon": {
+      "n": 64,
+      "accuracy": 0.1094
+    },
+    "windows/text": {
+      "n": 98,
+      "accuracy": 0.2551
+    }
+  },
+  "by_group_box": "xywh",
+  "parse_failures": 282,
+  "gpu": "L40S",
+  "gpu_hours_wall": 0.6833,
+  "max_pixels": 1048576,
+  "timestamp": "2026-12-18T09:40:30Z",
+  "prompt_mode": "native",
+  "result_file": "ByteDance-Seed__UI-TARS-1.5-7B__savvy-phase0-screenspot__n1272__mp1048576__p-native__20261218T094030Z-e0a34d04.json",
+  "command": "modal run modal/screenspot_eval.py::main_large --prompt-mode native --model ByteDance-Seed/UI-TARS-1.5-7B --limit 0",
+  "finding": "UI-TARS native prompt on ScreenSpot: 0.2484 strict/xywh (0.0755 xyxy) with 282 parse failures (22%); partial gain over generic 0.1580; long Thought/action outputs often exceed the 256-token generation cap."
+}

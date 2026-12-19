@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Savvy Browser Bridge",
+  "version": "0.1.0",
+  "description": "Lets Savvy drive your existing logged-in browser over a local WebSocket, forwarding commands to Chrome's debugger (CDP).",
+  "permissions": ["debugger", "tabs", "activeTab"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Savvy Browser Bridge",
+    "default_popup": "popup.html"
+  }
+}

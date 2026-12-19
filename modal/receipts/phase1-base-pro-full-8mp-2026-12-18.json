@@ -1,0 +1,123 @@
+{
+  "kind": "savvy-phase0-screenspot-pro",
+  "model": "Qwen/Qwen3-VL-4B-Instruct",
+  "samples": 1581,
+  "accuracy_xywh": 0.5009,
+  "accuracy_xyxy": 0.4263,
+  "accuracy_lenient": 0.4263,
+  "by_group": {
+    "android_studio_macos": {
+      "n": 80,
+      "accuracy": 0.45
+    },
+    "autocad_windows": {
+      "n": 34,
+      "accuracy": 0.2353
+    },
+    "blender_windows": {
+      "n": 71,
+      "accuracy": 0.338
+    },
+    "davinci_macos": {
+      "n": 44,
+      "accuracy": 0.3864
+    },
+    "eviews_windows": {
+      "n": 50,
+      "accuracy": 0.8
+    },
+    "excel_macos": {
+      "n": 64,
+      "accuracy": 0.4531
+    },
+    "fruitloops_windows": {
+      "n": 57,
+      "accuracy": 0.2982
+    },
+    "illustrator_windows": {
+      "n": 31,
+      "accuracy": 0.3226
+    },
+    "inventor_windows": {
+      "n": 70,
+      "accuracy": 0.3429
+    },
+    "linux_common_linux": {
+      "n": 50,
+      "accuracy": 0.56
+    },
+    "macos_common_macos": {
+      "n": 65,
+      "accuracy": 0.5385
+    },
+    "matlab_macos": {
+      "n": 93,
+      "accuracy": 0.5269
+    },
+    "origin_windows": {
+      "n": 62,
+      "accuracy": 0.2097
+    },
+    "photoshop_windows": {
+      "n": 51,
+      "accuracy": 0.2549
+    },
+    "powerpoint_windows": {
+      "n": 82,
+      "accuracy": 0.3659
+    },
+    "premiere_windows": {
+      "n": 52,
+      "accuracy": 0.3077
+    },
+    "pycharm_macos": {
+      "n": 78,
+      "accuracy": 0.3718
+    },
+    "quartus_windows": {
+      "n": 45,
+      "accuracy": 0.2
+    },
+    "solidworks_windows": {
+      "n": 77,
+      "accuracy": 0.2078
+    },
+    "stata_windows": {
+      "n": 49,
+      "accuracy": 0.2041
+    },
+    "unreal_engine_windows": {
+      "n": 35,
+      "accuracy": 0.5429
+    },
+    "vivado_windows": {
+      "n": 80,
+      "accuracy": 0.6
+    },
+    "vmware_macos": {
+      "n": 41,
+      "accuracy": 0.7561
+    },
+    "vscode_macos": {
+      "n": 55,
+      "accuracy": 0.3818
+    },
+    "windows_common_windows": {
+      "n": 81,
+      "accuracy": 0.4321
+    },
+    "word_macos": {
+      "n": 84,
+      "accuracy": 0.7976
+    }
+  },
+  "by_group_box": "xyxy",
+  "parse_failures": 0,
+  "gpu": "L40S",
+  "gpu_hours_wall": 0.576,
+  "max_pixels": 8388608,
+  "timestamp": "2026-12-18T09:25:00Z",
+  "result_file": "Qwen__Qwen3-VL-4B-Instruct__savvy-phase0-screenspot-pro__n1581__mp8388608__20261218T092500Z-4f513590.json",
+  "command": "modal run modal/screenspot_eval.py::main_large --model Qwen/Qwen3-VL-4B-Instruct --pro --per-app 0 --max-pixels 8388608",
+  "finding": "Base full-set 8 MP on L40S: 0.4263 xyxy vs 0.4111 at 4 MP (+1.5 pts); still below 0.55; 0 parse failures."
+}

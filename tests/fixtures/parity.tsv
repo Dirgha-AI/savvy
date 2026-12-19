@@ -1,0 +1,55 @@
+line	element_ids	verb	coords	element_id
+click 10 20	-	click	10,20	-
+click(10, 20)	-	click	10,20	-
+- click 30 40	-	click	30,40	-
+* click 30 40	-	click	30,40	-
+1. click 30 40	-	click	30,40	-
+2) click 30 40	-	click	30,40	-
+`click 50 60`	-	click	50,60	-
+press #2	1,2	press	-	2
+press #1	1,2	press	-	1
+press #9	1,2	-	-	-
+press #2	-	-	-	-
+press #abc	1,2	-	-	-
+press #0	1,2	-	-	-
+focus #1	1,2	focus	-	1
+type #1 "hi"	1,2	type	-	1
+press #2 "text"	1,2	press	-	2
+- press #2	1,2	press	-	2
+type "hello 123"	-	type	-	-
+hotkey ctrl+space	-	press	-	-
+hotkey "ctrl+space"	-	press	-	-
+type “hello 123”	-	type	-	-
+click “10” “20”	-	click	10,20	-
+The button is at the top left.	-	-	-	-
+click 1,000 2,000	-	click	1000,2000	-
+click -5 -10	-	click	-5,-10	-
+drag 1 2 3 4 5 6	-	drag	1,2,3,4	-
+type "héllo wörld"	-	type	-	-
+type "नमस्ते दुनिया"	-	type	-	-
+move 100 200	-	move	100,200	-
+hover 100 200	-	move	100,200	-
+dblclick 10 20	-	double	10,20	-
+double_click 7 8	-	double	7,8	-
+rightclick 5 6	-	click	5,6	-
+scroll 0 -120	-	scroll	0,-120	-
+wait 2	-	wait	2	-
+sleep 1	-	wait	1	-
+say "hello"	-	say	-	-
+done	-	done	-	-
+open https://example.com	-	open	-	-
+point 300 400	-	point	300,400	-
+hold 10 20	-	hold	10,20	-
+inspect 5 5	-	inspect	5,5	-
+release	-	release	-	-
+click	-	click	-	-
+10 20	-	-	-	-
+click 10.5 20.9	-	click	10,20	-
+CLICK 10 20	-	click	10,20	-
+```	-	-	-	-
+write "hi there"	-	type	-	-
+click\t10\t20	-	click	10,20	-
+click 10 20\nclick 30 40	-	click	10,20,30,40	-
+note hello	-	note	-	-
+circle 10 20 30	-	circle	10,20,30	-
+press #5	1,2	-	-	-

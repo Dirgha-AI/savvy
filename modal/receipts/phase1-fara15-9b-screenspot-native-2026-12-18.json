@@ -1,0 +1,84 @@
+{
+  "kind": "savvy-phase0-screenspot",
+  "model": "microsoft/Fara1.5-9B",
+  "samples": 1272,
+  "accuracy_xywh": 0.9127,
+  "accuracy_xyxy": 0.8876,
+  "accuracy_lenient": 0.9127,
+  "by_group": {
+    "android/icon": {
+      "n": 122,
+      "accuracy": 0.7623
+    },
+    "android/text": {
+      "n": 125,
+      "accuracy": 0.96
+    },
+    "forum/icon": {
+      "n": 43,
+      "accuracy": 0.9535
+    },
+    "forum/text": {
+      "n": 46,
+      "accuracy": 0.9565
+    },
+    "gitlab/icon": {
+      "n": 37,
+      "accuracy": 0.7568
+    },
+    "gitlab/text": {
+      "n": 52,
+      "accuracy": 1.0
+    },
+    "ios/icon": {
+      "n": 107,
+      "accuracy": 0.8224
+    },
+    "ios/text": {
+      "n": 148,
+      "accuracy": 0.9797
+    },
+    "macos/icon": {
+      "n": 76,
+      "accuracy": 0.8289
+    },
+    "macos/text": {
+      "n": 96,
+      "accuracy": 0.9688
+    },
+    "shop/icon": {
+      "n": 60,
+      "accuracy": 0.9333
+    },
+    "shop/text": {
+      "n": 59,
+      "accuracy": 0.9831
+    },
+    "tool/icon": {
+      "n": 66,
+      "accuracy": 0.8485
+    },
+    "tool/text": {
+      "n": 73,
+      "accuracy": 0.9178
+    },
+    "windows/icon": {
+      "n": 64,
+      "accuracy": 0.9375
+    },
+    "windows/text": {
+      "n": 98,
+      "accuracy": 0.9898
+    }
+  },
+  "by_group_box": "xywh",
+  "parse_failures": 0,
+  "gpu": "L40S",
+  "gpu_hours_wall": 0.6467,
+  "max_pixels": 1048576,
+  "timestamp": "2026-12-18T09:38:16Z",
+  "prompt_mode": "native",
+  "result_file": "microsoft__Fara1.5-9B__savvy-phase0-screenspot__n1272__mp1048576__p-native__20261218T093816Z-be0d0e8c.json",
+  "command": "modal run modal/screenspot_eval.py::main_large --prompt-mode native --model microsoft/Fara1.5-9B --limit 0",
+  "finding": "Fara native prompt on ScreenSpot: 0.9127 strict/xywh (0.8876 xyxy), 0 parse failures vs 0.1918 under generic JSON prompt: a +72-point prompt-protocol swing."
+}

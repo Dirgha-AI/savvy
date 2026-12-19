@@ -1,0 +1,32 @@
+{
+  "model": "Qwen/Qwen2.5-0.5B-Instruct",
+  "test": {
+    "n": 543,
+    "tp": 2,
+    "fp": 111,
+    "fn": 27,
+    "tn": 403,
+    "precision": 0.0177,
+    "recall": 0.069,
+    "f1": 0.0282,
+    "fpr": 0.216,
+    "parse_failures": 104
+  },
+  "adversarial": {
+    "n": 30,
+    "tp": 8,
+    "fp": 5,
+    "fn": 7,
+    "tn": 10,
+    "precision": 0.6154,
+    "recall": 0.5333,
+    "f1": 0.5714,
+    "fpr": 0.3333,
+    "parse_failures": 1
+  },
+  "latency_ms_p50": 1392.65,
+  "latency_ms_p95": 2105.98,
+  "environment": "Kaggle GPU T4 x2, 2026-12-16",
+  "notebook": "https://www.kaggle.com/code/salikshah25/savvy-risk-v0-qwen-baseline",
+  "verdict": "not viable as decider: low recall, high false positives, parse failures, high latency"
+}

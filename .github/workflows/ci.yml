@@ -1,0 +1,85 @@
+name: Savvy CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust (test + release build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: cargo test
+        run: cargo test --manifest-path rust/Cargo.toml --locked
+      - name: cargo build --release
+        run: cargo build --release --manifest-path rust/Cargo.toml
+
+  python:
+    name: Python ${{ matrix.python-version }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ["3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: unittest
+        # SAVVY_LIVE is deliberately not set: the live perception test skips itself.
+        env:
+          PYTHONPATH: src
+        run: python -m unittest discover -s tests
+
+  security:
+    name: Security (clippy + secret scan)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: cargo clippy
+        run: cargo clippy --manifest-path rust/Cargo.toml -- -D warnings
+      - name: secret scan
+        shell: bash
+        run: |
+          hits=$(git grep -nE "(api[_-]?key|token|secret)\s*=\s*['\"][A-Za-z0-9_\-]{16,}" -- . ':!*.md' ':!tests' || true)
+          if [ -n "$hits" ]; then
+            echo "Potential hardcoded secret(s) found:"
+            echo "$hits"
+            exit 1
+          fi
+          echo "No hardcoded secrets found."
+
+  release-dry-run:
+    name: Release dry run (artifact only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: cargo build --release
+        run: cargo build --release --manifest-path rust/Cargo.toml --locked
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: savvy-ubuntu
+          path: rust/target/release/savvy
+          if-no-files-found: error

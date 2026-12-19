@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://savvy.local/schema/receipt.schema.json",
+  "title": "Savvy receipt record",
+  "description": "One append-only, hash-chained Savvy session receipt (a single JSONL line).",
+  "type": "object",
+  "required": ["seq", "prev", "kind", "payload", "hash"],
+  "additionalProperties": false,
+  "properties": {
+    "seq": {
+      "description": "Zero-based position in the chain.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "prev": {
+      "description": "Hash of the previous record, or GENESIS for the first record.",
+      "type": "string",
+      "pattern": "^(GENESIS|[0-9a-f]{64})$"
+    },
+    "kind": {
+      "description": "Receipt kind, e.g. decision or evidence.",
+      "type": "string",
+      "minLength": 1
+    },
+    "payload": {
+      "description": "Decision/evidence data only; never media or secrets.",
+      "type": "object"
+    },
+    "hash": {
+      "description": "SHA-256 of the canonical JSON body {seq, prev, kind, payload}.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

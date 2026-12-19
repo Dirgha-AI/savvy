@@ -1,0 +1,2 @@
+{"seq":0,"prev":"GENESIS","kind":"session.start","payload":{"mode":"dry-run"},"hash":"0a96b2ef49c8b5a0caca8cd779e2e60898017f8a0884f006d85c0d4a69519e67"}
+{"seq":1,"prev":"0a96b2ef49c8b5a0caca8cd779e2e60898017f8a0884f006d85c0d4a69519e67","kind":"action","payload":{"b":1,"a":{"d":2,"c":[3,2]},"kind":"click","verified":true},"hash":"12f20297f84fc8df7bc17196e62e33d872f681aeafb59f32fcc387cbd0ed6158"}
