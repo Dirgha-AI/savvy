@@ -99,8 +99,18 @@ you can read.
    realtime and UI backends are optional extras imported lazily inside the
    methods that need them; importing Savvy starts no microphone, camera or
    network client.
+10. **Untrusted page and tool text is scanned for injection and bot-block
+    signals.** `src/savvy/judge.py` runs deterministic, offline rules over
+    observation, OCR, accessibility and tool-output text and emits
+    `prompt_injection_detected`, `bot_block_or_captcha_detected`, fixed
+    `reasons`, `confidence` and a bounded redacted excerpt. The flags land on
+    `Observation`, `ActOutcome`, `Savvy.status()` and `judge`/`observe`/
+    `actuation` receipts. An optional model hook receives only bounded redacted
+    text, cannot clear a deterministic flag, and failures are ignored. The
+    judge is a signal layer, not a gate or sandbox: callers decide whether to
+    pause, ask a human or refuse.
 
-Evidence: [`docs/architecture.md`](docs/architecture.md) (gate custody and trust boundaries), `src/savvy/config.py`, `src/savvy/gate.py`, `src/savvy/session.py`, `src/savvy/approval.py`, `src/savvy/actuator.py`, `src/savvy/receipts.py`, `src/savvy/privacy.py`, `rust/src/gate.rs`, `rust/src/receipts.rs`, `rust/src/approval.rs`, `rust/src/devices.rs`, `rust/src/executor.rs`, `rust/src/main.rs`, `rust/src/mcp_tools.rs`, `rust/tests/security.rs`, `tests/integration/mcp_contract.py`, `tests/test_privacy.py`, `pyproject.toml`.
+Evidence: [`docs/architecture.md`](docs/architecture.md) (gate custody and trust boundaries), `src/savvy/config.py`, `src/savvy/gate.py`, `src/savvy/judge.py`, `src/savvy/session.py`, `src/savvy/approval.py`, `src/savvy/actuator.py`, `src/savvy/observe.py`, `src/savvy/receipts.py`, `src/savvy/privacy.py`, `rust/src/gate.rs`, `rust/src/receipts.rs`, `rust/src/approval.rs`, `rust/src/devices.rs`, `rust/src/executor.rs`, `rust/src/main.rs`, `rust/src/mcp_tools.rs`, `rust/tests/security.rs`, `tests/integration/mcp_contract.py`, `tests/test_privacy.py`, `tests/test_judge.py`, `tests/fixtures/injection-corpus.jsonl`, `pyproject.toml`.
 
 ## Known limitations
 
@@ -130,6 +140,12 @@ Evidence: [`docs/architecture.md`](docs/architecture.md) (gate custody and trust
   caps or a secret stored under an innocent key name can pass; values are not
   inspected or encrypted. Verify chains before trusting them, keep them
   append-only, and do not store sensitive values in receipts at all.
+- **The judge is a heuristic signal, not a security boundary.** Pattern rules
+  can miss obfuscated injections and can flag benign pages that legitimately
+  discuss captchas, credentials or hidden CSS. A flagged page is not blocked
+  automatically and a clean scan is not proof of safety; keep the gate,
+  approval and domain controls in front of actuation, and treat the redacted
+  excerpt as bounded evidence, not a full page capture.
 
 Evidence: `src/savvy/actuator.py`, `src/savvy/click_verify.py`, `src/savvy/approval.py`, `src/savvy/receipts.py`, `src/savvy/conformance.py`, `rust/src/executor.rs` (`run_with_timeout`), `datasets/README.md`, `src/savvy/decider.py`, `rust/src/devices.rs` (`PhoneAction::Shell`).
 
@@ -183,5 +199,9 @@ Evidence: process section, no code claim; release handling follows `RELEASE.md`.
   authenticity.
 - **Treat model output as a proposal.** The gate, the mode check, the verifier
   and the approval step are the controls; the planner is not.
+- **Read judge flags before acting on a page.** Check
+  `prompt_injection_detected` and `bot_block_or_captcha_detected` on the
+  observation or receipt and pause for a human when either is set; do not treat
+  a clean scan as authorization.
 
-Evidence: `src/savvy/config.py`, `src/savvy/actuator.py`, `src/savvy/perception.py`, `src/savvy/privacy.py`, `src/savvy/receipts.py`, `src/savvy/mcp_client.py`, `src/savvy/conformance.py`, `rust/src/main.rs`, `rust/src/executor.rs`, [`docs/architecture.md`](docs/architecture.md).
+Evidence: `src/savvy/config.py`, `src/savvy/actuator.py`, `src/savvy/judge.py`, `src/savvy/perception.py`, `src/savvy/privacy.py`, `src/savvy/receipts.py`, `src/savvy/mcp_client.py`, `src/savvy/conformance.py`, `rust/src/main.rs`, `rust/src/executor.rs`, [`docs/architecture.md`](docs/architecture.md).

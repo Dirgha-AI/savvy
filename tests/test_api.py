@@ -91,7 +91,8 @@ class SavvyFacadeTests(unittest.TestCase):
         self.assertEqual(status["state"], "idle")
         self.assertEqual(status["mode"], "dry-run")
         self.assertEqual(status["receipt_seq"], 0)
-        self.assertEqual(status["components"], ["decider", "observer", "planner"])
+        self.assertEqual(status["components"],
+                         ["decider", "judge", "observer", "planner"])
         savvy.start()
         self.assertEqual(savvy.status()["receipt_seq"], 1)
 
@@ -158,7 +159,12 @@ class SavvyFacadeTests(unittest.TestCase):
         self.assertEqual(observer.calls, [{"use_uia": False}])
         record = self._records()[-1]
         self.assertEqual(record["kind"], "observe")
-        self.assertEqual(record["payload"], {"changed": 2, "elements": 1})
+        payload = record["payload"]
+        self.assertEqual((payload["changed"], payload["elements"]), (2, 1))
+        self.assertFalse(payload["prompt_injection_detected"])
+        self.assertFalse(payload["bot_block_or_captcha_detected"])
+        self.assertEqual(payload["reasons"], [])
+        self.assertEqual(payload["redacted_excerpt"], "")
 
     def test_observe_without_observer_is_none(self):
         self.assertIsNone(self._make().observe())

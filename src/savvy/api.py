@@ -26,6 +26,7 @@ from .click_verify import CompositeVerifier, GeometryVerifier
 from .config import SavvyConfig, redacted_repr
 from .decider import Judgment, RulesDecider
 from .gate import Action, ActuationMode
+from .judge import InjectionJudge, empty_signals, receipt_fields
 from .memory import SessionMemory
 from .observe import Observation, Observer
 from .planner import LinePlanner
@@ -94,11 +95,14 @@ class Savvy:
         memory: SessionMemory | None = None,
         skills: SkillRegistry | None = None,
         approval: ApprovalAuthority | None = None,
+        judge=None,
     ) -> None:
         if not isinstance(config, SavvyConfig):
             raise TypeError("config must be a SavvyConfig")
         if not isinstance(receipts, ReceiptLog):
             raise TypeError("receipts must be a ReceiptLog")
+        if judge is not None and not callable(getattr(judge, "judge", None)):
+            raise TypeError("judge must expose a judge(...) method")
         self.config = config
         self.receipts = receipts
         self.decider = decider if decider is not None else RulesDecider()
@@ -109,6 +113,8 @@ class Savvy:
         self.memory = memory
         self.skills = skills
         self.approval = approval
+        self.judge_engine = judge if judge is not None else InjectionJudge()
+        self.last_judge: dict = empty_signals()
         self.session = SessionMachine()
         self._actuator: Actuator | None = None
 
@@ -118,6 +124,7 @@ class Savvy:
         """Sorted names of the plugs that are actually wired in."""
         plugs = {
             "decider": self.decider,
+            "judge": self.judge_engine,
             "observer": self.observer,
             "planner": self.planner,
             "actuator_executor": self.actuator_executor,
@@ -144,6 +151,7 @@ class Savvy:
             "mode": self.config.mode,
             "receipt_seq": int(getattr(self.receipts, "_seq", 0)),
             "components": self.component_names(),
+            "judge": dict(self.last_judge),
         }
 
     # -- lifecycle ----------------------------------------------------------
@@ -187,14 +195,41 @@ class Savvy:
 
     # -- loop ---------------------------------------------------------------
 
+    def judge(self, text: str = "", *, page_text: str = "", ocr_text: str = "",
+              tool_outputs=(), observation=None) -> dict:
+        """Scan untrusted text and receipt the flags (redacted excerpt only)."""
+        signals = receipt_fields(self.judge_engine.judge(
+            text=text, page_text=page_text, ocr_text=ocr_text,
+            tool_outputs=tool_outputs, observation=observation,
+        ))
+        self.last_judge = signals
+        self.receipts.append("judge", dict(signals))
+        return signals
+
     def observe(self, **kwargs) -> Observation | None:
         """One observation pass through the observer plug (None when unwired)."""
         if self.observer is None:
             return None
         observation = self.observer.observe(**kwargs)
+        raw_signals = getattr(observation, "judge", None)
+        if isinstance(raw_signals, dict):
+            signals = receipt_fields(raw_signals)
+        else:
+            signals = receipt_fields(self.judge_engine.judge(
+                observation=observation,
+                page_text=kwargs.get("page_text", ""),
+                ocr_text=kwargs.get("ocr_text", ""),
+                tool_outputs=kwargs.get("tool_outputs", ()),
+            ))
+            try:
+                observation.judge = signals
+            except Exception:
+                pass
+        self.last_judge = signals
         self.receipts.append("observe", {
             "changed": len(observation.changed),
             "elements": len(observation.elements),
+            **signals,
         })
         return observation
 
@@ -219,7 +254,7 @@ class Savvy:
         return commands
 
     def act(self, action: Action, element=None, point=None,
-            approved: bool = False) -> ActOutcome:
+            approved: bool = False, judge: dict | None = None) -> ActOutcome:
         """Run one step through the actuator (which writes its own receipts)."""
         if self._actuator is None:
             self._actuator = Actuator(
@@ -228,7 +263,9 @@ class Savvy:
                 executor=self.actuator_executor,
                 verifier=self.verifier,
             )
-        return self._actuator.act(action, element, point, approved=approved)
+        signals = judge if judge is not None else self.last_judge
+        return self._actuator.act(action, element, point, approved=approved,
+                                  judge=signals)
 
     # -- internals ----------------------------------------------------------
 

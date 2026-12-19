@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Deterministic prompt-injection and bot-block/captcha judge (`savvy.judge`) with fixed
+  reason codes, bounded redacted excerpts, an optional model hook that cannot clear
+  deterministic flags, and a `judge/deterministic` plug registration.
+- Judge flags and signals on `Observation`, `ActOutcome`, `Savvy.status()`, and additive
+  receipt payload fields for `judge`, `observe` and `actuation` records, plus
+  `Savvy.judge` for ad-hoc page/tool text and schema validation for the new fields.
+- Injection/bot-block/benign corpus fixture and tests covering detection, false
+  positives, determinism, redaction and receipt wiring.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

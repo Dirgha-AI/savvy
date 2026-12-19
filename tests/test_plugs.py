@@ -178,6 +178,7 @@ class DefaultRegistryTests(unittest.TestCase):
             "decider": ["rules"],
             "driver": ["uia"],
             "exec": ["cli-hub"],
+            "judge": ["deterministic"],
             "stt": ["faster-whisper"],
             "tts": ["phonon-31m"],
         })
@@ -190,6 +191,12 @@ class DefaultRegistryTests(unittest.TestCase):
 
     def test_create_rules_decider(self):
         self.assertIsInstance(default_registry().create("decider", "rules"), RulesDecider)
+
+    def test_create_deterministic_judge(self):
+        from savvy.judge import InjectionJudge
+
+        self.assertIsInstance(default_registry().create("judge", "deterministic"),
+                              InjectionJudge)
 
     def test_heavy_plugs_raise_with_hint_when_runtime_missing(self):
         # Simulate absence: never import the real runtime just to assert the error.

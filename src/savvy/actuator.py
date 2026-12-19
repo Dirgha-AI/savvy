@@ -31,6 +31,7 @@ from typing import Protocol
 
 from .devices import PhoneAction
 from .gate import Action, ActuationMode, GateDecision, classify, mode_allows
+from .judge import empty_signals, receipt_fields
 from .locate import Element
 from .receipts import ReceiptLog, timing_payload
 from .click_verify import CompositeVerifier, GeometryVerifier, Verdict
@@ -60,6 +61,7 @@ class ActOutcome:
     command: str = ""
     receipt_hash: str = ""
     reason: str = ""
+    judge: dict | None = None
 
 
 class DeviceExecutor(Protocol):
@@ -107,32 +109,37 @@ class Actuator:
 
     def act(self, action: Action, element: Element | None,
             point: tuple[float, float] | None, width: int = 1080,
-            height: int = 2400, approved: bool = False) -> ActOutcome:
+            height: int = 2400, approved: bool = False,
+            judge: dict | None = None) -> ActOutcome:
+        signals = receipt_fields(judge)
         risk, decision, gate_reason = classify(action)
         if decision is GateDecision.BLOCK:
-            return self._finish("blocked", action, reason=gate_reason)
+            return self._finish("blocked", action, reason=gate_reason, judge=signals)
         if decision is GateDecision.CONFIRM and not approved:
             return self._finish("needs_approval", action,
-                                reason=f"{gate_reason}; pass approved=True")
+                                reason=f"{gate_reason}; pass approved=True", judge=signals)
         if not mode_allows(self.mode, action):
             return self._finish("blocked", action,
-                                reason=f"mode {self.mode.value} forbids {action.kind}")
+                                reason=f"mode {self.mode.value} forbids {action.kind}",
+                                judge=signals)
 
         verdict: Verdict | None = None
         if point is not None and action.kind in _VERIFY_KINDS:
             verdict = self.verifier.verify(point, element)
             if not verdict.ok:
                 return self._finish("verify_failed", action, verdict=verdict,
-                                    reason=f"target not verified: {verdict.reason}")
+                                    reason=f"target not verified: {verdict.reason}",
+                                    judge=signals)
 
         command = self._command(action, point, width, height)
         if self.mode not in _LIVE_MODES or action.kind in _GUIDANCE_KINDS:
             return self._finish("dry_run", action, verdict=verdict, command=command,
-                                reason=f"{self.mode.value}: nothing dispatched")
+                                reason=f"{self.mode.value}: nothing dispatched",
+                                judge=signals)
 
         if self.executor is None:
             self._finish("blocked", action, verdict=verdict, command=command,
-                         reason="live actuation requires an executor")
+                         reason="live actuation requires an executor", judge=signals)
             raise ActuationDenied("live actuation requires an executor")
 
         started = time.perf_counter()
@@ -144,10 +151,10 @@ class Actuator:
                                 command=command,
                                 reason=f"executor error: {exc}",
                                 receipt_reason="executor error",
-                                dispatch=dispatch)
+                                dispatch=dispatch, judge=signals)
         dispatch = time.perf_counter() - started
         return self._finish("executed", action, verdict=verdict, command=command,
-                            reason="dispatched", dispatch=dispatch)
+                            reason="dispatched", dispatch=dispatch, judge=signals)
 
     # -- internals ---------------------------------------------------------
 
@@ -165,12 +172,15 @@ class Actuator:
     def _finish(self, status: str, action: Action, *,
                 verdict: Verdict | None = None, command: str = "",
                 reason: str = "", receipt_reason: str | None = None,
-                dispatch: float = 0.0) -> ActOutcome:
+                dispatch: float = 0.0,
+                judge: dict | None = None) -> ActOutcome:
         """Append the receipt, record history and build the outcome.
 
         The receipt carries hashes and fixed fields only: action text,
-        targets and raw exception messages never enter it.
+        targets and raw exception messages never enter it. Judge flags are
+        additive fields with a redacted, bounded excerpt.
         """
+        signals = receipt_fields(judge) if judge is not None else empty_signals()
         payload = {
             **timing_payload(observe=0.0, inference=0.0, dispatch=dispatch),
             "status": status,
@@ -180,10 +190,11 @@ class Actuator:
                                if command else ""),
             "verdict_ok": bool(verdict.ok) if verdict is not None else None,
             "reason": reason if receipt_reason is None else receipt_reason,
+            **signals,
         }
         record = self.receipts.append("actuation", payload)
         outcome = ActOutcome(status=status, action=action, verdict=verdict,
                              command=command, receipt_hash=record["hash"],
-                             reason=reason)
+                             reason=reason, judge=signals)
         self.history.append(outcome)
         return outcome

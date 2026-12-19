@@ -66,6 +66,7 @@ tree.
 | `tts` (loop) | `savvy.voice_loop.TTS` (`synthesize(text) -> bytes`) | `NullTTS` | `src/savvy/voice_loop.py` |
 | `wake` | no Protocol yet (duck-typed `detect(pcm16) -> bool`) | `voice_local.OpenWakeWord` | `src/savvy/voice_local.py` |
 | `decider` | `savvy.decider.OneTokenDecider` (`decide(question, options) -> (str, float)`) | `decider.RulesDecider` via `decider/rules`; `decider_remote.RemoteDecider` | `src/savvy/decider.py` |
+| `judge` | `savvy.judge.ModelHook` (optional `__call__(text) -> mapping`) and `InjectionJudge.judge(...)` | `judge/deterministic` -> `judge.InjectionJudge` (offline rules; hook optional) | `src/savvy/judge.py` |
 | `decider-transport` | `savvy.decider_remote.DeciderTransport` (`complete(messages, model, max_tokens) -> str`) | `UrllibDeciderTransport` | `src/savvy/decider_remote.py` |
 | `planner` | `savvy.planner.Transport` (`stream(messages, model)`) | `UrllibSSETransport` | `src/savvy/planner.py` |
 | `planner` (loop) | `savvy.voice_loop.Planner` (`plan(intent) -> str`) | `NullPlanner` | `src/savvy/voice_loop.py` |
@@ -82,7 +83,7 @@ tree.
 | `probe` | `savvy.envrisk.StateProbe` (`state() -> State`) | none in-tree - a sandbox implements it | `src/savvy/envrisk.py` |
 
 There is a second, injection-only route: `savvy.api.Savvy` takes plugs directly
-as constructor arguments (`decider`, `observer`, `planner`, `actuator_executor`,
+as constructor arguments (`decider`, `judge`, `observer`, `planner`, `actuator_executor`,
 `verifier`, `memory`, `skills`, `approval`, alongside `config` and `receipts`).
 `None` means "not wired", `component_names()` lists what is wired, and the
 methods that need an absent plug fail closed instead of guessing. Use the
