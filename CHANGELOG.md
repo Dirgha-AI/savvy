@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Offline licence/SBOM audit gate (`scripts/license_audit.py`): dependency inventory from
+  `pyproject.toml`, requirements files, Python lockfiles and the Rust manifests; copyleft
+  linkage checks with explicit weak-copyleft boundaries; deterministic CycloneDX 1.5 SBOM;
+  NOTICE/CREDITS attribution generation and a machine-checkable JSON report.
+- `NOTICE` now carries third-party attributions for the declared optional components; CI
+  runs the licence audit.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added
