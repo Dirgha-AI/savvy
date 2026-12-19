@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Rust: clippy-clean under `-D warnings` (redundant field names, needless borrow, manual char
+  comparisons, complex callback types named via aliases, `as_chunks` in SHA-256, `is_none_or`,
+  `while let` in the MCP stdio loop, doc-continuation indent); no behavior change.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

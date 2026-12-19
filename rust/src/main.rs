@@ -68,12 +68,9 @@ fn mcp_stdio() {
     let stdin = std::io::stdin();
     let mut reader = stdin.lock();
     let mut out = std::io::stdout();
-    loop {
-        // Bounded read: an over-long line is drained and rejected, never
-        // buffered whole (1 MiB cap).
-        let Ok(Some((line, too_long))) = read_capped_line(&mut reader, MCP_MAX_LINE) else {
-            break;
-        };
+    // Bounded read: an over-long line is drained and rejected, never
+    // buffered whole (1 MiB cap).
+    while let Ok(Some((line, too_long))) = read_capped_line(&mut reader, MCP_MAX_LINE) {
         if too_long {
             let _ = writeln!(out, "{{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{{\"code\":-32600,\"message\":\"Invalid Request: line exceeds {MCP_MAX_LINE} bytes\"}}}}");
             let _ = out.flush();
