@@ -1,0 +1,121 @@
+{
+  "clock_ticks": [
+    0,
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80,
+    90,
+    100,
+    110,
+    120,
+    130,
+    140,
+    150
+  ],
+  "executor_script": [
+    {
+      "result": "ok"
+    },
+    {
+      "result": "ok"
+    },
+    {
+      "result": "ok"
+    },
+    {
+      "result": "ok"
+    },
+    {
+      "result": "ok"
+    },
+    {
+      "result": "ok"
+    },
+    {
+      "result": "ok"
+    },
+    {
+      "result": "ok"
+    }
+  ],
+  "expected": {
+    "failed_at": null,
+    "ok": true,
+    "receipt_hashes": [
+      "3d0de801d1740d06cd821dfb8d24fe06b6687331b597dfa95bea7c152c2143df",
+      "7cbbd33d60c4c7c2fc22e9cf0d42fe44bcb69baee6483d4456127a5b6221b2f1",
+      "af70fc8a6ecbcad0aa25b7f44ed5ea8b47b2fd8f845421b581a9a52bbe59c321",
+      "d9e7ba53e629d3fc3fab8719401e2f86ecd674b0f752901c79e2316db69b1873",
+      "c999f6745f5601ca21497a26690211362cf3c3e49d65f57b8db6c623c1686a2c",
+      "33581f32343fe2ac6062eeb3a442b133d9a6c61071c4ec6fcdae6fa4fbfb2792",
+      "002c8caa1c43119969599bb2117a64c33d1134e73878c1f4ee7b0ceca5513193",
+      "6f32e8ef89481313ac55f7b02a47fec296acbecf04671c00f82345a612735d83"
+    ],
+    "receipt_sha256": "c0c1e1c20e0412800cf477288a43970ffbf4de686e7072e6cf7d37efea1bb46a",
+    "result_sha256": "1b0e6a7156a845028dbe5001d7a3cf35e68af4d3c57250398c8fc98ead2759e1",
+    "steps": 8,
+    "succeeded": 8
+  },
+  "seed": 42,
+  "trace_id": "048-eight-happy-steps",
+  "verifier_script": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "workflow": {
+    "steps": [
+      {
+        "kind": "click",
+        "target": "b0",
+        "text": ""
+      },
+      {
+        "kind": "click",
+        "target": "b1",
+        "text": ""
+      },
+      {
+        "kind": "click",
+        "target": "b2",
+        "text": ""
+      },
+      {
+        "kind": "click",
+        "target": "b3",
+        "text": ""
+      },
+      {
+        "kind": "click",
+        "target": "b4",
+        "text": ""
+      },
+      {
+        "kind": "click",
+        "target": "b5",
+        "text": ""
+      },
+      {
+        "kind": "click",
+        "target": "b6",
+        "text": ""
+      },
+      {
+        "kind": "click",
+        "target": "b7",
+        "text": ""
+      }
+    ],
+    "version": 1
+  }
+}

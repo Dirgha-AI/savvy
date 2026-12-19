@@ -5,6 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Signed receipt v1 (`savvy.receipt_v1`): RFC 8785 canonical JSON (`savvy.jcs`),
+  per-record Ed25519 signatures (`savvy.ed25519`, stdlib RFC 8032 reference with
+  frozen vectors and optional `receipts-ed25519` extra), versioned schema
+  `schema/receipt-v1.schema.json`, offline `verify_v1` with tamper/duplicate-key/
+  legacy-downgrade rejection, and resumable `ReceiptLogV1`.
+- Injectable anchor hook (`savvy.anchor`): `AnchorHead`/`AnchorProof`/`AnchorHook`
+  with `NullAnchor`, `FileAnchor`, `CallbackAnchor`, `verify_anchor` and
+  `anchor_every` cadence; no network calls in core.
+- Deterministic replay engine: injectable `Clock`/`Rng`/`Sleeper` seams
+  (`savvy.clock`), integer `dispatch_ms`/`clock_ms` payloads, stable `trace_id`/
+  `workflow_sha256`, `CONFIRM` fail-closed unless explicitly approved,
+  `ReplayResult.to_dict()`/`receipt_hashes`/`receipt_sha256`/`rng_draws`.
+- Golden replay corpus (`savvy.golden`, 50 pinned traces under
+  `tests/golden/traces/`) with byte-identical repeat-run and drift-detection tests.
+
+### Changed
+
+- `ReplayEngine` defaults to `FakeClock(0)` + `SeededRng(0)` for deterministic
+  replay; live actuation keeps `SystemClock`. v0 `ReceiptLog`/`verify` contracts
+  remain unchanged and replay receipts work with signed v1 chains too.
+
+### Notes
+
+- Rust parity for receipt v1 (JCS/Ed25519/signed chain) and full Rust replay
+  remain follow-up work; v0 cross-core receipt verification is unchanged.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

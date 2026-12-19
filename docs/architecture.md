@@ -29,7 +29,7 @@ Paths below are relative to the repository root. Sibling documents:
 | `rust/src/` | Rust core library and CLI binary |
 | `rust/tests/` | Rust integration, parity, fuzz, security and performance tests |
 | `tests/` | Python unittest suite, fixtures and `tests/integration/` contract test |
-| `schema/` | Published JSON contracts (`receipt.schema.json`) |
+| `schema/` | Published JSON contracts (`receipt.schema.json`, `receipt-v1.schema.json`) |
 | `scripts/` | Release, SBOM, dataset, evaluation, acceptance and demo scripts |
 | `modal/` | Modal GPU jobs (grounding evaluation, LoRA training, EnvRisk harness) and receipts |
 | `datasets/` | Dataset cards, risk-v0 data split and risk-v1 pilot files |
@@ -53,8 +53,9 @@ Paths below are relative to the repository root. Sibling documents:
 | Approval | `rust/src/approval.rs` | `src/savvy/approval.py` | Out-of-band approval tokens bound to the canonical action hash, expiry and single-use nonce; host-side authority and hardened prompt. | The model cannot mint, replay or retarget an approval; only a `human` source may grant. |
 | Policy | - | `src/savvy/policy_manifest.py` | Versioned declarative policy manifests, digest check, fail-closed evaluation with fixed precedence. | Default is always deny; malformed manifests fail closed. |
 | Session | `rust/src/session.rs`, `rust/src/session_log.rs` | `src/savvy/session.py`, `src/savvy/config.py` | Enum-only state machine, governed worker, admission bound, fail-closed configuration; durable hash-chained session log in Rust. | State holds fixed states and event codes only; side effects run only after the policy gate returns literal `True`. |
-| Receipts | `rust/src/receipts.rs`, `rust/src/sha256.rs` | `src/savvy/receipts.py`, `src/savvy/receipt_schema.py` | Append-only hash-chained JSONL (seq/prev/hash, canonical JSON), forbidden-key rejection, chain verification, trajectory-to-replay-workflow compiler. | Media and secrets are rejected at the boundary, never redacted after; `schema/receipt.schema.json` is the published contract. |
-| Replay | `rust/src/receipts.rs` (`compile_workflow`) | `src/savvy/replay.py` | Deterministic replay of compiled workflows: gate, execute through an injected executor, verify, receipt; stop at the first failure. | No model is consulted; raw command text never enters a receipt, only its SHA-256. |
+| Receipts (v0) | `rust/src/receipts.rs`, `rust/src/sha256.rs` | `src/savvy/receipts.py`, `src/savvy/receipt_schema.py` | Append-only hash-chained JSONL (seq/prev/hash, canonical JSON), forbidden-key rejection, chain verification, trajectory-to-replay-workflow compiler. | Media and secrets are rejected at the boundary, never redacted after; `schema/receipt.schema.json` is the published contract. |
+| Receipts v1 | - (Rust parity follow-up) | `src/savvy/jcs.py`, `src/savvy/ed25519.py`, `src/savvy/receipt_v1.py`, `src/savvy/anchor.py` | RFC 8785 canonical bytes, per-record Ed25519 signatures with key ids, versioned schema, frozen vectors, offline verification, injectable chain-head anchor hook. | Tamper on any field/byte is rejected offline; `schema/receipt-v1.schema.json` is the frozen contract; no network in core. |
+| Replay | `rust/src/receipts.rs` (`compile_workflow`) | `src/savvy/replay.py`, `src/savvy/clock.py`, `src/savvy/golden.py` | Deterministic replay of compiled workflows: gate, execute through an injected executor, verify, receipt; stop at the first failure; injected clock/RNG and 50 golden traces. | No model is consulted; no ambient wall-clock/RNG in the chain; raw command text never enters a receipt, only its SHA-256; `CONFIRM` blocks unless explicitly approved. |
 | Devices / executors | `rust/src/devices.rs`, `rust/src/executor.rs` | `src/savvy/devices.py`, `src/savvy/phone_session.py` | Device kinds, macro-neutral steps, normalized 0-1000 coordinates, `PhoneAction` rendering, typed handover outcomes, round-0 routing, phone session loop; execution is an injected trait. | The device layer maps and renders only; it executes nothing itself. |
 | Planner / providers | `rust/src/providers.rs`, `rust/src/instant.rs` | `src/savvy/planner.py`, `src/savvy/providers.py` | Streamed planner over an injected `Transport`; OpenAI-compatible SSE adapter without vendor SDKs; `vendor:model` and decider spec parsing; instant local command mapping. | Core parses specs only; a transport error or an empty plan becomes `PlannerError`. |
 | Actuator | `rust/src/executor.rs` (execution plug) | `src/savvy/actuator.py` | Wires the ladder for one step: classify, mode check, verify pointer, render command, dispatch, receipt. | It never re-implements a rung; dry-run plans, guide only speaks, background/drive dispatch only what the gate and mode allowed. |
@@ -216,11 +217,34 @@ Notes:
 - `compile_workflow(events)` keeps only steps with `executed=True` and `verified=True`
   and counts the dropped ones. `ReplayEngine` in `src/savvy/replay.py` gates, executes,
   verifies and receipts each step through an injected executor and stops on the first
-  failure; `model_calls` is always zero.
-- `schema/receipt.schema.json` (JSON Schema draft 2020-12) requires exactly the five
-  fields. `src/savvy/receipt_schema.py` validates single records and collects every
-  chain problem with line numbers.
-- Details, snippets and trust limits are in [receipts.md](receipts.md).
+  failure; `model_calls` is always zero. A `CONFIRM` step is blocked unless the step has
+  `"approved": true`.
+- **Receipt v1** is a separate signed contract (`src/savvy/receipt_v1.py`,
+  `schema/receipt-v1.schema.json`): each record is one canonical RFC 8785 JSON line with
+  `v=1`, `seq`, `prev`, `kind`, `payload`, `hash` and an Ed25519 `sig` (`alg`, `key_id`,
+  `value`). `hash = sha256(JCS({v,seq,prev,kind,payload}))`; the signature covers
+  `b"savvy-receipt-v1\x00" + JCS({v,seq,prev,kind,payload,hash})`.
+  `src/savvy/jcs.py` is stdlib RFC 8785; `src/savvy/ed25519.py` is a pure-Python RFC 8032
+  reference verifier/signer (optional `receipts-ed25519` extra for constant-time signing).
+  `ReceiptLogV1` resumes only after `verify_v1` accepts the existing chain; `verify_v1`
+  rejects legacy pipe/v0 downgrades, duplicate keys, trailing data, non-canonical lines
+  and any field tamper offline.
+- **Anchor hook.** `src/savvy/anchor.py` defines `AnchorHead`, `AnchorProof` and
+  `AnchorHook` with `NullAnchor`, `FileAnchor` and `CallbackAnchor`. `ReceiptLogV1.anchor()`
+  (and `anchor_every=N` after every Nth append) validates that the hook's proof binds the
+  current head; hook errors raise `AnchorError` after the record commit. No network calls
+  in core; external witnesses are plugs.
+- **Deterministic replay.** `ReplayEngine` takes injected `Clock`/`Rng` seams from
+  `src/savvy/clock.py` (default `FakeClock(0)`/`SeededRng(0)`), records integer
+  `dispatch_ms`/`clock_ms` plus `trace_id` and `workflow_sha256`, and never reads ambient
+  wall-clock time or `os.urandom`. `ReplayResult.to_dict()` is stable JCS-hashable JSON.
+  `src/savvy/golden.py` and `tests/golden/traces/` pin 50 deterministic traces checked by
+  `tests/test_replay_golden.py`.
+- `schema/receipt.schema.json` (JSON Schema draft 2020-12) requires exactly the five v0
+  fields; `src/savvy/receipt_schema.py` validates single records and collects every chain
+  problem with line numbers. `schema/receipt-v1.schema.json` freezes the signed v1 record.
+- Details, snippets and trust limits are in [receipts.md](receipts.md); golden trace
+  format is in `tests/golden/README.md`.
 
 ## Devices and channels
 
@@ -347,6 +371,8 @@ asserted: each table row points at a receipt in `modal/receipts/` or `datasets/`
 | Decider judgments stay bounded; remote replies fail closed | `rust/src/decider.rs`, `tests/test_decider_remote.py`, `tests/test_calibration.py` |
 | Session state is enum-only; side effects gated | `rust/src/session.rs`, `rust/tests/approval.rs`, `tests/test_e2e_dryrun.py`, `tests/test_voice_loop.py`, `tests/test_approval.py` |
 | Receipts are chained, reject media/secrets, compile to replay, and verify across cores | `rust/src/receipts.rs`, `rust/src/sha256.rs`, `tests/test_receipt_schema.py`, `tests/test_receipts_nested.py`, `tests/test_receipts_crosscore.py`, `tests/fixtures/rust-receipt.jsonl` |
+| Receipt v1 tamper rejection offline; JCS and Ed25519 frozen vectors; anchors bind head | `tests/test_jcs.py`, `tests/test_ed25519.py`, `tests/test_receipt_v1.py`, `tests/test_anchor.py`, `tests/fixtures/{jcs,ed25519,receipt_v1}_vectors.json`, `schema/receipt-v1.schema.json` |
+| Deterministic replay yields byte-identical hash chains across 50 golden traces | `tests/test_clock.py`, `tests/test_replay.py`, `tests/test_replay_golden.py`, `tests/golden/traces/` |
 | Devices render normalized commands and execute nothing themselves | `rust/src/devices.rs`, `rust/src/executor.rs`, `tests/test_devices.py` |
 | Planner streams lines and fails closed | `tests/test_planner.py`, `rust/src/providers.rs` |
 | Actuator ladder order and denial paths | `tests/test_actuator.py`, `tests/test_e2e_dryrun.py` |
