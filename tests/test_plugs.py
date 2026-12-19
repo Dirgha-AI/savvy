@@ -31,6 +31,8 @@ LAZY_MODULES = (
     "savvy.voice_local",
     "savvy.drivers.uia",
     "savvy.exec_cli",
+    "savvy.noca_plug",
+    "savvy.noca_controllers",
 )
 
 
@@ -178,6 +180,7 @@ class DefaultRegistryTests(unittest.TestCase):
             "decider": ["rules"],
             "driver": ["uia"],
             "exec": ["cli-hub"],
+            "noca": ["browser", "computer", "terminal"],
             "stt": ["faster-whisper"],
             "tts": ["phonon-31m"],
         })

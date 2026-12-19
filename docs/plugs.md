@@ -47,7 +47,8 @@ registry.describe()         # {'stt': ['word-count']}
 registry.unregister("stt", "word-count")               # True if it existed
 
 default_registry()  # decider/rules, stt/faster-whisper, tts/phonon-31m,
-                    # driver/uia, exec/cli-hub - all lazy
+                    # driver/uia, exec/cli-hub, noca/computer,
+                    # noca/browser, noca/terminal - all lazy
 register_entry_points(registry)  # add installed savvy.plug.<kind> entry points
 ```
 
@@ -79,6 +80,8 @@ tree.
 | `browser` | `savvy.browser_dom.Transport` (`call(method, params) -> dict`) | `FakeTransport`; `PlaywrightTransport` | `src/savvy/browser_dom.py` |
 | `verifier` | `savvy.click_verify.Verifier` (`verify(point, element) -> Verdict`) | `GeometryVerifier`; `ModelVerifier`; `CompositeVerifier` | `src/savvy/click_verify.py` |
 | `executor` | `savvy.actuator.DeviceExecutor` (`run(command) -> str`) | none in-tree - `Actuator` dispatches to it | `src/savvy/actuator.py` |
+| `noca` | `savvy.noca_plug.NocaPlug` (`act(method, path, ...) -> NocaPlugOutcome`) | `noca/computer`, `noca/browser`, `noca/terminal` | `src/savvy/noca_plug.py` |
+| `noca-transport` | `savvy.noca_transport.NocaTransport` (`request(method, path, json_body=..., params=...) -> NocaResponse`) | `UrllibNocaTransport` | `src/savvy/noca_transport.py` |
 | `probe` | `savvy.envrisk.StateProbe` (`state() -> State`) | none in-tree - a sandbox implements it | `src/savvy/envrisk.py` |
 
 There is a second, injection-only route: `savvy.api.Savvy` takes plugs directly

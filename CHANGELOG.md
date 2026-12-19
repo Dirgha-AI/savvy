@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- NOCA controller integration: `savvy.noca_transport` (injectable authenticated HTTPS,
+  typed `auth_denied`/`not_found`/`timeout`/`unreachable` errors, token never logged),
+  `savvy.noca_controllers` (catalog-driven route allowlist, path-traversal rejection,
+  mutating-route tagging, `state_id` for screen actions, content-addressed
+  screenshot/response artifacts), `savvy.noca_trace` (`traj.jsonl` + `summary.json`
+  import with secret redaction, Savvy observation records and hash-chained receipts)
+  and `savvy.noca_plug` (`noca/computer`, `noca/browser`, `noca/terminal`: gate-first,
+  dry-run default, honest unavailable with cooldown, hash-only receipts). Clean-room
+  Apache-2.0 interface compatibility with NVIDIA NOCA; no NOCA code copied. Docs:
+  `docs/noca-integration.md`; loopback fake service and tests in `tests/fixtures/noca/`
+  and `tests/test_noca_*.py`.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added
