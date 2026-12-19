@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Benchmark harness (`savvy.benchmark`): JSONL/JSON task packs with a strict
+  loader/validator, deterministic browser/phone/desktop fixture executors, selector-free
+  plan replay with conformance checks, per-task hash-chained receipts, a JSON and human
+  score report, and a baseline regression gate that exits non-zero on a score drop or task
+  regression. Ships a clean-room 50-task fixture pack (`tests/fixtures/bench/`) wired into
+  CI, with a guide in `docs/benchmark-harness.md`.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

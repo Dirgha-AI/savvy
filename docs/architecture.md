@@ -69,6 +69,7 @@ Paths below are relative to the repository root. Sibling documents:
 | Privacy | - | `src/savvy/privacy.py` | Identifier redaction (e-mail, card, phone, Aadhaar, PAN, OTP, secret assignments) before text is stored or logged. | Fixed order so the most specific pattern wins; redaction is idempotent. |
 | Env risk | `rust/src/sha256.rs` (hashing only) | `src/savvy/envrisk.py`, `src/savvy/envrisk_runner.py` | Consequence-grounded effect detection: snapshot a sandbox, diff before/after, turn effects into gate labels; bounded episode runner. | Stdlib-only and VM-free; labels come from observed effects, not opinion. |
 | Conformance | - | `src/savvy/conformance.py` | Runs sealed task directories: baseline program, broken control, evaluator subprocess with an allowlisted environment. | A non-conformant task is never run; the evaluator runs without a shell and with keys/tokens dropped. |
+| Benchmark harness | - | `src/savvy/benchmark.py` | JSONL/JSON task packs, fixture browser/phone/desktop executors, selector-free replay, per-task scoring and a baseline regression gate. | Plans replay twice and must agree; a task passes only on the expected final state; receipts hold ids, digests and reason codes only. |
 | MCP server | `rust/src/main.rs`, `rust/src/mcp_tools.rs` | `src/savvy/mcp_server.py` | Newline-delimited JSON-RPC stdio server: `initialize`, `tools/list`, `tools/call` for dry-run tools. | No tool executes an action; every reply is one JSON-RPC line and over-long request lines are rejected (`MCP_MAX_LINE`). |
 | MCP client | - | `src/savvy/mcp_client.py` | Consumes other MCP servers over newline-delimited JSON-RPC through a one-method transport plug (stdio child process or test fake). | Malformed JSON, mismatched ids, JSON-RPC errors and tool errors raise `McpError`, never a silent `None`. |
 | Exec | `rust/src/main.rs` (CLI) | `src/savvy/exec_cli.py`, `src/savvy/exec_terminal.py` | Command execution rungs: generated CLI as a device, terminal commands, and the CLI entry point. | argv lists only, never a shell; the gate classifies before spawn; sanitized env with `PYTHONPATH` stripped; bounded timeout. |
@@ -360,6 +361,7 @@ asserted: each table row points at a receipt in `modal/receipts/` or `datasets/`
 | Privacy redaction is ordered and idempotent | `tests/test_privacy.py` |
 | Env-risk labels come from observed effects | `tests/test_envrisk.py`, `tests/test_envrisk_runner.py` |
 | Conformance requires baseline pass and broken-control failure | `tests/test_conformance.py` |
+| Benchmark replay is deterministic and the regression gate fails closed | `tests/test_benchmark.py` |
 | MCP server contract: initialize, list, call, dry-run only | `tests/integration/mcp_contract.py`, `rust/tests/mcp_tools.rs`, `rust/tests/cli_contract.rs` |
 | MCP client raises on malformed or error replies | `tests/test_mcp_client.py`, `tests/test_mcp_cross.py` |
 | Exec runs argv only, gated, sanitized, bounded | `tests/test_exec_cli.py`, `tests/test_exec_terminal.py` |

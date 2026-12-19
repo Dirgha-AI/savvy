@@ -167,6 +167,7 @@ Savant did the work.
 | [`docs/receipts.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/receipts.md) | Receipt format, verification, schema and trust limits |
 | [`docs/evaluation.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/evaluation.md) | Evaluation suites and target gates |
 | [`docs/benchmarks.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/benchmarks.md) | Measured results, receipts and caveats |
+| [`docs/benchmark-harness.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/benchmark-harness.md) | Task-pack benchmark harness, replay conformance and regression gate |
 | [`docs/testing.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/testing.md) | Test commands, CI workflows and acceptance scripts |
 | [`docs/packaging.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/packaging.md) | Distribution build, SBOM, checksums and PyPI publishing |
 | [`docs/autolabel.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/autolabel.md) | Auto-labelled desktop grounding rows from a UIA tree and screenshot |
