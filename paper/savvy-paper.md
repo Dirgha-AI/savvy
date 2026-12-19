@@ -1,6 +1,7 @@
 # Harness Matters: Prompt Protocol, Resolution Scaling, and Cheap LoRA Adaptation for GUI Grounding on ScreenSpot and ScreenSpot-Pro
 
-Salik Shah, Dirgha (corresponding author)
+Salik Shah, Dirgha AI (corresponding author)
+salik@dirgha.ai · dirgha.ai
 
 Preprint, 19 Dec 2026
 
@@ -248,9 +249,13 @@ For computer-use stacks, harness engineering, especially prompt and coordinate p
 
 ## Acknowledgments
 
-We thank the authors and maintainers of Qwen3-VL, ScreenSpot, ScreenSpot-Pro, AMEX-8k, and Grounding-Anything-GUI for releasing open models, benchmarks, and data, and the Modal and Hugging Face teams for compute and hosting. This work was funded internally by Dirgha.
+We thank the authors and maintainers of Qwen3-VL, ScreenSpot, ScreenSpot-Pro, AMEX-8k, and Grounding-Anything-GUI for releasing open models, benchmarks, and data, and the Modal and Hugging Face teams for compute and hosting. This work was funded internally by Dirgha AI.
 
-**AI assistance.** Preparation, analysis support, and editing were assisted by Helium/Gemini and Nexus/Fireworks. The author reviewed and verified all content, claims, numbers, and citations and is solely responsible for the paper.
+**AI assistance.** Preparation, analysis support, and editing were assisted by Helium/Gemini and Nexus/Fireworks.
+
+## Disclaimer
+
+This is a preprint and has not been peer reviewed. It was prepared with AI agent assistance (Helium/Gemini and Nexus/Fireworks); although results were checked against the accompanying code and receipts, errors may remain.
 
 ## References
 

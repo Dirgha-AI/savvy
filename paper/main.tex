@@ -1,5 +1,5 @@
 \documentclass[11pt]{article}
-\usepackage[a4paper,margin=0.86in]{geometry}
+\usepackage[a4paper,margin=1in]{geometry}
 \usepackage[T1]{fontenc}
 \usepackage{newtxtext}
 \usepackage{newtxmath}
@@ -14,7 +14,7 @@
 \usepackage{titlesec}
 \usepackage{fancyhdr}
 \usepackage{microtype}
-\usepackage[hidelinks]{hyperref}
+\usepackage[colorlinks=true,linkcolor=blue!45!black,citecolor=blue!45!black,urlcolor=blue!45!black]{hyperref}
 \emergencystretch=3em
 \renewcommand{\arraystretch}{1.06}
 \definecolor{ink}{HTML}{111111}
@@ -33,20 +33,29 @@
 \renewcommand{\footrulewidth}{0pt}
 
 \renewenvironment{abstract}{%
-  \par\vspace{2pt}{\fontsize{10.4}{14}\selectfont\noindent\ignorespaces}%
+  \begin{center}{\fontsize{11}{13}\selectfont\bfseries Abstract}\end{center}
+  \begin{list}{}{\setlength{\leftmargin}{0.07\textwidth}\setlength{\rightmargin}{0.07\textwidth}}
+  \item\relax\fontsize{10.2}{13.4}\selectfont
 }{%
-  \par\vspace{6pt}%
+  \end{list}\vspace{2pt}%
 }
 
 \begin{document}
 \thispagestyle{empty}
-\vspace*{-0.42in}
-\noindent{\fontsize{20.5}{24.5}\selectfont\bfseries Harness Matters: Prompt Protocol,\\[2pt] Resolution Scaling, and Cheap LoRA Adaptation\\[2pt] for GUI Grounding on ScreenSpot and ScreenSpot-Pro\par}
-\vspace{10pt}
-\noindent{\fontsize{11}{14}\selectfont Salik Shah\\Dirgha (corresponding author)\par}
+\begin{center}
+{\fontsize{20}{24}\selectfont\bfseries Harness Matters: Prompt Protocol,\\[2pt] Resolution Scaling, and Cheap LoRA Adaptation\\[2pt] for GUI Grounding on ScreenSpot and ScreenSpot-Pro\par}
+\vspace{12pt}
+{\fontsize{12.5}{15}\selectfont\bfseries Salik Shah\par}
+\vspace{2pt}
+{\fontsize{11.5}{14}\selectfont Dirgha AI\par}
 \vspace{4pt}
-\noindent{\fontsize{10}{12}\selectfont Preprint, 19 December 2026\par}
-\vspace{14pt}
+{\fontsize{9.5}{12}\selectfont \href{mailto:salik@dirgha.ai}{salik@dirgha.ai} \quad\textbar\quad \href{https://dirgha.ai}{dirgha.ai}\par}
+\vspace{10pt}
+{\fontsize{9.5}{11}\selectfont Preprint, 19 December 2026\par}
+\vspace{3pt}
+{\fontsize{8.4}{10.5}\selectfont\textit{Preprint, not peer reviewed. Prepared with AI agent assistance (Helium/Gemini and Nexus/Fireworks); errors may remain.}\par}
+\end{center}
+\vspace{10pt}
 \begin{abstract}
 GUI grounding, the prediction of a click point from a screenshot and a natural-language instruction, is a bottleneck for computer-use agents. This paper studies how much reported grounding accuracy depends on the evaluation harness, using receipted experiments on the original ScreenSpot test split ($n = 1{,}272$) and ScreenSpot-Pro ($n = 1{,}581$). On ScreenSpot, under one generic JSON prompt and the correct xyxy box convention, three models reach 0.6242 (Qwen3-VL-4B-Instruct), 0.1895 (Fara1.5-9B) and 0.0417 (UI-TARS-1.5-7B) strict accuracy; the latter two produce 38 and 30 unparseable replies. Giving Fara1.5-9B its native prompt raises its strict accuracy to 0.8876 with zero parse failures, a 69.8-point gain from prompt protocol. On ScreenSpot-Pro, interpreting boxes as xywh rather than xyxy inflates the base model's 1 MP full-set accuracy from 0.2581 to 0.3789. On the same full sets, accuracy rises from 0.2581 at 1 MP to 0.4111 at 4 MP (+15.3 points, unpaired) and 0.4263 at 8 MP (+1.5, unpaired, not resolved). A 29-minute ($\sim$\$1) LoRA adapter reaches 0.4908 at 4 MP (+8.0 points) and 0.5016 at 8 MP (+1.1, paired $p = 0.13$); under its native [0,1000] prompt the base model reaches 0.4946, with no detected difference from the generic-prompt adapter (+0.38 points, 95\% CI -1.64 to +2.34, $p = 0.75$). This association is consistent with prompt-protocol and format alignment; isolating localization requires a matched-prompt adapter. A Qwen2.5-VL-7B native-prompt probe moves from 0.1962 to 0.2346 from 4 to 8 MP on a 260-image convenience subset, a directional difference (not statistically resolved). Every reported evaluation result traces to a machine-readable receipt or, for the early ScreenSpot-Pro runs listed in Section~7, a checked-in benchmark log entry.
 \end{abstract}
@@ -371,9 +380,13 @@ For computer-use stacks, harness engineering, especially prompt and coordinate p
 
 \section*{Acknowledgments}
 
-We thank the authors and maintainers of Qwen3-VL, ScreenSpot, ScreenSpot-Pro, AMEX-8k, and Grounding-Anything-GUI for releasing open models, benchmarks, and data, and the Modal and Hugging Face teams for compute and hosting. This work was funded internally by Dirgha.
+We thank the authors and maintainers of Qwen3-VL, ScreenSpot, ScreenSpot-Pro, AMEX-8k, and Grounding-Anything-GUI for releasing open models, benchmarks, and data, and the Modal and Hugging Face teams for compute and hosting. This work was funded internally by Dirgha AI.
 
-\textbf{AI assistance.} Preparation, analysis support, and editing were assisted by Helium/Gemini and Nexus/Fireworks. The author reviewed and verified all content, claims, numbers, and citations and is solely responsible for the paper.
+\textbf{AI assistance.} Preparation, analysis support, and editing were assisted by Helium/Gemini and Nexus/Fireworks.
+
+\section*{Disclaimer}
+
+This is a preprint and has not been peer reviewed. It was prepared with AI agent assistance (Helium/Gemini and Nexus/Fireworks); although results were checked against the accompanying code and receipts, errors may remain.
 
 \begin{thebibliography}{99}
 

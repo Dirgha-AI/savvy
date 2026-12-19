@@ -1,6 +1,6 @@
 # Savvy paper P1 - Harness Matters
 
-Review draft, 19 Dec 2026. Author: Salik Shah, Dirgha. **Not submitted.** Publication is a public act and needs Salik's explicit approval.
+Review draft, 19 Dec 2026. Author: Salik Shah, Dirgha AI. **Not submitted.** Publication is a public act and needs Salik's explicit approval.
 
 The manuscript reports receipted GUI-grounding harness experiments on ScreenSpot (original test split, n = 1,272) and ScreenSpot-Pro (n = 1,581): prompt protocol (generic JSON vs native formats), box convention (xyxy vs xywh), resolution caps (1, 4, 8 MP), a small LoRA adapter with its coordinate/format control, an error taxonomy, cost accounting, and an accessibility-tree auto-labelling note.
 

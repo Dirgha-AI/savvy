@@ -460,6 +460,7 @@
                 <li><a href="#8-ethics-licensing-availability">8 Ethics, licensing, availability</a></li>
                 <li><a href="#9-conclusion">9 Conclusion</a></li>
                 <li><a href="#acknowledgments">Acknowledgments</a></li>
+                <li><a href="#disclaimer">Disclaimer</a></li>
                 <li><a href="#references">References</a></li>
           </ul>
         </details>
@@ -479,13 +480,14 @@
             <li><a href="#8-ethics-licensing-availability" data-toc-link="8-ethics-licensing-availability">8 Ethics, licensing, availability</a></li>
             <li><a href="#9-conclusion" data-toc-link="9-conclusion">9 Conclusion</a></li>
             <li><a href="#acknowledgments" data-toc-link="acknowledgments">Acknowledgments</a></li>
+            <li><a href="#disclaimer" data-toc-link="disclaimer">Disclaimer</a></li>
             <li><a href="#references" data-toc-link="references">References</a></li>
             </ul>
           </aside>
 
           <article class="paper-body">
             <h1 id="harness-matters-prompt-protocol-resolution-scaling-and-cheap-lora-adaptation-for">Harness Matters: Prompt Protocol, Resolution Scaling, and Cheap LoRA Adaptation for GUI Grounding on ScreenSpot and ScreenSpot-Pro</h1>
-<p>Salik Shah, Dirgha (corresponding author)</p>
+<p>Salik Shah, Dirgha AI (corresponding author) salik@dirgha.ai · dirgha.ai</p>
 <p>Preprint, 19 Dec 2026</p>
 <h2 id="abstract">Abstract</h2>
 <p>GUI grounding, the prediction of a click point from a screenshot and a natural-language instruction, is a bottleneck for computer-use agents. This paper studies how much reported grounding accuracy depends on the evaluation harness, using receipted experiments on the original ScreenSpot test split (n = 1,272) and ScreenSpot-Pro (n = 1,581). On ScreenSpot, under one generic JSON prompt and the correct xyxy box convention, three models reach 0.6242 (Qwen3-VL-4B-Instruct), 0.1895 (Fara1.5-9B) and 0.0417 (UI-TARS-1.5-7B) strict accuracy; the latter two produce 38 and 30 unparseable replies. Giving Fara1.5-9B its native prompt raises its strict accuracy to 0.8876 with zero parse failures, a 69.8-point gain from prompt protocol. On ScreenSpot-Pro, interpreting boxes as xywh rather than xyxy inflates the base model&#39;s 1 MP full-set accuracy from 0.2581 to 0.3789. On the same full sets, accuracy rises from 0.2581 at 1 MP to 0.4111 at 4 MP (+15.3 points, unpaired) and 0.4263 at 8 MP (+1.5, unpaired, not resolved). A 29-minute (~$1) LoRA adapter reaches 0.4908 at 4 MP (+8.0 points) and 0.5016 at 8 MP (+1.1, paired p = 0.13); under its native [0,1000] prompt the base model reaches 0.4946, with no detected difference from the generic-prompt adapter (+0.38 points, 95% CI -1.64 to +2.34, p = 0.75). This association is consistent with prompt-protocol and format alignment; isolating localization requires a matched-prompt adapter. A Qwen2.5-VL-7B native-prompt probe moves from 0.1962 to 0.2346 from 4 to 8 MP on a 260-image convenience subset, a directional difference (not statistically resolved). Every reported evaluation result traces to a machine-readable receipt or, for the early ScreenSpot-Pro runs listed in Section 7, a checked-in benchmark log entry.</p>
@@ -607,8 +609,10 @@
 <p>This paper reported a receipted harness study of GUI grounding on ScreenSpot (original test split) and ScreenSpot-Pro. Harness choices can dominate reported accuracy. Reading ScreenSpot-Pro boxes with the wrong interpretation inflated one full-set result from 0.2581 to 0.3789; a generic JSON prompt left Fara1.5-9B and UI-TARS-1.5-7B with 38 and 30 unparseable replies on ScreenSpot, while native prompts changed strict xyxy accuracy by +69.8 points (to 0.8876, zero parse failures) and +3.4 points (to 0.0755, parse-limited). Input resolution is the main limiter up to 4 MP and then flattens: on the full set the base model moves from 0.2581 at 1 MP to 0.4111 at 4 MP (+15.3 points) and 0.4263 at 8 MP (+1.5 points, unpaired); the adapter moves from 0.4908 to 0.5016 (+1.1 points, paired p = 0.13). A LoRA adapter trained for 29 minutes on 1,916 public rows (about $1) raises generic-prompt full-set accuracy at 4 MP from 0.4111 to 0.4908 (+8.0 points); under its native [0,1000] prompt the base model reaches 0.4946, with no detected difference from the adapter (+0.38 points, 95% CI -1.64 to +2.34, exact p = 0.75). That association is consistent with prompt-protocol and format alignment. No configuration reaches the 0.55 internal engineering criterion; the best results are 0.4946 (native-prompt base, 4 MP) and 0.5016 (adapter, 8 MP).</p>
 <p>For computer-use stacks, harness engineering, especially prompt and coordinate protocol, is as high-leverage as small adaptation: a native prompt matched the 29-minute, roughly $1 LoRA adaptation on the full set (no detected difference), while resolution beyond 4 MP showed no resolved gain for this base model and adapter. The auto-label pipeline points to a low-cost path for adding desktop grounding data, but its 3-row Calculator and 0-row Notepad results show that accessibility-tree structure and coverage are the immediate constraint. Future work should add paired confidence intervals for the missing base comparisons, a matched-prompt adapter trained at 4 MP that isolates localization from format alignment, native prompts with longer generation budgets and fuller parsers for UI-TARS and Qwen native modes, a full-set 8 MP check for the second model family, end-to-end task success, and training on larger, more balanced desktop data.</p>
 <h2 id="acknowledgments">Acknowledgments</h2>
-<p>We thank the authors and maintainers of Qwen3-VL, ScreenSpot, ScreenSpot-Pro, AMEX-8k, and Grounding-Anything-GUI for releasing open models, benchmarks, and data, and the Modal and Hugging Face teams for compute and hosting. This work was funded internally by Dirgha.</p>
-<p><strong>AI assistance.</strong> Preparation, analysis support, and editing were assisted by Helium/Gemini and Nexus/Fireworks. The author reviewed and verified all content, claims, numbers, and citations and is solely responsible for the paper.</p>
+<p>We thank the authors and maintainers of Qwen3-VL, ScreenSpot, ScreenSpot-Pro, AMEX-8k, and Grounding-Anything-GUI for releasing open models, benchmarks, and data, and the Modal and Hugging Face teams for compute and hosting. This work was funded internally by Dirgha AI.</p>
+<p><strong>AI assistance.</strong> Preparation, analysis support, and editing were assisted by Helium/Gemini and Nexus/Fireworks.</p>
+<h2 id="disclaimer">Disclaimer</h2>
+<p>This is a preprint and has not been peer reviewed. It was prepared with AI agent assistance (Helium/Gemini and Nexus/Fireworks); although results were checked against the accompanying code and receipts, errors may remain.</p>
 <h2 id="references">References</h2>
 <ol>
   <li>Edward J. Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang, Lu Wang, and Weizhu Chen. LoRA: Low-Rank Adaptation of Large Language Models. arXiv:2106.09685, 2021. <a href="https://arxiv.org/abs/2106.09685" target="_blank" rel="noopener">https://arxiv.org/abs/2106.09685</a></li>
