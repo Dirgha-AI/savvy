@@ -33,6 +33,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Partial 11, Missing 1 (CU-49, live VM/device checks).
 
 ### Fixed
+- Linux AT-SPI acceptance installs the typelib it imports: the workflow
+  installed `python3-gi` and `gir1.2-gtk-3.0` but not `gir1.2-atspi-2.0`, so
+  the live walk failed with `Namespace Atspi not available`. Added the package
+  to `.github/workflows/acceptance-linux.yml` and the script's Requires note.
+
 - Windows Python teardown for the screenshot 501 test: `ServerTests.
   test_screenshot_verb_unsupported_returns_501` created a second `TaskService`
   (`state2`) without registering `close()` in cleanup, so Windows temp-dir
