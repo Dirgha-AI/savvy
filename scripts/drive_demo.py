@@ -286,10 +286,13 @@ class UiaExecutor:
         return self.type_fn(self.pid, text)
 
 
-def send_marker(actuator: Actuator, marker: str) -> ActOutcome:
+def send_marker(actuator: Actuator, marker: str, *, planned_context=None,
+                readback_spec=None) -> ActOutcome:
     """One gated Actuator step: type the marker at the element target."""
     return actuator.act(Action(kind="type", text=marker, target="element"),
-                        element=None, point=None)
+                        element=None, point=None,
+                        planned_context=planned_context,
+                        readback_spec=readback_spec)
 
 
 # -- real run ---------------------------------------------------------------

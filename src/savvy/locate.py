@@ -35,6 +35,8 @@ class Element:
     bounds: tuple[int, int, int, int] | None
     enabled: bool
     score: float
+    stable_id: str = ""
+    value: str = ""
 
 
 def _text(value) -> str:
@@ -100,7 +102,9 @@ def _element(raw, source: str) -> Element | None:
         return None
     return Element(ref=0, source=source, role=role, name=name,
                    bounds=_bounds(raw.get("bounds")), enabled=True,
-                   score=BASE_SCORE)
+                   score=BASE_SCORE,
+                   stable_id=_text(raw.get("stable_id")),
+                   value=str(raw.get("value") or ""))
 
 
 def _point_in(point, box) -> bool:

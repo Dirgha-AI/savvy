@@ -6,3 +6,16 @@ https://github.com/NVIDIA/NOCA): the NOCA-compatible controller transport,
 route catalog, Lite session, task event store and trace import/export are a
 clean-room implementation of the studied interface. No NOCA code is copied.
 Third-party components bundled with NOCA are not used.
+Savvy is licensed under Apache-2.0 (see LICENSE).
+
+This distribution declares the following third-party components.
+They are installed separately as optional extras or tooling; Savvy does not bundle them.
+
+- faster-whisper (MIT): Licensed under the MIT License. See the upstream distribution for the full licence text and copyright notice.
+- livekit-agents (Apache-2.0): Licensed under the Apache License, Version 2.0. See the upstream distribution for the full licence text and copyright notice.
+- openwakeword (Apache-2.0): Licensed under the Apache License, Version 2.0. See the upstream distribution for the full licence text and copyright notice.
+- pipecat-ai (BSD-2-Clause): Licensed under the BSD 2-Clause License. See the upstream distribution for the full licence text and copyright notice.
+- playwright (Apache-2.0): Licensed under the Apache License, Version 2.0. See the upstream distribution for the full licence text and copyright notice.
+- pytest (MIT): Licensed under the MIT License. See the upstream distribution for the full licence text and copyright notice.
+- sherpa-onnx (Apache-2.0): Licensed under the Apache License, Version 2.0. See the upstream distribution for the full licence text and copyright notice.
+- sounddevice (MIT): Licensed under the MIT License. See the upstream distribution for the full licence text and copyright notice.

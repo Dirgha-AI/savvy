@@ -28,15 +28,22 @@ import base64
 import hashlib
 import json
 import os
+import shutil
 import socket
 import struct
+import subprocess
+import tempfile
+import time
 import urllib.parse
 import urllib.request
 from typing import Any, NamedTuple
 
+from .browser_a11y import flatten_ax_nodes
+
 __all__ = [
     "CdpError",
     "CdpTransport",
+    "ChromiumProcess",
     "Frame",
     "OPCODE_BINARY",
     "OPCODE_CLOSE",
@@ -48,6 +55,8 @@ __all__ = [
     "accept_key",
     "decode_frame",
     "encode_frame",
+    "find_chromium",
+    "launch_chromium",
 ]
 
 _WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -303,6 +312,10 @@ class WebSocket:
                 length = struct.unpack("!H" if extra == 2 else "!Q", raw)[0]
             key = self.reader.read_exact(4) if masked else b""
             payload = self.reader.read_exact(length) if length else b""
+        except TimeoutError as exc:
+            raise CdpError(
+                "websocket", f"timed out after {self.timeout:g}s waiting for the peer"
+            ) from exc
         except OSError as exc:
             raise CdpError("websocket", f"read failed: {exc}") from exc
         if masked:
@@ -337,7 +350,7 @@ class WebSocket:
 # -- page-side element table -------------------------------------------------
 
 _HELPER_JS = r"""
-if (!window.__savvy || window.__savvy.version !== 1) {
+if (!window.__savvy || window.__savvy.version !== 2) {
   const ROLE_BY_TAG = {
     a: 'link', area: 'link', button: 'button', select: 'combobox', textarea: 'textbox',
     datalist: 'listbox', optgroup: 'group', option: 'option', output: 'status',
@@ -436,7 +449,7 @@ if (!window.__savvy || window.__savvy.version !== 1) {
     return rect.width > 0 && rect.height > 0;
   };
   window.__savvy = {
-    version: 1,
+    version: 2,
     refs: [],
     resolve(ref) {
       const list = window.__savvy.refs || [];
@@ -504,6 +517,20 @@ if (!window.__savvy || window.__savvy.version !== 1) {
       el.dispatchEvent(new Event('input', { bubbles: true }));
       el.dispatchEvent(new Event('change', { bubbles: true }));
       return { ok: true, value: String(el.value == null ? '' : el.value) };
+    },
+    select(ref, value) {
+      const el = window.__savvy.resolve(ref);
+      if (!el) return null;
+      if (tagOf(el) !== 'select') return { ok: false, error: 'not a select element' };
+      const wanted = String(value == null ? '' : value);
+      const options = Array.from(el.options || []);
+      const match = options.find((opt) => opt.value === wanted)
+        || options.find((opt) => collapse(opt.textContent) === wanted.trim());
+      if (!match) return { ok: false, error: 'no such option' };
+      el.value = match.value;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return { ok: true, value: String(el.value == null ? '' : el.value) };
     }
   };
 }
@@ -514,6 +541,45 @@ _CENTER_JS = ("(() => {\n" + _HELPER_JS
               + "\nreturn window.__savvy.center(%d);\n})()")
 _FILL_JS = ("(() => {\n" + _HELPER_JS
             + "\nreturn window.__savvy.fill(%d, %s);\n})()")
+_SELECT_JS = ("(() => {\n" + _HELPER_JS
+              + "\nreturn window.__savvy.select(%d, %s);\n})()")
+
+_SET_VALUE_FN = r"""
+function(text) {
+  this.focus();
+  const tag = (this.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea') {
+    const proto = tag === 'input'
+      ? window.HTMLInputElement.prototype
+      : window.HTMLTextAreaElement.prototype;
+    const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+    if (desc && desc.set) desc.set.call(this, text); else this.value = text;
+  } else if (this.isContentEditable) {
+    this.textContent = text;
+  } else {
+    this.value = text;
+  }
+  this.dispatchEvent(new Event('input', { bubbles: true }));
+  this.dispatchEvent(new Event('change', { bubbles: true }));
+  return { ok: true, value: String(this.value == null ? '' : this.value) };
+}
+"""
+
+_SELECT_FN = r"""
+function(value) {
+  const tag = (this.tagName || '').toLowerCase();
+  if (tag !== 'select') return { ok: false, error: 'not a select element' };
+  const wanted = String(value == null ? '' : value);
+  const options = Array.from(this.options || []);
+  const match = options.find((opt) => opt.value === wanted)
+    || options.find((opt) => String(opt.textContent || '').trim() === wanted.trim());
+  if (!match) return { ok: false, error: 'no such option' };
+  this.value = match.value;
+  this.dispatchEvent(new Event('input', { bubbles: true }));
+  this.dispatchEvent(new Event('change', { bubbles: true }));
+  return { ok: true, value: String(this.value == null ? '' : this.value) };
+}
+"""
 
 # CDP key payloads for Input.dispatchKeyEvent; text is keyDown-only.
 _KEY_MAP: dict[str, dict[str, Any]] = {
@@ -561,7 +627,7 @@ def key_payload(key: str) -> dict[str, Any]:
 
 
 class CdpTransport:
-    """``Transport`` over CDP: snapshot/click/fill/press against a live page."""
+    """``Transport`` over CDP: DOM snapshot, a11y fast path and page actions."""
 
     def __init__(self, host: str = "127.0.0.1", port: int = 9222,
                  target_url: str | None = None, timeout: float = 10.0) -> None:
@@ -576,6 +642,7 @@ class CdpTransport:
         self._next_id = 0
         self._closed = False
         self._elements: list[dict] = []
+        self._a11y_mode = False
 
     # -- discovery ----------------------------------------------------------
     def discover(self) -> str:
@@ -709,20 +776,29 @@ class CdpTransport:
         data = dict(params or {})
         handler = {
             "snapshot": self._snapshot,
+            "a11y_snapshot": self._a11y_snapshot,
+            "navigate": self._navigate,
             "click": self._click,
             "fill": self._fill,
+            "select": self._select,
+            "upload": self._upload,
+            "scroll": self._scroll,
+            "screenshot": self._screenshot,
             "press": self._press,
         }.get(method)
         if handler is None:
             raise CdpError(
                 method,
-                f"unknown transport method {method!r}; "
-                "known: click, fill, press, snapshot",
+                f"unknown transport method {method!r}; known: a11y_snapshot, "
+                "click, fill, navigate, press, screenshot, scroll, select, "
+                "snapshot, upload",
             )
         try:
             return handler(data)
-        except CdpError:
-            raise
+        except CdpError as exc:
+            if exc.method == method:
+                raise
+            raise CdpError(method, exc.detail or str(exc)) from exc
         except Exception as exc:  # fail closed: name the call
             raise CdpError(method, str(exc)) from exc
 
@@ -740,6 +816,34 @@ class CdpTransport:
             )
         return ref
 
+    def _a11y_node(self, method: str, params: dict) -> tuple[int, int]:
+        if not self._a11y_mode:
+            raise CdpError(
+                method, "a11y action requires a11y_snapshot() first")
+        ref = self._ref(method, params)
+        node = self._elements[ref - 1]
+        backend = node.get("backend_node_id")
+        if isinstance(backend, bool) or not isinstance(backend, int):
+            raise CdpError(method, f"a11y ref {ref} has no backend node id")
+        return ref, backend
+
+    def _resolve_object(self, method: str, backend: int) -> str:
+        result = self.send_cdp("DOM.resolveNode", {"backendNodeId": backend})
+        obj = result.get("object")
+        object_id = obj.get("objectId") if isinstance(obj, dict) else None
+        if not isinstance(object_id, str) or not object_id:
+            raise CdpError(method, f"backend node {backend} did not resolve to an object")
+        return object_id
+
+    @staticmethod
+    def _check_exception(method: str, result: dict) -> None:
+        details = result.get("exceptionDetails")
+        if details:
+            exception = details.get("exception") or {}
+            text = (exception.get("description") or details.get("text")
+                    or "page function raised")
+            raise CdpError(method, f"page script failed: {text}")
+
     def _snapshot(self, params: dict) -> dict:
         value = self._evaluate(_SNAPSHOT_JS, "snapshot")
         if not isinstance(value, list):
@@ -748,9 +852,61 @@ class CdpTransport:
                 f"page returned {type(value).__name__}, expected a list of elements",
             )
         self._elements = [item for item in value if isinstance(item, dict)]
+        self._a11y_mode = False
         return {"elements": self._elements}
 
+    def _a11y_snapshot(self, params: dict) -> dict:
+        result = self.send_cdp("Accessibility.getFullAXTree", {})
+        nodes = result.get("nodes")
+        if not isinstance(nodes, list):
+            raise CdpError(
+                "a11y_snapshot",
+                f"page returned {type(nodes).__name__}, expected a node list",
+            )
+        elements = flatten_ax_nodes(nodes)
+        self._elements = elements
+        self._a11y_mode = True
+        return {"elements": elements}
+
+    def _navigate(self, params: dict) -> dict:
+        url = params.get("url")
+        if not isinstance(url, str) or not url.strip():
+            raise CdpError("navigate", "navigate needs a non-empty 'url' string")
+        url = url.strip()
+        scheme = urllib.parse.urlsplit(url).scheme.lower()
+        if scheme not in ("http", "https", "about", "data"):
+            raise CdpError(
+                "navigate",
+                f"unsupported URL scheme {scheme!r}; use http, https, about or data",
+            )
+        result = self.send_cdp("Page.navigate", {"url": url})
+        if isinstance(result, dict) and result.get("errorText"):
+            raise CdpError("navigate", str(result.get("errorText")))
+        self._elements = []
+        self._a11y_mode = False
+        frame = result.get("frameId", "") if isinstance(result, dict) else ""
+        return {"ok": True, "url": url, "frame_id": str(frame or "")}
+
+    def _dispatch_click(self, x: int, y: int) -> None:
+        base = {"x": int(x), "y": int(y), "button": "left", "clickCount": 1}
+        self.send_cdp("Input.dispatchMouseEvent", {**base, "type": "mousePressed"})
+        self.send_cdp("Input.dispatchMouseEvent", {**base, "type": "mouseReleased"})
+
     def _click(self, params: dict) -> dict:
+        if self._a11y_mode:
+            ref, backend = self._a11y_node("click", params)
+            box = self.send_cdp("DOM.getBoxModel", {"backendNodeId": backend})
+            model = box.get("model") if isinstance(box.get("model"), dict) else {}
+            quad = (model.get("content") or model.get("border")
+                    or model.get("padding"))
+            if (not isinstance(quad, list) or len(quad) != 8
+                    or not all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                               for v in quad)):
+                raise CdpError("click", f"a11y ref {ref} has no layout box")
+            x = int(round(sum(quad[0::2]) / 4))
+            y = int(round(sum(quad[1::2]) / 4))
+            self._dispatch_click(x, y)
+            return {"ok": True, "ref": ref, "x": x, "y": y}
         ref = self._ref("click", params)
         info = self._evaluate(_CENTER_JS % ref, "click")
         if not isinstance(info, dict) or "x" not in info or "y" not in info:
@@ -759,16 +915,34 @@ class CdpTransport:
                 f"ref {ref} is no longer a live element; call snapshot() again",
             )
         x, y = int(info["x"]), int(info["y"])
-        base = {"x": x, "y": y, "button": "left", "clickCount": 1}
-        self.send_cdp("Input.dispatchMouseEvent", {**base, "type": "mousePressed"})
-        self.send_cdp("Input.dispatchMouseEvent", {**base, "type": "mouseReleased"})
+        self._dispatch_click(x, y)
         return {"ok": True, "ref": ref, "x": x, "y": y}
 
     def _fill(self, params: dict) -> dict:
-        ref = self._ref("fill", params)
         text = params.get("text", "")
         if not isinstance(text, str):
             raise CdpError("fill", f"text must be a string, got {type(text).__name__}")
+        if self._a11y_mode:
+            ref, backend = self._a11y_node("fill", params)
+            object_id = self._resolve_object("fill", backend)
+            result = self.send_cdp("Runtime.callFunctionOn", {
+                "objectId": object_id,
+                "functionDeclaration": _SET_VALUE_FN,
+                "arguments": [{"value": text}],
+                "returnByValue": True,
+            })
+            self._check_exception("fill", result)
+            inner = result.get("result")
+            value = inner.get("value") if isinstance(inner, dict) else None
+            if isinstance(value, dict):
+                if value.get("ok") is False:
+                    raise CdpError("fill", str(value.get("error", "fill failed")))
+                out_value = str(value.get("value", ""))
+            else:
+                out_value = "" if value is None else str(value)
+            self._elements[ref - 1]["value"] = out_value
+            return {"ok": True, "ref": ref, "value": out_value}
+        ref = self._ref("fill", params)
         expression = _FILL_JS % (ref, json.dumps(text))
         result = self._evaluate(expression, "fill")
         if not isinstance(result, dict):
@@ -777,6 +951,104 @@ class CdpTransport:
                 f"ref {ref} is no longer a live element; call snapshot() again",
             )
         return {"ok": True, "ref": ref, "value": str(result.get("value", ""))}
+
+    def _select(self, params: dict) -> dict:
+        value = params.get("value")
+        if not isinstance(value, str):
+            raise CdpError("select", f"value must be a string, got {type(value).__name__}")
+        if self._a11y_mode:
+            ref, backend = self._a11y_node("select", params)
+            object_id = self._resolve_object("select", backend)
+            result = self.send_cdp("Runtime.callFunctionOn", {
+                "objectId": object_id,
+                "functionDeclaration": _SELECT_FN,
+                "arguments": [{"value": value}],
+                "returnByValue": True,
+            })
+            self._check_exception("select", result)
+            inner = result.get("result")
+            out = inner.get("value") if isinstance(inner, dict) else None
+            if not isinstance(out, dict):
+                raise CdpError(
+                    "select",
+                    f"page returned {type(out).__name__}, expected an object",
+                )
+            if out.get("ok") is False:
+                raise CdpError("select", str(out.get("error", "select failed")))
+            selected = str(out.get("value", ""))
+            self._elements[ref - 1]["value"] = selected
+            return {"ok": True, "ref": ref, "value": selected}
+        ref = self._ref("select", params)
+        result = self._evaluate(_SELECT_JS % (ref, json.dumps(value)), "select")
+        if not isinstance(result, dict):
+            raise CdpError(
+                "select",
+                f"ref {ref} is no longer a live element; call snapshot() again",
+            )
+        if result.get("ok") is False:
+            raise CdpError("select", str(result.get("error", "select failed")))
+        return {"ok": True, "ref": ref, "value": str(result.get("value", ""))}
+
+    def _upload(self, params: dict) -> dict:
+        ref, backend = self._a11y_node("upload", params)
+        files = params.get("files")
+        if files is None and "path" in params:
+            files = [params.get("path")]
+        if isinstance(files, str):
+            files = [files]
+        if (not isinstance(files, list) or not files
+                or not all(isinstance(item, str) and item.strip() for item in files)):
+            raise CdpError(
+                "upload",
+                "upload needs a non-empty 'path' or 'files' list of strings",
+            )
+        self.send_cdp("DOM.setFileInputFiles", {
+            "files": list(files),
+            "backendNodeId": backend,
+        })
+        names = ", ".join(os.path.basename(item) for item in files)
+        self._elements[ref - 1]["value"] = names
+        return {"ok": True, "ref": ref, "files": len(files), "value": names}
+
+    def _scroll(self, params: dict) -> dict:
+        dx = params.get("dx", 0)
+        dy = params.get("dy", 0)
+        for name, value in (("dx", dx), ("dy", dy)):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise CdpError("scroll", f"{name} must be a number, got {value!r}")
+            if abs(value) > 1_000_000:
+                raise CdpError("scroll", f"{name} is out of bounds")
+        expression = (
+            "(() => { window.scrollBy(%d, %d); "
+            "return {x: Math.round(window.scrollX || 0), y: Math.round(window.scrollY || 0)}; })()"
+            % (int(dx), int(dy))
+        )
+        value = self._evaluate(expression, "scroll")
+        if isinstance(value, dict):
+            try:
+                return {"ok": True, "x": int(value.get("x", 0)),
+                        "y": int(value.get("y", 0))}
+            except (TypeError, ValueError):
+                pass
+        return {"ok": True, "x": 0, "y": 0}
+
+    def _screenshot(self, params: dict) -> dict:
+        fmt = params.get("format", "png")
+        if not isinstance(fmt, str) or fmt.lower() not in ("png", "jpeg", "jpg"):
+            raise CdpError("screenshot", f"unsupported format {fmt!r}; use png or jpeg")
+        fmt = "jpeg" if fmt.lower() in ("jpeg", "jpg") else "png"
+        result = self.send_cdp("Page.captureScreenshot", {
+            "format": fmt,
+            "fromSurface": True,
+        })
+        data = result.get("data") if isinstance(result, dict) else None
+        if not isinstance(data, str) or not data:
+            raise CdpError("screenshot", "page returned no image data")
+        try:
+            base64.b64decode(data, validate=True)
+        except Exception as exc:
+            raise CdpError("screenshot", f"invalid base64 image data: {exc}") from exc
+        return {"ok": True, "format": fmt, "data": data}
 
     def _press(self, params: dict) -> dict:
         key = params.get("key")
@@ -800,3 +1072,208 @@ class CdpTransport:
 
     def __exit__(self, *exc_info: Any) -> None:
         self.close()
+
+
+# -- optional real Chromium launch -------------------------------------------
+
+
+def find_chromium() -> str | None:
+    """Locate a Chromium/Chrome binary (env override first, then PATH)."""
+    names = []
+    override = os.environ.get("SAVVY_CHROMIUM", "").strip()
+    if override:
+        names.append(override)
+    names.extend([
+        "chromium-browser", "chromium", "google-chrome",
+        "google-chrome-stable", "chrome",
+    ])
+    for name in names:
+        if os.path.sep in name or (os.path.altsep and os.path.altsep in name):
+            if os.path.isfile(name) and os.access(name, os.X_OK):
+                return name
+            continue
+        found = shutil.which(name)
+        if found:
+            return found
+    for path in (
+        "/usr/bin/chromium-browser", "/usr/bin/chromium",
+        "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    ):
+        if os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
+    return None
+
+
+def _free_port() -> int:
+    sock = socket.socket()
+    try:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+    finally:
+        sock.close()
+
+
+def _devtools_ready(port: int) -> bool:
+    url = f"http://127.0.0.1:{port}/json/version"
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(url, timeout=0.5) as response:
+            return 200 <= getattr(response, "status", 200) < 300
+    except Exception:
+        return False
+
+
+def _stop_process(process: Any, grace: float = 2.0) -> None:
+    """Terminate a child, then kill it if it ignores the bounded grace."""
+    try:
+        if process.poll() is not None:
+            return
+    except Exception:
+        pass
+    try:
+        process.terminate()
+    except Exception:
+        pass
+    try:
+        process.wait(timeout=grace)
+        return
+    except Exception:
+        pass
+    try:
+        process.kill()
+    except Exception:
+        pass
+    try:
+        process.wait(timeout=grace)
+    except Exception:
+        pass
+
+
+class ChromiumProcess:
+    """A launched Chromium process plus its owned temporary profile."""
+
+    def __init__(self, process: Any, port: int, profile_dir: str | None,
+                 binary: str, owned_profile: bool = True) -> None:
+        self.process = process
+        self.port = int(port)
+        self.profile_dir = profile_dir
+        self.binary = binary
+        self.owned_profile = owned_profile
+        self._closed = False
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        _stop_process(self.process)
+        if self.owned_profile and self.profile_dir:
+            shutil.rmtree(self.profile_dir, ignore_errors=True)
+
+    def __enter__(self) -> "ChromiumProcess":
+        return self
+
+    def __exit__(self, *exc_info: Any) -> None:
+        self.close()
+
+
+def launch_chromium(binary: str | None = None, *, port: int = 0,
+                    timeout: float = 10.0, profile_dir: str | None = None,
+                    headless: bool = True, extra_args: list[str] | None = None,
+                    popen: Any = None, probe: Any = None,
+                    sleep: Any = time.sleep,
+                    monotonic: Any = time.monotonic) -> ChromiumProcess:
+    """Start Chromium with remote debugging, bounded wait and cleanup.
+
+    The temporary profile is removed by ``close()``. On timeout or launch
+    failure the child is stopped and the owned profile is removed before
+    raising ``CdpError("launch", ...)``.
+    """
+    timeout = float(timeout)
+    if timeout <= 0:
+        raise CdpError("launch", "timeout must be positive")
+    binary = binary or find_chromium()
+    if not binary:
+        raise CdpError(
+            "launch",
+            "no Chromium binary found; set SAVVY_CHROMIUM or install chromium",
+        )
+    if port == 0:
+        port = _free_port()
+    if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
+        raise CdpError("launch", f"port must be 1..65535, got {port!r}")
+    owned_profile = profile_dir is None
+    if profile_dir is None:
+        profile_dir = tempfile.mkdtemp(prefix="savvy-chromium-")
+    else:
+        try:
+            os.makedirs(profile_dir, exist_ok=True)
+        except OSError as exc:
+            raise CdpError("launch", f"cannot create profile dir: {exc}") from exc
+
+    args = [
+        binary,
+        f"--remote-debugging-port={port}",
+        f"--user-data-dir={profile_dir}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-background-networking",
+        "--disable-extensions",
+        "--disable-sync",
+    ]
+    if headless:
+        args.extend(["--headless=new", "--disable-gpu", "--hide-scrollbars"])
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        args.extend(["--no-sandbox", "--disable-dev-shm-usage"])
+    if extra_args:
+        if not all(isinstance(arg, str) for arg in extra_args):
+            if owned_profile:
+                shutil.rmtree(profile_dir, ignore_errors=True)
+            raise CdpError("launch", "extra_args must be strings")
+        args.extend(extra_args)
+
+    runner = popen if popen is not None else subprocess.Popen
+    process = None
+    popen_kwargs = {
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+    }
+    if os.name != "nt":
+        popen_kwargs["start_new_session"] = True
+    try:
+        process = runner(args, **popen_kwargs)
+    except (OSError, subprocess.SubprocessError) as exc:
+        if owned_profile:
+            shutil.rmtree(profile_dir, ignore_errors=True)
+        raise CdpError("launch", f"failed to start {binary}: {exc}") from exc
+
+    ready = probe if probe is not None else _devtools_ready
+    deadline = monotonic() + timeout
+    while True:
+        try:
+            if process.poll() is not None:
+                break
+        except Exception:
+            pass
+        try:
+            if ready(port):
+                return ChromiumProcess(process, port, profile_dir, binary,
+                                       owned_profile=owned_profile)
+        except Exception:
+            pass
+        if monotonic() >= deadline:
+            break
+        sleep(min(0.1, max(0.0, deadline - monotonic())))
+
+    _stop_process(process)
+    if owned_profile:
+        shutil.rmtree(profile_dir, ignore_errors=True)
+    raise CdpError(
+        "launch",
+        f"Chromium did not expose DevTools on port {port} within {timeout:g}s",
+    )

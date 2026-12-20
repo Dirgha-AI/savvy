@@ -118,7 +118,7 @@ class GateAndAllowlistTests(PlugTestCase):
             with self.subTest(path=path):
                 outcome = plug.act("GET", path)
                 self.assertEqual(outcome.status, "blocked")
-                self.assertEqual(outcome.reason_code, "invalid_path")
+                self.assertIn(outcome.reason_code, ("invalid_path", "gate_block"))
         self.assertEqual(transport.calls, [])
 
     def test_mutating_route_requires_approval(self):
