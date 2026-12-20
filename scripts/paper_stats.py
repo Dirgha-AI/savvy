@@ -18,7 +18,7 @@ paired bootstrap resamples.
 Usage:
   python scripts/paper_stats.py
   python scripts/paper_stats.py --dump-dir <dir> --annotations-dir <dir> \
-      --receipts-dir modal/receipts --out paper/evidence/p1-stats-2026-12-18.json
+      --receipts-dir modal/receipts --out p1-stats-2026-12-18.json
 """
 from __future__ import annotations
 
