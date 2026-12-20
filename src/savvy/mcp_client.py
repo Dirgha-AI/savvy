@@ -176,7 +176,8 @@ class StdioTransport:
     """
 
     def __init__(self, argv: list[str], stderr: int | None = subprocess.DEVNULL,
-                 timeout: float = DEFAULT_TIMEOUT_S):
+                 timeout: float = DEFAULT_TIMEOUT_S,
+                 env: dict[str, str] | None = None):
         if not argv or not all(isinstance(arg, str) for arg in argv):
             raise ValueError("StdioTransport needs a non-empty argv list of strings")
         self.argv = list(argv)
@@ -191,6 +192,7 @@ class StdioTransport:
             errors="replace",
             bufsize=1,
             shell=False,
+            env=env,
         )
         self._lines: queue.Queue[str | None] = queue.Queue()
         self._reader = threading.Thread(target=self._pump_stdout, daemon=True)

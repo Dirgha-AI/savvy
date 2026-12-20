@@ -388,11 +388,14 @@ fn dispatch_call(request: &[(String, Json)], id: &str) -> String {
             };
             let kind = str_member(action_members, "kind").unwrap_or("click");
             let text = str_member(action_members, "text").unwrap_or("");
-            let (risk, decision, reason) = classify(&Action::new(kind, text));
+            let target = str_member(action_members, "target").unwrap_or("");
+            let action = Action { kind: kind.to_string(), text: text.to_string(), target: target.to_string() };
+            let (risk, decision, reason) = classify(&action);
             let mut msg =
                 format!("dry-run act: kind={kind} risk={risk:?} decision={decision:?} ({reason})");
+            let _ = &action; // approval gating lives in the Python core (see CHANGELOG)
             if bool_member(args, "approved") == Some(true) {
-                msg.push_str("; approval flag present (dry-run; not executed)");
+                msg.push_str("; caller-supplied approved flag grants nothing");
             }
             ok(id, &msg)
         }
@@ -416,11 +419,21 @@ fn dispatch_call(request: &[(String, Json)], id: &str) -> String {
             Some(workflow) => ok(id, &format!("dry-run replay: {workflow} (0 steps executed)")),
             None => err(id, "workflow_id required"),
         },
+        "savvy_approval" => match str_member(args, "verb") {
+            // The dry-run core keeps no approval session, so every verdict
+            // verb fails closed with an explicit reason rather than
+            // pretending a decision was recorded.
+            Some(_verb) => ok(
+                id,
+                "{\"status\":\"refused\",\"reason\":\"approval decisions require a session; the dry-run core holds no authority\"}",
+            ),
+            None => err(id, "verb required"),
+        },
         other => err(id, &format!("unknown tool {other}")),
     }
 }
 
-const TOOLS_JSON: &str = r#"[{"name":"savvy_observe","description":"Latest screen state summary (dry-run core)","inputSchema":{"type":"object","properties":{"scope":{"type":"string","enum":["screen","browser","phone","terminal"]}}}},{"name":"savvy_plan","description":"Plan commands for an intent (streamed lines)","inputSchema":{"type":"object","required":["intent"],"properties":{"intent":{"type":"string"},"provider":{"type":"string"}}}},{"name":"savvy_act","description":"Execute one command after gate approval (dry-run default)","inputSchema":{"type":"object","required":["action"],"properties":{"action":{"type":"object"},"approved":{"type":"boolean"}}}},{"name":"savvy_decide","description":"Bounded judgment via decider plug","inputSchema":{"type":"object","required":["question"],"properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"}}}}},{"name":"savvy_stop","description":"Stop current task","inputSchema":{"type":"object","properties":{}}},{"name":"savvy_replay","description":"Replay a compiled workflow deterministically","inputSchema":{"type":"object","required":["workflow_id"],"properties":{"workflow_id":{"type":"string"}}}}]"#;
+const TOOLS_JSON: &str = r#"[{"name":"savvy_observe","description":"Latest screen state summary (dry-run core)","inputSchema":{"type":"object","properties":{"scope":{"type":"string","enum":["screen","browser","phone","terminal"]}}}},{"name":"savvy_plan","description":"Plan commands for an intent (streamed lines)","inputSchema":{"type":"object","required":["intent"],"properties":{"intent":{"type":"string"},"provider":{"type":"string"}}}},{"name":"savvy_act","description":"Execute one command after gate approval (dry-run default)","inputSchema":{"type":"object","required":["action"],"properties":{"action":{"type":"object"},"approved":{"type":"boolean"}}}},{"name":"savvy_decide","description":"Bounded judgment via decider plug","inputSchema":{"type":"object","required":["question"],"properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"}}}}},{"name":"savvy_stop","description":"Stop current task","inputSchema":{"type":"object","properties":{}}},{"name":"savvy_replay","description":"Replay a compiled workflow deterministically","inputSchema":{"type":"object","required":["workflow_id"],"properties":{"workflow_id":{"type":"string"}}}}},{"name":"savvy_approval","description":"Approval-over-MCP: request, decide, inspect (action-hash bound)","inputSchema":{"type":"object","required":["verb"],"properties":{"verb":{"type":"string","enum":["request","decide","status","events"]},"action":{"type":"object"},"approval_id":{"type":"string"},"action_hash":{"type":"string"},"decision":{"type":"string","enum":["approve","deny"]}}}}]"#;
 
 fn initialize_response(id: &str) -> String {
     format!(

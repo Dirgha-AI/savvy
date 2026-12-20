@@ -34,6 +34,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   script re-execs through `bash "$0"` instead of `"$0"`.
 
 ### Added
+- Approval-over-MCP (`savvy.mcp_approval`, `savvy_approval` tool): a mutating
+  `savvy_act` call over MCP now opens a ticket bound to the canonical action
+  hash and reports `approval required: id=... action_hash=... summary=...`
+  instead of a dry-run execution. A decision is only accepted for that exact
+  hash (a changed action is refused and the ticket stays pending), an approved
+  ticket executes exactly once, replays return the recorded outcome instead of
+  executing again, a conflicting decision cannot re-label an answered ticket,
+  and a ticket past its ttl expires into a deny. A caller-supplied
+  `approved: true` boolean grants nothing. Ticket summaries omit typed input
+  text and redact secret-looking text, so the prompt and its logs carry no
+  secrets. `savvy_act` accepts an optional `wait_ms` so a host answering out
+  of band can unblock the call (capped at 60 s, fail closed); the default stays
+  non-blocking because a single stdio stream cannot answer its own prompt.
+  Tests: `tests/test_mcp_approval.py` (in-memory loopback pair, injected
+  clock). The Rust core gains the matching `savvy_approval` declaration and a
+  fail-closed verb arm (`rust/src/mcp_tools.rs`, `rust/tests/mcp_tools.rs`);
+  Rust-side decision state is not implemented yet.
 - Fail-closed egress domain guard (`savvy.egress`): a per-session allowlist of
   exact hosts plus explicit `*.example.com` subdomain wildcards (a bare `*` is
   rejected at construction), `https` everywhere with `http` allowed to
