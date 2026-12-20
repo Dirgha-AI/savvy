@@ -8,6 +8,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased] - 2026-12-20
 
 ### Added
+- Fail-closed egress domain guard (`savvy.egress`): a per-session allowlist of
+  exact hosts plus explicit `*.example.com` subdomain wildcards (a bare `*` is
+  rejected at construction), `https` everywhere with `http` allowed to
+  loopback only, and a resolved-address check that refuses private,
+  loopback, link-local, metadata (`169.254.169.254`) and other non-global
+  targets - which is what stops DNS rebinding. Every redirect hop is
+  re-validated, DNS failure fails closed, and log lines are redacted to the
+  registrable domain. `savvy.gate.classify(..., egress=...)` treats a refused
+  host as a hard `BLOCK` and an unlisted host as `CONFIRM` naming the exact
+  host; `SafeModeGate`/`SafeModeSession` accept the same guard. Tests:
+  `tests/test_egress.py`.
+- Egress guard wired into browser navigation (`savvy.egress_navigation`):
+  `BrowserExecutor(egress=...)` treats a refused host as a hard `BLOCK` (the
+  transport is never called), an unlisted host as `CONFIRM` naming the exact
+  host, re-checks at dispatch time to close the DNS-rebinding window, and
+  re-validates every redirect hop the transport reports (explicit hop lists,
+  relative `Location`, or a final URL that differs from the request). `None`
+  keeps the previous executor behaviour exactly. `CdpTransport` and
+  `ExtensionBridge` accept the same per-session guard and refuse a blocked URL
+  before anything leaves the process. Tests: `tests/test_egress_navigation.py`.
+- Signed action receipts (`savvy.action_receipts`): one Ed25519-signed,
+  hash-chained record per executed or refused action, reusing the receipt v1
+  chain (`ReceiptLogV1`). The payload contract is hashes, fixed reason codes,
+  step counts and booleans only - raw action text, URLs and messages are
+  rejected, not redacted. Resuming a chain that does not verify against the
+  signer's public key is refused at construction, and
+  `verify_action_receipts`/`require_action_receipts` fail closed on any
+  tamper. `BrowserExecutor(action_receipts=...)` writes one record per step.
+  Tests: `tests/test_action_receipts.py`.
 - Opt-in real OS input adapters behind `savvy.input_adapters` (`savvy.os_input`):
   Windows `SendInput` via ctypes, macOS `CGEvent` (requires Accessibility trust,
   which is probed), Linux argv-only `ydotool`/`xdotool`. Each adapter declares

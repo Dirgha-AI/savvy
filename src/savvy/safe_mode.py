@@ -47,8 +47,9 @@ class SafeModeGate:
         self.authority = authority
 
     def check(self, action: Action, *, approved: bool = False,
-              approval: Approval | None = None) -> SafeDecision:
-        risk, gate_decision, gate_reason = classify(action)
+              approval: Approval | None = None,
+              egress: "EgressGuard | None" = None) -> SafeDecision:
+        risk, gate_decision, gate_reason = classify(action, egress=egress)
         digest = action_hash(action)
         if gate_decision is GateDecision.BLOCK:
             return SafeDecision("blocked", risk.value, gate_reason, "gate_block", digest)
@@ -80,12 +81,16 @@ class SafeModeSession:
 
     def __init__(self, authority: ApprovalAuthority,
                  prompt: ApprovalPrompt | None = None, *,
-                 receipts: ReceiptLog | None = None) -> None:
+                 receipts: ReceiptLog | None = None,
+                 egress: "EgressGuard | None" = None) -> None:
         if not isinstance(authority, ApprovalAuthority):
             raise TypeError("authority must be an ApprovalAuthority")
         self.authority = authority
         self.prompt = prompt
         self.receipts = receipts
+        # Per-session egress policy: a refused host is a hard block, an
+        # unlisted host becomes a confirmation naming the exact host.
+        self.egress = egress
         self._gate = SafeModeGate(authority)
         self._pending: Action | None = None
         self._pending_risk = ""
@@ -96,7 +101,7 @@ class SafeModeSession:
 
     def request(self, action: Action) -> SafeDecision:
         """Classify an action; a destructive one opens a confirmation prompt."""
-        risk, gate_decision, gate_reason = classify(action)
+        risk, gate_decision, gate_reason = classify(action, egress=self.egress)
         digest = action_hash(action)
         if gate_decision is GateDecision.BLOCK:
             return self._record(SafeDecision(
@@ -143,7 +148,8 @@ class SafeModeSession:
     def run(self, action: Action, approval: Approval,
             dispatch: Callable[[], Any]) -> SafeDecision:
         """Consume a host token for this exact action, then dispatch once."""
-        outcome = self._gate.check(action, approved=True, approval=approval)
+        outcome = self._gate.check(action, approved=True, approval=approval,
+                                   egress=self.egress)
         if not outcome.allowed:
             return self._record(outcome, "human")
         try:

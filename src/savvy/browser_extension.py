@@ -31,7 +31,7 @@ import socket
 import struct
 import time
 from collections import deque
-from typing import Iterator
+from typing import TYPE_CHECKING, Iterator
 
 __all__ = [
     "ExtensionBridge",
@@ -48,6 +48,9 @@ _OP_CLOSE = 0x8
 _OP_PING = 0x9
 _OP_PONG = 0xA
 _MAX_HEADER = 65536
+
+if TYPE_CHECKING:  # pragma: no cover - import cycle guard
+    from .egress import EgressGuard
 
 
 class ExtensionError(RuntimeError):
@@ -171,7 +174,8 @@ class ExtensionBridge:
     """
 
     def __init__(self, host: str = "127.0.0.1", port: int = 9223,
-                 request_timeout: float = 10.0, role: str = "server") -> None:
+                 request_timeout: float = 10.0, role: str = "server",
+                 egress: "EgressGuard | None" = None) -> None:
         if not isinstance(port, int) or not 0 <= port <= 65535:
             raise ValueError(f"port must be 0-65535, got {port!r}")
         if role not in ("server", "client"):
@@ -180,6 +184,7 @@ class ExtensionBridge:
             raise ValueError("client role needs a concrete port")
         if request_timeout <= 0:
             raise ValueError("request_timeout must be > 0")
+        self.egress = egress
         self.host = host
         self.port = port
         self.request_timeout = float(request_timeout)
@@ -315,6 +320,7 @@ class ExtensionBridge:
         """
         if not isinstance(method, str) or not method:
             raise ValueError("method must be a non-empty string")
+        self._check_egress(params)
         self._require_connected()
         wait = self.request_timeout if timeout is None else float(timeout)
         if wait <= 0:
@@ -371,6 +377,19 @@ class ExtensionBridge:
                 self._replies[message["id"]] = message
 
     # -- internals ----------------------------------------------------------
+    def _check_egress(self, params: dict | None) -> None:
+        """Refuse any command carrying a URL the session guard does not allow.
+
+        The extension executes the page action in the browser, so the check has
+        to happen before the command leaves this process; a blocked host raises
+        and nothing is sent.
+        """
+        if self.egress is None:
+            return
+        url = (params or {}).get("url")
+        if isinstance(url, str) and url.strip():
+            self.egress.enforce(url.strip())
+
     def _require_connected(self) -> None:
         if not self.connected:
             raise ExtensionNotConnected(
