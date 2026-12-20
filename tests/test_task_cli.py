@@ -236,6 +236,7 @@ class HttpCliTests(CliTestBase):
         self.state = self.root / "server-state"
         self.adapter = FakeAdapter()
         self.service = TaskService(self.state, adapter=self.adapter)
+        self.addCleanup(self.service.close)
         self.server = TaskServer(self.service, self.token_file, port=0).start()
         self.addCleanup(self.server.stop)
 

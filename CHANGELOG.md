@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased] - 2026-12-20
 
 ### Fixed
+- Remaining Windows CI failures in the Python matrix. `ServerTests`
+  (`tests/test_task_http.py`) and `HttpCliTests` (`tests/test_task_cli.py`)
+  close their `TaskService` in cleanup, so the SQLite handle no longer keeps
+  the temporary directory undeletable (`PermissionError: [WinError 32]`).
+  POSIX-only assertions are gated to `os.name == "posix"`: `0600` modes on
+  token and database files, rejection of a chmod-loosened token, and the
+  symlinked token file - `_read_token_file` deliberately skips the mode check
+  on Windows. `ReceiptLog.append` opens with `newline="\n"`, so Windows text
+  mode no longer writes CRLF and changes the golden receipt SHA-256.
 - Browser-extension tests no longer race their own fake peer: `_http_head`
   read the WebSocket handshake in 4 KiB chunks and silently dropped anything
   after `\r\n\r\n`, so a first frame that arrived in the same read was
