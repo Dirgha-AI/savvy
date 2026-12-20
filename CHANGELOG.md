@@ -57,6 +57,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `uncertain` (fail closed). Dry-run, guidance and gate-blocked actions write no
   journal entry. Service start also records a `task.wal.reconcile` receipt.
   Tests: `tests/test_wal_dispatch.py`.
+- End-to-end tests for the egress guard and signed receipts in one executor
+  flow (`tests/test_egress_receipts_e2e.py`): a real `BrowserExecutor` over a
+  recording fake transport with an injected guard and resolver proves an
+  allowlisted navigation dispatches and its action receipt verifies, a blocked
+  host never reaches dispatch and no record claims success, an
+  allowlisted -> blocked redirect ends `egress_redirect_blocked` with no
+  receipt for the blocked hop, an unlisted host needs an approval that a
+  withheld `Approval` does not satisfy, tampered/reordered/duplicated receipt
+  lines fail verification, and a name that resolves to a private address
+  between gate and dispatch is refused before anything is sent. Offline: fake
+  resolver, fake transport, no sockets.
 
 - Explicit local/offline profile (`savvy.local_mode`, `savvy local`): every hop
   (planner, decider, STT, TTS) is classified on-device or network, and a
