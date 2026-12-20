@@ -73,7 +73,7 @@ pub fn from_grammar(cmd: &ParsedCommand) -> Option<PhoneAction> {
                     {
                         other.to_string()
                     } else {
-                        shell_quote(&other)
+                        shell_quote(other)
                     };
                     PhoneAction::Shell { command: format!("input keyevent {arg}") }
                 }

@@ -16,10 +16,13 @@ default capture falls back to the real driver, imported lazily.
 """
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 
+from .identity_gate import WindowIdentity
 from .locate import Element, fuse, pixel_candidate, to_element_table
 from .perception import Rect, changed_regions
+from .readback import SystemClock
 
 DEFAULT_WIDTH = 960
 DEFAULT_HEIGHT = 540
@@ -37,17 +40,95 @@ def _default_capture(width: int, height: int) -> bytes:
     return capture_raw(width, height)
 
 
+def _rect(value) -> Rect:
+    """Normalize one rectangle: Rect, (x, y, w, h) sequence or dict."""
+    if isinstance(value, Rect):
+        return value
+    if isinstance(value, dict):
+        try:
+            value = (value["x"], value["y"], value["w"], value["h"])
+        except KeyError as exc:
+            raise TypeError(f"rectangle dict missing {exc.args[0]!r}") from exc
+    if isinstance(value, (list, tuple)) and len(value) == 4:
+        return Rect(*(int(v) for v in value))
+    raise TypeError(f"rectangle must be Rect or (x, y, w, h), got {value!r}")
+
+
 def _rects(exclude) -> tuple[Rect, ...]:
     """Normalize excluded regions: Rect instances or (x, y, w, h) sequences."""
-    out: list[Rect] = []
-    for item in exclude or ():
-        if isinstance(item, Rect):
-            out.append(item)
-        elif isinstance(item, (list, tuple)) and len(item) == 4:
-            out.append(Rect(*(int(v) for v in item)))
+    return tuple(_rect(item) for item in (exclude or ()))
+
+
+def _windows(windows) -> tuple[tuple[Rect, str], ...]:
+    """Normalize overlay/window exclusion entries into (rect, window_id).
+
+    An entry is an object with ``bounds`` (and optional ``window_id``/``name``,
+    ``visible``, ``excluded_from_capture``) or a dict with the same keys. A
+    hidden or non-excluded window contributes nothing. This is duck-typed so
+    the observation layer stays independent of the overlay module.
+    """
+    out: list[tuple[Rect, str]] = []
+    for item in windows or ():
+        if isinstance(item, dict):
+            bounds = item.get("bounds")
+            window_id = item.get("window_id") or item.get("name") or "overlay"
+            visible = item.get("visible", True)
+            excluded = item.get("excluded_from_capture", item.get("excluded", True))
         else:
-            raise TypeError(f"exclude entries must be Rect or (x, y, w, h), got {item!r}")
+            bounds = getattr(item, "bounds", None)
+            window_id = getattr(item, "window_id", getattr(item, "name", "overlay"))
+            visible = getattr(item, "visible", True)
+            excluded = getattr(item, "excluded_from_capture", getattr(item, "excluded", True))
+        if not (visible and excluded):
+            continue
+        if bounds is None:
+            raise TypeError(f"exclude_windows entry has no bounds: {item!r}")
+        out.append((_rect(bounds), str(window_id)))
     return tuple(out)
+
+
+def _mask_excluded(data: bytes, width: int, height: int,
+                   exclude: tuple[Rect, ...],
+                   baseline: bytes | None) -> bytes:
+    """Remove excluded pixels from a frame (previous frame fill, else zero).
+
+    The overlay is an always-on-top surface, so its pixels can bleed into a raw
+    capture. Masking replaces every excluded rectangle with the previous frame
+    where available (temporal occlusion fill) or zero on the first pass, so
+    overlay content never enters the observation frame or its diff.
+    """
+    if not exclude:
+        return data
+    masked = bytearray(data)
+    fill = baseline if baseline is not None and len(baseline) == len(data) else None
+    for rect in exclude:
+        x0 = max(0, rect.x)
+        y0 = max(0, rect.y)
+        x1 = min(width, rect.x + rect.w)
+        y1 = min(height, rect.y + rect.h)
+        if x1 <= x0 or y1 <= y0:
+            continue
+        for row in range(y0, y1):
+            start = row * width + x0
+            end = row * width + x1
+            if fill is not None:
+                masked[start:end] = fill[start:end]
+            else:
+                masked[start:end] = b"\x00" * (end - start)
+    return bytes(masked)
+
+
+def _bounds_inside(bounds, rects: tuple[Rect, ...]) -> bool:
+    """True when an element's bounds are fully inside any excluded rectangle."""
+    if bounds is None or len(bounds) != 4:
+        return False
+    x, y, w, h = (int(v) for v in bounds)
+    if w < 0 or h < 0:
+        return False
+    return any(
+        x >= r.x and y >= r.y and x + w <= r.x + r.w and y + h <= r.y + r.h
+        for r in rects
+    )
 
 
 def _rows(raw, source: str) -> list[dict]:
@@ -71,13 +152,20 @@ def _rows(raw, source: str) -> list[dict]:
             "bounds": row.get("bounds"),
             "enabled": row.get("enabled", True),
             "offscreen": row.get("offscreen", False),
+            "stable_id": row.get("stable_id", ""),
+            "value": row.get("value", ""),
         })
     return out
 
 
 @dataclass
 class Observation:
-    """One pass: frame (or None), changed block origins, fused elements, error."""
+    """One pass: frame (or None), changed blocks, elements, identity metadata.
+
+    ``excluded`` and ``excluded_windows`` record the overlay/DLP regions and
+    window ids that were masked out of the frame and element table, so a
+    receipt or audit can prove the overlay never entered the observation.
+    """
 
     frame: bytes | None
     width: int
@@ -85,6 +173,12 @@ class Observation:
     changed: list[tuple[int, int]]
     elements: list[Element]
     error: str | None = None
+    window: WindowIdentity | None = None
+    seq: int = 0
+    frame_sha256: str = ""
+    captured_at_ms: int = 0
+    excluded: tuple[Rect, ...] = ()
+    excluded_windows: tuple[str, ...] = ()
 
     def summary(self, max_elements: int = 10) -> str:
         """One compact line: size, changed count, top elements, error if any."""
@@ -102,6 +196,19 @@ class Observation:
             parts.append("error: " + " ".join(str(self.error).split()))
         return " | ".join(parts)
 
+    def screenshot_metadata(self) -> dict:
+        """Serializable capture metadata: counts plus excluded overlay regions."""
+        return {
+            "width": self.width,
+            "height": self.height,
+            "changed_count": len(self.changed),
+            "element_count": len(self.elements),
+            "excluded_windows": list(self.excluded_windows),
+            "excluded_regions": [
+                {"x": r.x, "y": r.y, "w": r.w, "h": r.h} for r in self.excluded
+            ],
+        }
+
 
 class Observer:
     """Composes capture, UIA, DOM and pixel into one Observation per pass.
@@ -112,17 +219,28 @@ class Observer:
     dump rows; ``dom`` needs a ``snapshot()`` returning DOM rows. Both default
     to None: a channel that is not wired in is simply skipped, so tests never
     reach PowerShell or the OS.
+
+    ``exclude`` holds explicit rectangles (Savvy's own surface, password
+    managers, DLP regions); ``exclude_windows`` holds overlay window objects
+    (``bounds`` plus optional ``window_id``/``visible``/``excluded_from_capture``)
+    or equivalent dicts. Both are masked from the frame, skipped by the diff
+    and removed from the fused element table.
     """
 
     def __init__(self, capture=None, uia=None, dom=None,
                  width: int = DEFAULT_WIDTH, height: int = DEFAULT_HEIGHT,
-                 exclude=()):
+                 exclude=(), exclude_windows=(), clock=None, window_probe=None):
         self.width = int(width)
         self.height = int(height)
-        self.exclude = _rects(exclude)
+        windows = _windows(exclude_windows)
+        self.exclude = _rects(exclude) + tuple(rect for rect, _ in windows)
+        self.excluded_windows = tuple(window_id for _, window_id in windows)
         self._capture_fn = capture
         self._uia_fn = uia
         self._dom = dom
+        self._clock = clock if clock is not None else SystemClock()
+        self._window_probe = window_probe
+        self._seq = 0
         self.last_frame: bytes | None = None
         self.last_observation: Observation | None = None
 
@@ -146,7 +264,8 @@ class Observer:
             if len(data) != self.width * self.height:
                 raise ValueError(
                     f"returned {len(data)} bytes, expected {self.width * self.height}")
-            frame = data
+            frame = _mask_excluded(data, self.width, self.height,
+                                   self.exclude, self.last_frame)
         except Exception as exc:  # fail closed: a source never takes the pass down
             errors.append(_error("capture", exc))
 
@@ -185,13 +304,54 @@ class Observer:
                 elements = fuse(*tables)
             except Exception as exc:  # fuse is pure, but a pass never raises
                 errors.append(_error("fuse", exc))
+        if self.exclude:
+            elements = [e for e in elements if not _bounds_inside(e.bounds, self.exclude)]
+
+        self._seq += 1
+        frame_sha256 = (hashlib.sha256(frame).hexdigest()
+                        if frame is not None else "")
+        captured_at_ms = 0
+        try:
+            captured_at_ms = int(self._clock.now_ms())
+        except Exception as exc:
+            errors.append(_error("clock", exc))
+        window = None
+        if self._window_probe is not None:
+            try:
+                window = self._read_window()
+            except Exception as exc:
+                errors.append(_error("window", exc))
 
         observation = Observation(frame=frame, width=self.width,
                                   height=self.height, changed=changed,
                                   elements=elements,
-                                  error="; ".join(errors) or None)
+                                  error="; ".join(errors) or None,
+                                  window=window, seq=self._seq,
+                                  frame_sha256=frame_sha256,
+                                  captured_at_ms=captured_at_ms,
+                                  excluded=self.exclude,
+                                  excluded_windows=self.excluded_windows)
         self.last_observation = observation
         return observation
+
+    def _read_window(self) -> WindowIdentity | None:
+        probe = self._window_probe
+        if callable(probe):
+            raw = probe()
+        else:
+            raw = probe.snapshot()
+        if raw is None or isinstance(raw, WindowIdentity):
+            return raw
+        if isinstance(raw, dict):
+            return WindowIdentity(
+                app_id=str(raw.get("app_id", "")),
+                pid=int(raw.get("pid", 0) or 0),
+                window_id=str(raw.get("window_id", "")),
+                title_sha256=str(raw.get("title_sha256", "")),
+                origin=str(raw.get("origin", "")),
+            )
+        raise TypeError(
+            f"window_probe returned {type(raw).__name__}, expected WindowIdentity")
 
     def element_table(self) -> set[int]:
         """Fused refs from the last observation (empty before the first pass)."""

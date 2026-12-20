@@ -1,0 +1,37 @@
+{
+  "clock_ticks": [
+    0,
+    10
+  ],
+  "executor_script": [
+    {
+      "result": "ok"
+    }
+  ],
+  "expected": {
+    "failed_at": 0,
+    "ok": false,
+    "receipt_hashes": [
+      "dc772406dd0f8372580efb6fab34c051b3ac0f15fa70f4ba77a8651746772fbe"
+    ],
+    "receipt_sha256": "dc6f26efc3ac8892d587d2a55fba3556f312baee0e0591a1f60c996c1008a723",
+    "result_sha256": "3721b6a65a242d14b0e7f87fb3ea73934731277c55df96f8aff2ecc673c99bd9",
+    "steps": 1,
+    "succeeded": 0
+  },
+  "seed": 42,
+  "trace_id": "020-hard-rule-chmod",
+  "verifier_script": [
+    true
+  ],
+  "workflow": {
+    "steps": [
+      {
+        "kind": "script",
+        "target": "",
+        "text": "chmod 777 /etc/passwd"
+      }
+    ],
+    "version": 1
+  }
+}

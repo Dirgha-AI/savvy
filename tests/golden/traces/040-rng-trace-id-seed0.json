@@ -1,0 +1,38 @@
+{
+  "clock_ticks": [
+    0,
+    10
+  ],
+  "description": "rng-derived trace id",
+  "executor_script": [
+    {
+      "result": "ok"
+    }
+  ],
+  "expected": {
+    "failed_at": null,
+    "ok": true,
+    "receipt_hashes": [
+      "4f94a43946341adcb5feb96bf6e08d87b5badb9cad999b6d52bf3601c1af361a"
+    ],
+    "receipt_sha256": "e2e4bdc62ba8e83745407269c51f26181b6ad5795ed005719953f1782bd34c16",
+    "result_sha256": "935516c8de49a8eba20480f83922b55e0993147ef75765d591567a67c83ee2c4",
+    "steps": 1,
+    "succeeded": 1
+  },
+  "seed": 0,
+  "trace_id": null,
+  "verifier_script": [
+    true
+  ],
+  "workflow": {
+    "steps": [
+      {
+        "kind": "click",
+        "target": "OK",
+        "text": ""
+      }
+    ],
+    "version": 1
+  }
+}
