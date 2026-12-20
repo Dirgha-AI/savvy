@@ -14,7 +14,7 @@ before large changes.
 | You want to… | Start here |
 |---|---|
 | **Report a bug** | Open an issue with what you ran, what happened, what you expected, the platform, and the smallest input that reproduces it. If a receipt, log or trace shows it, attach it with secrets redacted. |
-| **Improve docs** | `README.md`, `docs/` (start with `docs/architecture.md`) and the doc table in the README. Docs changes are real contributions. See `AGENTS.md` for style rules. |
+| **Improve docs** | `README.md`, `docs/` (start with `docs/architecture.md`) and the doc table in the README. Docs changes are real contributions. |
 | **Write a driver for a platform** | Drivers sit behind injected transports: Windows UIA, macOS AX, Linux AT-SPI, Android ADB and iOS WDA are in-tree; browser DOM/CDP/extension paths exist. A new driver should be mock-tested and needs no real device to land. |
 | **Contribute a dataset recipe** | `datasets/README.md`, the licence-tagged catalogs in `catalogs/`, and the evaluation helpers in `modal/`. Record the licence of every source. |
 | **Add evaluations** | `docs/evaluation.md`, `docs/benchmarks.md`, the test guide in `docs/testing.md` and the harnesses under `modal/`. An eval is only useful with its receipt and its baseline. |

@@ -182,7 +182,6 @@ Savant did the work.
 | [`SECURITY.md`](https://github.com/Dirgha-AI/savvy/blob/main/SECURITY.md) | Threat model, invariants, limitations and reporting |
 | [`RELEASE.md`](https://github.com/Dirgha-AI/savvy/blob/main/RELEASE.md) | Release build, tag, assets and PyPI steps |
 | [`CHANGELOG.md`](https://github.com/Dirgha-AI/savvy/blob/main/CHANGELOG.md) | Release notes |
-| [`AGENTS.md`](https://github.com/Dirgha-AI/savvy/blob/main/AGENTS.md) | Guide for coding agents working in this repository |
 | [`schema/receipt.schema.json`](https://github.com/Dirgha-AI/savvy/blob/main/schema/receipt.schema.json) | Published receipt contract |
 | [`examples/README.md`](https://github.com/Dirgha-AI/savvy/blob/main/examples/README.md) | Runnable embedding and custom-plug examples |
 | [`extension/README.md`](https://github.com/Dirgha-AI/savvy/blob/main/extension/README.md) | Optional Chrome extension bridge |
