@@ -28,6 +28,8 @@ from savvy.privacy import (  # noqa: E402
     redact_payload,
 )
 from savvy.receipts import ReceiptLog, verify  # noqa: E402
+from savvy.identity_gate import IdentityVerdict  # noqa: E402
+from savvy.readback import ReadBackSnapshot, ReadBackSpec, WriteReadBack  # noqa: E402
 from savvy.vault import (  # noqa: E402
     EncryptedFileVault,
     InMemoryVault,
@@ -73,6 +75,62 @@ class FakeExecutor:
         if self.error is not None:
             raise self.error
         return "ok"
+
+
+class VaultFakeClock:
+    """Deterministic clock for the read-back poller."""
+
+    def __init__(self, now=0):
+        self.now = now
+
+    def now_ms(self):
+        return self.now
+
+
+class VaultFakeSleeper:
+    def __init__(self, clock):
+        self.clock = clock
+
+    def sleep_ms(self, ms):
+        self.clock.now += ms
+
+
+class VaultFakeProbe:
+    """First capture is the before state, later captures show a change."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def capture(self, action, element):
+        self.calls += 1
+        frame = "frame-a" if self.calls == 1 else "frame-b"
+        return ReadBackSnapshot(window_key="win-1", frame_sha256=frame,
+                                target_present=True, target_enabled=True,
+                                target_value=None, captured_at_ms=1000 + self.calls)
+
+
+class OkIdentityGate:
+    """Stub gate: vault tests focus on scoping, identity is asserted elsewhere."""
+
+    def verify(self, planned_context):
+        return IdentityVerdict(ok=True, reason_code="ok", detail="stubbed",
+                               confidence=1.0)
+
+
+def live_plugs():
+    """identity gate + read-back plugs required for live writes."""
+    clock = VaultFakeClock()
+    return {
+        "identity_gate": OkIdentityGate(),
+        "readback": WriteReadBack(
+            VaultFakeProbe(), clock=clock, sleeper=VaultFakeSleeper(clock),
+            default_spec=ReadBackSpec(kind="state_changed")),
+    }
+
+
+def PLANNED():
+    # An opaque context: the stub identity gate only checks presence.
+    return object()
 
 
 class FakeTransport:
@@ -316,10 +374,11 @@ class ActuatorSecretTests(unittest.TestCase):
     def test_domain_scoped_typing_allowed(self):
         executor = FakeExecutor()
         actuator = Actuator(self.receipts, mode=ActuationMode.DRIVE,
-                            executor=executor, vault=self.vault)
+                            executor=executor, vault=self.vault,
+                            **live_plugs())
         outcome = actuator.act(
             Action(kind="type", text="{{secret:bank_password}}"),
-            None, None, scope=ALLOWED_SCOPE,
+            None, None, scope=ALLOWED_SCOPE, planned_context=PLANNED(),
         )
         self.assertEqual(outcome.status, "executed")
         self.assertEqual(executor.calls, [f"input text '{SECRET}'"])
@@ -332,10 +391,11 @@ class ActuatorSecretTests(unittest.TestCase):
     def test_scope_mapping_accepted(self):
         executor = FakeExecutor()
         actuator = Actuator(self.receipts, mode=ActuationMode.DRIVE,
-                            executor=executor, vault=self.vault)
+                            executor=executor, vault=self.vault,
+                            **live_plugs())
         outcome = actuator.act(
             Action(kind="type", text="{{secret:bank_password}}"),
-            None, None,
+            None, None, planned_context=PLANNED(),
             scope={"domain": "bank.example", "app": "browser",
                    "target": "login-password"},
         )
@@ -353,10 +413,11 @@ class ActuatorSecretTests(unittest.TestCase):
             with self.subTest(scope=scope):
                 executor = FakeExecutor()
                 actuator = Actuator(self.receipts, mode=ActuationMode.DRIVE,
-                                    executor=executor, vault=self.vault)
+                                    executor=executor, vault=self.vault,
+                                    **live_plugs())
                 outcome = actuator.act(
                     Action(kind="type", text="{{secret:bank_password}}"),
-                    None, None, scope=scope,
+                    None, None, scope=scope, planned_context=PLANNED(),
                 )
                 self.assertEqual(outcome.status, "blocked")
                 self.assertIn("secret denied", outcome.reason)
@@ -368,10 +429,11 @@ class ActuatorSecretTests(unittest.TestCase):
     def test_unknown_handle_fails_closed(self):
         executor = FakeExecutor()
         actuator = Actuator(self.receipts, mode=ActuationMode.DRIVE,
-                            executor=executor, vault=self.vault)
+                            executor=executor, vault=self.vault,
+                            **live_plugs())
         outcome = actuator.act(
             Action(kind="type", text="{{secret:does_not_exist}}"),
-            None, None, scope=ALLOWED_SCOPE,
+            None, None, scope=ALLOWED_SCOPE, planned_context=PLANNED(),
         )
         self.assertEqual(outcome.status, "blocked")
         self.assertIn("unknown secret handle", outcome.reason)
@@ -383,10 +445,10 @@ class ActuatorSecretTests(unittest.TestCase):
     def test_missing_vault_fails_closed(self):
         executor = FakeExecutor()
         actuator = Actuator(self.receipts, mode=ActuationMode.DRIVE,
-                            executor=executor)
+                            executor=executor, **live_plugs())
         outcome = actuator.act(
             Action(kind="type", text="{{secret:bank_password}}"),
-            None, None, scope=ALLOWED_SCOPE,
+            None, None, scope=ALLOWED_SCOPE, planned_context=PLANNED(),
         )
         self.assertEqual(outcome.status, "blocked")
         self.assertIn("secret denied", outcome.reason)
@@ -397,7 +459,7 @@ class ActuatorSecretTests(unittest.TestCase):
         actuator = Actuator(self.receipts, executor=executor, vault=self.vault)
         outcome = actuator.act(
             Action(kind="type", text="{{secret:bank_password}}"),
-            None, None, scope=ALLOWED_SCOPE,
+            None, None, scope=ALLOWED_SCOPE, planned_context=PLANNED(),
         )
         self.assertEqual(outcome.status, "dry_run")
         self.assertEqual(executor.calls, [])
@@ -407,10 +469,11 @@ class ActuatorSecretTests(unittest.TestCase):
     def test_executor_error_redacts_secret(self):
         executor = FakeExecutor(error=RuntimeError(f"failed typing {SECRET}"))
         actuator = Actuator(self.receipts, mode=ActuationMode.DRIVE,
-                            executor=executor, vault=self.vault)
+                            executor=executor, vault=self.vault,
+                            **live_plugs())
         outcome = actuator.act(
             Action(kind="type", text="{{secret:bank_password}}"),
-            None, None, scope=ALLOWED_SCOPE,
+            None, None, scope=ALLOWED_SCOPE, planned_context=PLANNED(),
         )
         self.assertEqual(outcome.status, "blocked")
         self.assertNotIn(SECRET, outcome.reason)
@@ -420,15 +483,16 @@ class ActuatorSecretTests(unittest.TestCase):
     def test_placeholder_in_target_or_non_type_action_denied(self):
         executor = FakeExecutor()
         actuator = Actuator(self.receipts, mode=ActuationMode.DRIVE,
-                            executor=executor, vault=self.vault)
+                            executor=executor, vault=self.vault,
+                            **live_plugs())
         target_outcome = actuator.act(
             Action(kind="type", text="hello", target="{{secret:bank_password}}"),
-            None, None, scope=ALLOWED_SCOPE,
+            None, None, scope=ALLOWED_SCOPE, planned_context=PLANNED(),
         )
         self.assertEqual(target_outcome.status, "blocked")
         script_outcome = actuator.act(
             Action(kind="script", text="{{secret:bank_password}}"),
-            None, None, scope=ALLOWED_SCOPE,
+            None, None, scope=ALLOWED_SCOPE, planned_context=PLANNED(),
         )
         self.assertEqual(script_outcome.status, "blocked")
         self.assertEqual(executor.calls, [])
@@ -486,13 +550,15 @@ class RedactionBoundaryTests(unittest.TestCase):
             planner=planner,
             actuator_executor=executor,
             vault=self.vault,
+            identity_gate=OkIdentityGate(),
+            readback=live_plugs()["readback"],
         )
         self.assertIn("vault", savvy.component_names())
         savvy.decide(f"use {SECRET} now")
         savvy.plan(f"type {SECRET} then {{{{secret:bank_password}}}}")
         outcome = savvy.act(
             Action(kind="type", text="{{secret:bank_password}}"),
-            scope=ALLOWED_SCOPE,
+            scope=ALLOWED_SCOPE, planned_context=PLANNED(),
         )
         self.assertEqual(outcome.status, "executed")
         self.assertEqual(executor.calls, [f"input text '{SECRET}'"])
@@ -594,11 +660,11 @@ class VaultPlugTests(unittest.TestCase):
         executor = FakeExecutor()
         actuator = Actuator(
             ReceiptLog(self.path), mode=ActuationMode.DRIVE,
-            executor=executor, vault=vault,
+            executor=executor, vault=vault, **live_plugs(),
         )
         allowed = actuator.act(
             Action(kind="type", text="{{secret:custom}}"), None, None,
-            scope=SecretScope(domain="custom.example"),
+            scope=SecretScope(domain="custom.example"), planned_context=PLANNED(),
         )
         self.assertEqual(allowed.status, "executed")
         self.assertEqual(executor.calls, [f"input text '{SECRET}'"])
@@ -606,7 +672,7 @@ class VaultPlugTests(unittest.TestCase):
 
         blocked = actuator.act(
             Action(kind="type", text="{{secret:custom}}"), None, None,
-            scope=SecretScope(domain="other.example"),
+            scope=SecretScope(domain="other.example"), planned_context=PLANNED(),
         )
         self.assertEqual(blocked.status, "blocked")
         self.assertEqual(len(executor.calls), 1)

@@ -1,0 +1,46 @@
+{
+  "clock_ticks": [
+    0,
+    10,
+    20,
+    30
+  ],
+  "executor_script": [
+    {
+      "result": "ok"
+    }
+  ],
+  "expected": {
+    "failed_at": 1,
+    "ok": false,
+    "receipt_hashes": [
+      "97faae0e5ec5c0e0be4b2be8fb99b463b246cfe1207fba99eca67180f156eea3",
+      "d26b0120b4711e02797aec1ad56fd65d69e91fbbefffcee37cf0eccc21071978"
+    ],
+    "receipt_sha256": "4ac68930d5aad0a7765a74d6a9c2ab9c7c7d8eb615bc4f3dd91e8ef7a6c97d85",
+    "result_sha256": "fa8e80dcfbe69e1daa8fee0c59d9ec38070e6a9bfbf013cd51d7ad654ab45f08",
+    "steps": 2,
+    "succeeded": 1
+  },
+  "seed": 42,
+  "trace_id": "046-confirm-approved-then-block",
+  "verifier_script": [
+    true
+  ],
+  "workflow": {
+    "steps": [
+      {
+        "approved": true,
+        "kind": "click",
+        "target": "element",
+        "text": "delete file"
+      },
+      {
+        "kind": "script",
+        "target": "",
+        "text": "sudo rm -rf /"
+      }
+    ],
+    "version": 1
+  }
+}
