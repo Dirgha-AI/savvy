@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+
 ## [Unreleased] - 2026-12-19
 
 ### Added
@@ -26,6 +27,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+
+- Phone executor plugs: `phone/android-adb` (`AndroidPhoneExecutor`) and `phone/ios-wda`
+  (`WdaPhoneExecutor`) wrap injectable ADB/WDA transports with gate-first dispatch, dry-run
+  default, typed `timeout`/`device_absent`/`error` outcomes, hash-only receipts and
+  content-addressed screenshot/UI-dump/page-source artifacts. Selector-free element targeting
+  resolves names, refs or normalized coordinates; 5 Android + 3 iOS fixture tasks cover
+  observe, tap, swipe, type, keyevent, screenshot and app launch.
+- `AndroidDriver` adds `tap_pixels`, `keyevent` and validated `launch`; `WdaClient` adds
+  `tap_point`, validated `launch_app` and `parse_source_elements`.
 
 - Deterministic prompt-injection and bot-block/captcha judge (`savvy.judge`) with fixed
   reason codes, bounded redacted excerpts, an optional model hook that cannot clear

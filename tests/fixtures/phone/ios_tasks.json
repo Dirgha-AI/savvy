@@ -1,0 +1,37 @@
+{
+  "platform": "ios",
+  "source_fixture": "ios_source.xml",
+  "screenshot_fixture": "screenshot.png",
+  "tasks": [
+    {
+      "id": "ios-observe-tap-general",
+      "description": "Observe the page source, then tap General by name.",
+      "steps": [
+        {"kind": "observe"},
+        {"kind": "tap", "target": "General"}
+      ],
+      "expect_statuses": ["executed", "executed"],
+      "expect_paths": ["/source", "/wda/tap/0"]
+    },
+    {
+      "id": "ios-focus-search-type",
+      "description": "Focus the Search field by name and type a query.",
+      "steps": [
+        {"kind": "type", "text": "weather", "target": "Search"}
+      ],
+      "expect_statuses": ["executed"],
+      "expect_paths": ["/source", "/wda/tap/0", "/wda/keys"]
+    },
+    {
+      "id": "ios-swipe-screenshot-launch",
+      "description": "Swipe, capture a screenshot artifact, and launch an app.",
+      "steps": [
+        {"kind": "swipe", "target": "500,800,500,200,300"},
+        {"kind": "screenshot"},
+        {"kind": "launch", "text": "com.apple.Preferences"}
+      ],
+      "expect_statuses": ["executed", "executed", "executed"],
+      "expect_paths": ["/window/size", "/wda/dragfromandto", "/screenshot", "/wda/apps/launch"]
+    }
+  ]
+}

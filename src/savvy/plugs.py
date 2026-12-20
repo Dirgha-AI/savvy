@@ -223,6 +223,18 @@ def _browser_cdp_executor(*args, **kwargs):
     return BrowserExecutor(*args, **kwargs)
 
 
+def _phone_adb(*args, **kwargs):
+    from .phone_executor import AndroidPhoneExecutor
+
+    return AndroidPhoneExecutor(*args, **kwargs)
+
+
+def _phone_wda(*args, **kwargs):
+    from .phone_executor import WdaPhoneExecutor
+
+    return WdaPhoneExecutor(*args, **kwargs)
+
+
 #: ``(kind, name, lazy factory)`` for the built-ins that exist today.
 _BUILTINS = (
     ("decider", "rules", _rules_decider),
@@ -232,6 +244,8 @@ _BUILTINS = (
     ("driver", "uia", _uia_driver),
     ("exec", "cli-hub", _cli_hub_executor),
     ("browser-executor", "cdp", _browser_cdp_executor),
+    ("phone", "android-adb", _phone_adb),
+    ("phone", "ios-wda", _phone_wda),
     ("vault", "memory", _vault_memory),
     ("vault", "file-encrypted", _vault_file_encrypted),
     ("desktop", "auto", _desktop_auto),

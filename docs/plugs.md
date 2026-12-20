@@ -47,8 +47,9 @@ registry.describe()         # {'stt': ['word-count']}
 registry.unregister("stt", "word-count")               # True if it existed
 
 default_registry()  # decider/rules, stt/faster-whisper, tts/phonon-31m,
-                    # driver/uia, exec/cli-hub, browser-executor/cdp, vault/memory,
-                    # vault/file-encrypted, desktop/* - all lazy
+                    # driver/uia, exec/cli-hub, phone/android-adb, phone/ios-wda,
+                    # browser-executor/cdp, vault/memory, vault/file-encrypted,
+                    # desktop/* - all lazy
 register_entry_points(registry)  # add installed savvy.plug.<kind> entry points
 ```
 
@@ -84,6 +85,7 @@ tree.
 | `identity` | `savvy.identity_gate.ContextProvider` (`snapshot(timeout_ms=500) -> FreshEvidence`) | `ObservationContextProvider` (observer + window probe) | `src/savvy/identity_gate.py` |
 | `readback` | `savvy.readback.ReadBackProbe` (`capture(action, element) -> ReadBackSnapshot`) | `WriteReadBack` (polling engine over a probe) | `src/savvy/readback.py` |
 | `executor` | `savvy.actuator.DeviceExecutor` (`run(command) -> str`) | none in-tree - `Actuator` dispatches to it | `src/savvy/actuator.py` |
+| `phone` | `savvy.phone_executor` (`act(action, approval) -> PhoneOutcome`) | `phone/android-adb` -> `AndroidPhoneExecutor`; `phone/ios-wda` -> `WdaPhoneExecutor` | `src/savvy/phone_executor.py` |
 | `vault` | `savvy.vault.SecretVault` (`names()`, `resolve(name, scope=, action=) -> str`) | `vault/memory` -> `InMemoryVault`; `vault/file-encrypted` -> `EncryptedFileVault` | `src/savvy/vault.py` |
 | `desktop` | `savvy.desktop.DesktopExecutor` (`capabilities()`, `observe()`, `locate()`, `act()`, `readback()`) | `desktop/fake` -> `FakeDesktopExecutor`; `desktop/auto` -> `AutoDesktopExecutor`; `desktop/windows-uia` -> `WindowsUiaExecutor`; `desktop/macos-ax` -> `MacosAxExecutor`; `desktop/linux-atspi` -> `LinuxAtspiExecutor`; `desktop/pyautogui` -> `PyAutoGuiExecutor` | `src/savvy/desktop.py` |
 | `probe` | `savvy.envrisk.StateProbe` (`state() -> State`) | none in-tree - a sandbox implements it | `src/savvy/envrisk.py` |
@@ -92,6 +94,12 @@ tree.
 | `clock` | `savvy.clock.Clock` (`now_ms() -> int`, `monotonic_ns() -> int`) | `SystemClock`, `FakeClock` | `src/savvy/clock.py` |
 | `rng` | `savvy.clock.Rng` (`randbytes(n) -> bytes`) | `SystemRng`, `SeededRng` | `src/savvy/clock.py` |
 | `sleeper` | `savvy.clock.Sleeper` (`sleep_ms(n) -> None`) | `SystemSleeper`, `FakeSleeper` | `src/savvy/clock.py` |
+
+The `phone/android-adb` and `phone/ios-wda` factories take the transport as
+their first argument (`AdbRunner` / `HttpTransport`), plus optional `serial`,
+`session_id`, `receipts`, `mode` and `artifact_store` keyword arguments. With no
+transport they build the lazy defaults (`SubprocessAdbRunner`, `UrllibTransport`),
+which stay inert until a live action dispatches. Dry-run is the default mode.
 
 There is a second, injection-only route: `savvy.api.Savvy` takes plugs directly
 as constructor arguments (`decider`, `judge`, `observer`, `planner`, `actuator_executor`,
