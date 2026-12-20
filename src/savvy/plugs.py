@@ -157,6 +157,16 @@ def _cli_hub_executor(*args, **kwargs):
     return CliHubExecutor(*args, **kwargs)
 
 
+def _vault_memory(*args, **kwargs):
+    from .vault import InMemoryVault
+
+    return InMemoryVault(*args, **kwargs)
+
+
+def _vault_file_encrypted(*args, **kwargs):
+    from .vault import EncryptedFileVault
+
+    return EncryptedFileVault(*args, **kwargs)
 def _desktop_fake(*args, **kwargs):
     from .desktop import FakeDesktopExecutor
 
@@ -200,6 +210,8 @@ _BUILTINS = (
     ("tts", "phonon-31m", _phonon_tts),
     ("driver", "uia", _uia_driver),
     ("exec", "cli-hub", _cli_hub_executor),
+    ("vault", "memory", _vault_memory),
+    ("vault", "file-encrypted", _vault_file_encrypted),
     ("desktop", "auto", _desktop_auto),
     ("desktop", "fake", _desktop_fake),
     ("desktop", "linux-atspi", _desktop_linux_atspi),

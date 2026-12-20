@@ -106,6 +106,15 @@ and `{"a": [{"ok": 1}, {"password": ...}]}` names `a[1].password`. The walk is b
 (`_MAX_DEPTH = 8`, `_MAX_NODES = 10_000`): beyond those caps the payload is truncated
 rather than rejected. These cases are pinned in `tests/test_receipts_nested.py`.
 
+A receipt log can also be bound to a secret vault or iterable
+(`ReceiptLog(path, secrets=vault)` or `log.bind_secrets(vault)`). In that mode `append`
+walks the payload and rejects any string key or value containing a known secret value with
+`receipt payload value forbidden (no media/secrets in receipts)`; the error message never
+echoes the secret. `Savvy(..., vault=...)` binds the vault to the receipt log it is given.
+Actuator receipts keep only `command_sha256` of the masked command (a `{{secret:name}}`
+placeholder is shown as `[SECRET]` in `ActOutcome.command`), and executor error reasons are
+scrubbed before they enter an outcome or receipt.
+
 The Rust boundary check is a substring scan over the serialized payload text, lowercased,
 using the same list:
 
@@ -425,10 +434,13 @@ deterministic traces; see `tests/golden/README.md`.
 - **Unsigned by default in v0.** Neither `receipts.py` nor `receipts.rs` signs v0
   records; there is no key material in the v0 receipt path.
 - **The payload filter is a boundary check, not encryption.** It inspects key names
-  (Python, bounded recursive walk) or the serialized payload text (Rust). Values are
-  neither inspected nor encrypted: a secret placed under an innocent key
-  (`{"note": "..."}`) passes, and the depth/node caps mean a forbidden key nested deep
-  enough is not seen. Do not put sensitive values in receipts at all.
+  (Python, bounded recursive walk) or the serialized payload text (Rust). Unless a vault
+  or secret iterable is bound to `ReceiptLog`, values are neither inspected nor encrypted:
+  a secret placed under an innocent key (`{"note": "..."}`) passes, and the depth/node
+  caps mean a forbidden key nested deep enough is not seen. Even with secrets bound, only
+  values the vault exposes to the redactor can be matched. Do not put sensitive values in
+  receipts at all; pass `{{secret:name}}` handles through plans and resolve them only at
+  the actuator boundary.
 - **`verify` checks the chain, not the shape.** It does not enforce the schema or the
   payload filter; run `validate_chain` for that. The Rust `open` also trusts the last line
   of an existing file when resuming, so verify first.

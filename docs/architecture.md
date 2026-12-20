@@ -69,7 +69,7 @@ Paths below are relative to the repository root. Sibling documents:
 | Skills | - | `src/savvy/skills.py`, `src/savvy/skill_conformance.py` | Discovery, frontmatter parsing and intent matching for `SKILL.md` directories; conformance-gated skill registry. | Loading one skill is fail-closed; bulk discovery is fail-soft and skips malformed skills; a skill is exposed only after its conformance task passes. |
 | Macros | - | `src/savvy/macros.py` | Named app workflows made of macro steps, validation, routing, success statistics, stable JSON persistence, replay planning. | Executes nothing itself. |
 | App map | - | `src/savvy/app_map.py` | Per-app operation map (open a page, search, complete a booking) with round-0 routing before any vision call and mining from recorded sequences. | Executes nothing itself; operations persist as stable JSON. |
-| Privacy | - | `src/savvy/privacy.py` | Identifier redaction (e-mail, card, phone, Aadhaar, PAN, OTP, secret assignments) before text is stored or logged. | Fixed order so the most specific pattern wins; redaction is idempotent. |
+| Privacy | - | `src/savvy/privacy.py`, `src/savvy/vault.py` | Identifier redaction (e-mail, card, phone, Aadhaar, PAN, OTP, secret assignments), known-secret scrubbing and JSON-like payload redaction; pluggable secret vault with `{{secret:name}}` handles resolved only at the actuator boundary under domain/app/target/action scope. | Fixed order so the most specific pattern wins; redaction is idempotent; unknown or out-of-scope handles fail closed without leaking values. |
 | Overlay / HUD | - | `src/savvy/overlay.py`, `shell/overlay.html` | Loopback-only HTML/canvas HUD with status, current step, action highlight and accessible approval prompt; pluggable pending-approval store; receipt-backed decisions; capture exclusion via `OverlayWindow`. | Loopback binding only; only `human` input can approve; overlay bounds are masked from observation frames/diffs/elements and recorded in metadata. |
 | Env risk | `rust/src/sha256.rs` (hashing only) | `src/savvy/envrisk.py`, `src/savvy/envrisk_runner.py` | Consequence-grounded effect detection: snapshot a sandbox, diff before/after, turn effects into gate labels; bounded episode runner. | Stdlib-only and VM-free; labels come from observed effects, not opinion. |
 | Conformance | - | `src/savvy/conformance.py` | Runs sealed task directories: baseline program, broken control, evaluator subprocess with an allowlisted environment. | A non-conformant task is never run; the evaluator runs without a shell and with keys/tokens dropped. |
@@ -135,6 +135,11 @@ Notes:
 - `Actuator.act` appends a receipt on every return path, including blocked and failed
   paths. Receipts carry timings, status, kind, mode, `command_sha256`, verdict flag and a
   fixed reason code, never raw action text, targets or exception messages.
+- `{{secret:name}}` placeholders in `Action.text` are resolved by the optional `vault`
+  plug only after the gate, mode and verifier pass, using the `scope` passed to `act`
+  (domain/app/target) and the action kind. Unknown or malformed handles, a missing vault
+  or a scope mismatch block the step. Outcomes and receipts carry the masked command
+  (`[SECRET]`), never the resolved value.
 - A missing executor in a live mode is denied and raises `ActuationDenied` after
   recording the blocked outcome. An executor exception becomes a blocked, receipted
   outcome.
@@ -434,6 +439,7 @@ asserted: each table row points at a receipt in `modal/receipts/` or `datasets/`
 | Skills load strictly one at a time, leniently in bulk | `tests/test_skills.py`, `tests/test_skill_conformance.py` |
 | Macros and app map persist and execute nothing | `tests/test_macros.py`, `tests/test_app_map.py` |
 | Privacy redaction is ordered and idempotent | `tests/test_privacy.py` |
+| Secrets stay behind vault handles and scoped typing | `tests/test_vault.py` |
 | Env-risk labels come from observed effects | `tests/test_envrisk.py`, `tests/test_envrisk_runner.py` |
 | Conformance requires baseline pass and broken-control failure | `tests/test_conformance.py` |
 | Benchmark replay is deterministic and the regression gate fails closed | `tests/test_benchmark.py` |

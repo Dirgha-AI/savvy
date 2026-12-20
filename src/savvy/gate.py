@@ -320,10 +320,17 @@ def secret_exfiltration_reason(text: str) -> str | None:
 
 
 def is_credential_text(text: str) -> bool:
-    """True if text looks like a credential that must never be typed by an agent."""
+    """True if text looks like a credential that must never be typed by an agent.
+
+    Secret placeholders (``{{secret:name}}``) are handles, not credentials: the
+    vault resolves them only at the actuator boundary under a scope. Literal
+    credential words outside a placeholder still block.
+    """
     if not isinstance(text, str) or not text:
         return False
-    low = _normalise(text)
+    from .vault import strip_placeholders
+
+    low = _normalise(strip_placeholders(text))
     if _CREDENTIAL_RE.search(low):
         return True
     return any(pat.search(low) for pat in _SECRET_VALUE_PATTERNS)

@@ -47,7 +47,8 @@ registry.describe()         # {'stt': ['word-count']}
 registry.unregister("stt", "word-count")               # True if it existed
 
 default_registry()  # decider/rules, stt/faster-whisper, tts/phonon-31m,
-                    # driver/uia, exec/cli-hub, desktop/* - all lazy
+                    # driver/uia, exec/cli-hub, vault/memory,
+                    # vault/file-encrypted, desktop/* - all lazy
 register_entry_points(registry)  # add installed savvy.plug.<kind> entry points
 ```
 
@@ -81,6 +82,7 @@ tree.
 | `identity` | `savvy.identity_gate.ContextProvider` (`snapshot(timeout_ms=500) -> FreshEvidence`) | `ObservationContextProvider` (observer + window probe) | `src/savvy/identity_gate.py` |
 | `readback` | `savvy.readback.ReadBackProbe` (`capture(action, element) -> ReadBackSnapshot`) | `WriteReadBack` (polling engine over a probe) | `src/savvy/readback.py` |
 | `executor` | `savvy.actuator.DeviceExecutor` (`run(command) -> str`) | none in-tree - `Actuator` dispatches to it | `src/savvy/actuator.py` |
+| `vault` | `savvy.vault.SecretVault` (`names()`, `resolve(name, scope=, action=) -> str`) | `vault/memory` -> `InMemoryVault`; `vault/file-encrypted` -> `EncryptedFileVault` | `src/savvy/vault.py` |
 | `desktop` | `savvy.desktop.DesktopExecutor` (`capabilities()`, `observe()`, `locate()`, `act()`, `readback()`) | `desktop/fake` -> `FakeDesktopExecutor`; `desktop/auto` -> `AutoDesktopExecutor`; `desktop/windows-uia` -> `WindowsUiaExecutor`; `desktop/macos-ax` -> `MacosAxExecutor`; `desktop/linux-atspi` -> `LinuxAtspiExecutor`; `desktop/pyautogui` -> `PyAutoGuiExecutor` | `src/savvy/desktop.py` |
 | `probe` | `savvy.envrisk.StateProbe` (`state() -> State`) | none in-tree - a sandbox implements it | `src/savvy/envrisk.py` |
 | `signer` | `savvy.receipt_v1.ReceiptSigner` (`public_key`, `key_id`, `sign(message) -> bytes`) | `Ed25519Signer` (stdlib reference; uses optional `receipts-ed25519` extra when installed) | `src/savvy/receipt_v1.py` |
@@ -91,15 +93,54 @@ tree.
 
 There is a second, injection-only route: `savvy.api.Savvy` takes plugs directly
 as constructor arguments (`decider`, `observer`, `planner`, `actuator_executor`,
-`verifier`, `memory`, `skills`, `approval`, `identity_gate`, `context_provider`,
-`readback`, `clock`, `sleeper`, alongside `config` and `receipts`).
-`None` means "not wired", `component_names()` lists what is wired, and the
-methods that need an absent plug fail closed instead of guessing. Use the
-registry when a product selects implementations by name at runtime; pass
+`verifier`, `memory`, `skills`, `approval`, `vault`, `identity_gate`,
+`context_provider`, `readback`, `clock`, `sleeper`, alongside `config` and
+`receipts`). `None` means "not wired", `component_names()` lists what is wired,
+and the methods that need an absent plug fail closed instead of guessing. Use
+the registry when a product selects implementations by name at runtime; pass
 arguments when it builds the object graph itself.
 
 Live writes fail closed unless an identity gate and a read-back probe are
 wired: see [identity-and-readback.md](identity-and-readback.md).
+
+## Secret vault plug
+
+Plans, prompts, logs and receipts carry secret **handles** such as
+`{{secret:bank_password}}`, never values. A vault plug stores the value with
+the domain/app/target/action scope where it may be used; `Actuator.act`
+resolves handles only at the actuator boundary, after the gate, mode and
+verifier allow the step. An unknown or malformed handle, a missing vault, or a
+scope mismatch blocks the step and writes a receipt without the value.
+
+```python
+from savvy.actuator import Actuator
+from savvy.gate import Action, ActuationMode
+from savvy.vault import InMemoryVault, SecretScope
+
+vault = InMemoryVault()
+vault.put("bank_password", "value-from-your-secret-store",
+          domains=("bank.example",), apps=("browser",),
+          targets=("login-password",), actions=("type",))
+
+actuator = Actuator(receipts, mode=ActuationMode.DRIVE,
+                    executor=executor, vault=vault)
+outcome = actuator.act(
+    Action(kind="type", text="{{secret:bank_password}}"),
+    None, None,
+    scope=SecretScope(domain="bank.example", app="browser",
+                      target="login-password"),
+)
+```
+
+`InMemoryVault` is process-local. `EncryptedFileVault(path, passphrase)` is an
+optional file-backed plug using stdlib PBKDF2/HMAC-SHA256 primitives for
+at-rest protection; it is not a substitute for an OS keychain. A third-party
+vault only needs `names()` and `resolve(name, *, scope=None, action="")`;
+redaction helpers (`privacy.known_secret_values`) use `values()` when present. Register a
+custom vault under the `vault` kind (`registry.register("vault", "my-store",
+MyVault)`) or pass it to `Savvy(..., vault=...)`. `tests/test_vault.py` is the
+reference for scoped typing, fail-closed unknown handles and redaction
+fixtures.
 
 ## Worked example
 
@@ -295,6 +336,9 @@ Rules:
   absent from `sys.modules` (`LAZY_MODULES` and
   `test_importing_plugs_does_not_import_heavy_modules` in
   `tests/test_plugs.py`).
+- **Scan serialized outputs for secrets.** Vault tests assert the secret value
+  is absent from prompt messages, receipts, error reasons, logs and screenshot
+  metadata, and present only in the executor call (`tests/test_vault.py`).
 - **Exercise the registry itself** for slug validation, `replace`, `unregister`,
   entry-point discovery and the thread-safety smoke - `tests/test_plugs.py` is
   the template.

@@ -45,11 +45,20 @@ from .identity_gate import (
     ContextProvider, IdentityGate, IdentityVerdict, TargetContext,
 )
 from .locate import Element
+from .privacy import known_secret_values, redact_for_model
 from .readback import (
     Clock, ReadBackResult, ReadBackSpec, SystemClock, WriteReadBack,
 )
 from .receipts import ReceiptLog, timing_payload
 from .click_verify import CompositeVerifier, GeometryVerifier, Verdict
+from .vault import (
+    SecretScope,
+    SecretVault,
+    SecretVaultError,
+    has_placeholder,
+    mask_placeholders,
+    resolve_text,
+)
 
 # Kinds rendered through the phone device layer instead of a script line.
 _TAP_KINDS = frozenset({"click", "tap"})
@@ -119,6 +128,8 @@ class Actuator:
                  mode: ActuationMode = ActuationMode.DRY_RUN,
                  executor: DeviceExecutor | None = None,
                  verifier: CompositeVerifier | None = None,
+                 vault: SecretVault | None = None,
+                 default_scope: SecretScope | dict[str, str] | None = None,
                  identity_gate: IdentityGate | None = None,
                  context_provider: ContextProvider | None = None,
                  readback: WriteReadBack | None = None,
@@ -129,6 +140,8 @@ class Actuator:
         self.executor = executor
         # Fail closed by default: geometry rejects anything not grounded.
         self.verifier = verifier if verifier is not None else CompositeVerifier(GeometryVerifier())
+        self.vault = vault
+        self.default_scope = SecretScope.coerce(default_scope)
         self.context_provider = context_provider
         if identity_gate is None and context_provider is not None:
             identity_gate = IdentityGate(context_provider)
@@ -141,6 +154,7 @@ class Actuator:
     def act(self, action: Action, element: Element | None,
             point: tuple[float, float] | None, width: int = 1080,
             height: int = 2400, approved: bool = False,
+            scope: SecretScope | dict[str, str] | None = None,
             planned_context: TargetContext | None = None,
             readback_spec: ReadBackSpec | None = None) -> ActOutcome:
         risk, decision, gate_reason = classify(action)
@@ -175,12 +189,44 @@ class Actuator:
                                     identity=identity,
                                     reason=f"target not verified: {verdict.reason}")
 
-        command = self._command(action, point, width, height)
-        if not is_live:
-            return self._finish("dry_run", action, verdict=verdict,
-                                command=command,
-                                reason=f"{self.mode.value}: nothing dispatched")
+        known = known_secret_values(self.vault)
+        resolved_text = action.text
+        resolved_action = action
+        masked_action = action
+        if has_placeholder(action.text) or has_placeholder(action.target):
+            if has_placeholder(action.target):
+                return self._finish(
+                    "blocked", action, verdict=verdict,
+                    reason="secret denied: placeholder in target is not allowed",
+                    receipt_reason="secret denied", scrub_values=known,
+                )
+            current_scope = self.default_scope if scope is None else scope
+            try:
+                resolved_text = resolve_text(
+                    action.text, self.vault,
+                    scope=current_scope, action=action.kind,
+                )
+            except SecretVaultError as exc:
+                return self._finish(
+                    "blocked", action, verdict=verdict,
+                    reason=f"secret denied: {exc}",
+                    receipt_reason="secret denied", scrub_values=known,
+                )
+            resolved_action = Action(kind=action.kind, text=resolved_text,
+                                     target=action.target)
+            masked_action = Action(kind=action.kind,
+                                   text=mask_placeholders(action.text),
+                                   target=action.target)
 
+        command = self._command(masked_action, point, width, height)
+        resolved_command = (self._command(resolved_action, point, width, height)
+                            if resolved_action is not action else command)
+        scrub_values = known + ((resolved_text, resolved_command)
+                                if resolved_action is not action else ())
+        if self.mode not in _LIVE_MODES or action.kind in _GUIDANCE_KINDS:
+            return self._finish("dry_run", action, verdict=verdict, command=command,
+                                reason=f"{self.mode.value}: nothing dispatched",
+                                scrub_values=scrub_values)
         before_snapshot = None
         if is_write:
             if self.readback is None:
@@ -213,14 +259,15 @@ class Actuator:
 
         started = time.perf_counter()
         try:
-            self.executor.run(command)
+            self.executor.run(resolved_command)
         except Exception as exc:  # fail closed: a device error is not a crash
             dispatch = time.perf_counter() - started
             return self._finish("blocked", action, verdict=verdict,
                                 identity=identity, command=command,
                                 reason=f"executor error: {exc}",
                                 receipt_reason="executor error",
-                                dispatch=dispatch)
+                                dispatch=dispatch,
+                                scrub_values=scrub_values)
         dispatch = time.perf_counter() - started
 
         readback_result: ReadBackResult | None = None
@@ -236,11 +283,11 @@ class Actuator:
                             f"{readback_result.detail}"),
                     receipt_reason=(
                         f"readback_failed:{readback_result.reason_code}"),
-                    dispatch=dispatch)
+                    dispatch=dispatch, scrub_values=scrub_values)
         return self._finish("executed", action, verdict=verdict,
                             identity=identity, readback=readback_result,
                             command=command, reason="dispatched",
-                            dispatch=dispatch)
+                            dispatch=dispatch, scrub_values=scrub_values)
 
     # -- internals ---------------------------------------------------------
 
@@ -271,14 +318,23 @@ class Actuator:
                 verdict: Verdict | None = None,
                 identity: IdentityVerdict | None = None,
                 readback: ReadBackResult | None = None,
-                command: str = "", reason: str = "",
-                receipt_reason: str | None = None,
-                dispatch: float = 0.0) -> ActOutcome:
+                command: str = "",
+                reason: str = "", receipt_reason: str | None = None,
+                dispatch: float = 0.0,
+                scrub_values: tuple[str, ...] = ()) -> ActOutcome:
         """Append the receipt, record history and build the outcome.
 
         The receipt carries hashes and fixed fields only: action text,
-        targets and raw exception messages never enter it.
+        targets and raw exception messages never enter it. Known secret values
+        are scrubbed from both the outcome reason and the receipt reason.
         """
+        known = known_secret_values(self.vault) + tuple(
+            value for value in scrub_values if isinstance(value, str) and value
+        )
+        safe_reason = redact_for_model(reason, secrets=known)
+        safe_receipt_reason = redact_for_model(
+            reason if receipt_reason is None else receipt_reason, secrets=known
+        )
         payload = {
             **timing_payload(observe=0.0, inference=0.0, dispatch=dispatch),
             "status": status,
@@ -294,12 +350,12 @@ class Actuator:
             "readback_attempts": int(readback.attempts) if readback is not None else 0,
             "readback_evidence_sha256": (readback.evidence_sha256
                                          if readback is not None else ""),
-            "reason": reason if receipt_reason is None else receipt_reason,
+            "reason": safe_receipt_reason,
         }
         record = self.receipts.append("actuation", payload)
         outcome = ActOutcome(status=status, action=action, verdict=verdict,
                              command=command, receipt_hash=record["hash"],
-                             reason=reason, identity=identity,
+                             reason=safe_reason, identity=identity,
                              readback=readback)
         self.history.append(outcome)
         return outcome

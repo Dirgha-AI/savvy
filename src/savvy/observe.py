@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from .identity_gate import WindowIdentity
 from .locate import Element, fuse, pixel_candidate, to_element_table
 from .perception import Rect, changed_regions
+from .privacy import known_secret_values, redact_for_model, redact_payload
 from .readback import SystemClock
 
 DEFAULT_WIDTH = 960
@@ -180,8 +181,12 @@ class Observation:
     excluded: tuple[Rect, ...] = ()
     excluded_windows: tuple[str, ...] = ()
 
-    def summary(self, max_elements: int = 10) -> str:
-        """One compact line: size, changed count, top elements, error if any."""
+    def summary(self, max_elements: int = 10,
+                secrets: object | None = None) -> str:
+        """One compact line: size, changed count, top elements, error if any.
+
+        Known secret values (vault or iterable) are redacted before returning.
+        """
         parts = [f"{self.width}x{self.height}", f"{len(self.changed)} changed"]
         shown = self.elements[:max(0, max_elements)]
         if shown:
@@ -194,7 +199,37 @@ class Observation:
             parts.append("no elements")
         if self.error:
             parts.append("error: " + " ".join(str(self.error).split()))
-        return " | ".join(parts)
+        line = " | ".join(parts)
+        return redact_for_model(line, secrets=known_secret_values(secrets))
+
+    def metadata(self, secrets: object | None = None) -> dict:
+        """Serializable screenshot metadata with secret values redacted.
+
+        Carries dimensions, changed-block count, a frame hash (never raw frame
+        bytes), element descriptors and the error string. Values are scrubbed
+        against ``secrets`` (vault or iterable) and the standard privacy
+        patterns before serialization.
+        """
+        values = known_secret_values(secrets)
+        raw = {
+            "width": self.width,
+            "height": self.height,
+            "changed_blocks": len(self.changed),
+            "frame_sha256": (hashlib.sha256(self.frame).hexdigest()
+                             if self.frame else ""),
+            "elements": [
+                {
+                    "ref": element.ref,
+                    "source": element.source,
+                    "role": element.role,
+                    "name": element.name,
+                    "bounds": list(element.bounds),
+                }
+                for element in self.elements
+            ],
+            "error": self.error or "",
+        }
+        return redact_payload(raw, secrets=values)  # type: ignore[return-value]
 
     def screenshot_metadata(self) -> dict:
         """Serializable capture metadata: counts plus excluded overlay regions."""

@@ -61,9 +61,15 @@ These are properties of the code, not aspirations. Each is enforced somewhere
 you can read.
 
 1. **Credentials never reach the model.** Model-facing calls exchange text and
-   tool results. API/MCP actuation that needs a credential goes through the
-   governed gateway, which holds it. Configuration never represents the key in
-   `repr`, and the CLI prints a redacted configuration.
+   tool results. Plans and prompts carry secret handles such as
+   `{{secret:name}}`, never values; a pluggable vault (`savvy.vault`) resolves
+   them only at the actuator boundary, after the gate, mode and verifier allow
+   the step, and only when the current domain/app/target and action match the
+   secret's declared scope. An unknown or malformed handle, a missing vault or
+   a scope mismatch blocks the step and writes a receipt without the value.
+   API/MCP actuation that needs a credential goes through the governed gateway,
+   which holds it. Configuration never represents the key in `repr`, and the
+   CLI prints a redacted configuration.
 2. **The policy gate sits below the model and fails closed.** The model
    proposes; the gate disposes. Every action kind is classified exhaustively as
    read/write/spend/destructive; unknown kinds, malformed action fields and
@@ -92,11 +98,19 @@ you can read.
    append-only JSONL with sequence numbers, previous-hash chaining and
    canonical hashing. Screenshot, audio, password, secret, API key, token and
    credential payloads are rejected at the boundary rather than redacted
-   afterwards. Receipts carry decisions and hashes, not raw action text.
-6. **Identifiers are redacted before text reaches a model, a log or a receipt.**
-   E-mail, card, phone, Aadhaar, PAN, OTP and secret assignments are replaced
-   with `[LABEL]` placeholders. Redaction is idempotent, so it is safe to apply
-   at every boundary.
+   afterwards. When a vault or secret iterable is bound to `ReceiptLog`
+   (`bind_secrets`), payload values containing a known secret are rejected too,
+   without echoing the value in the error. Receipts carry decisions and hashes,
+   not raw action text; `Actuator` outcomes keep masked commands, scrub
+   executor error messages, and hash only the masked command.
+6. **Identifiers and known secrets are redacted before text reaches a model, a
+   log, a receipt or metadata.** E-mail, card, phone, Aadhaar, PAN, OTP and
+   secret assignments are replaced with `[LABEL]` placeholders, and known vault
+   values are replaced with `[SECRET]` by `redact`, `redact_for_model`,
+   `redact_for_receipt` and `redact_payload`. Planner prompts scrub secret
+   values while preserving `{{secret:name}}` handles; `Observation.metadata()`
+   and `summary()` redact screenshot metadata and element names. Redaction is
+   idempotent, so it is safe to apply at every boundary.
 7. **MCP stdio input is bounded.** One request line is capped (`MCP_MAX_LINE`);
    an over-long line is drained and rejected with a JSON-RPC error, never
    buffered whole, so hostile input cannot exhaust memory.
@@ -111,7 +125,7 @@ you can read.
    methods that need them; importing Savvy starts no microphone, camera or
    network client.
 
-Evidence: [`docs/architecture.md`](docs/architecture.md) (gate custody and trust boundaries), [`docs/gate.md`](docs/gate.md) (risk classes, domain guard, red-team corpus), `src/savvy/config.py`, `src/savvy/gate.py`, `src/savvy/session.py`, `src/savvy/approval.py`, `src/savvy/actuator.py`, `src/savvy/receipts.py`, `src/savvy/privacy.py`, `rust/src/gate.rs`, `rust/src/receipts.rs`, `rust/src/approval.rs`, `rust/src/devices.rs`, `rust/src/executor.rs`, `rust/src/main.rs`, `rust/src/mcp_tools.rs`, `rust/tests/security.rs`, `tests/integration/mcp_contract.py`, `tests/test_privacy.py`, `tests/test_gate_hardening.py`, `tests/test_gate_redteam.py`, `tests/fixtures/gate_redteam.jsonl`, `pyproject.toml`.
+Evidence: [`docs/architecture.md`](docs/architecture.md) (gate custody and trust boundaries), [`docs/gate.md`](docs/gate.md) (risk classes, domain guard, red-team corpus), `src/savvy/config.py`, `src/savvy/gate.py`, `src/savvy/session.py`, `src/savvy/approval.py`, `src/savvy/actuator.py`, `src/savvy/receipts.py`, `src/savvy/privacy.py`, `src/savvy/vault.py`, `src/savvy/planner.py`, `src/savvy/observe.py`, `rust/src/gate.rs`, `rust/src/receipts.rs`, `rust/src/approval.rs`, `rust/src/devices.rs`, `rust/src/executor.rs`, `rust/src/main.rs`, `rust/src/mcp_tools.rs`, `rust/tests/security.rs`, `tests/integration/mcp_contract.py`, `tests/test_privacy.py`, `tests/test_vault.py`, `tests/test_gate_hardening.py`, `tests/test_gate_redteam.py`, `tests/fixtures/gate_redteam.jsonl`, `pyproject.toml`.
 
 ## Known limitations
 
@@ -141,11 +155,24 @@ Evidence: [`docs/architecture.md`](docs/architecture.md) (gate custody and trust
   edits and gaps, but it is not signed or authenticated. The Python payload
   filter walks nested keys up to bounded depth and node counts and the Rust
   filter scans serialized lowercase payload text, so a forbidden key beyond the
-  caps or a secret stored under an innocent key name can pass; values are not
-  inspected or encrypted. Verify chains before trusting them, keep them
-  append-only, and do not store sensitive values in receipts at all.
+  caps or a secret stored under an innocent key name can pass unless a vault or
+  secret iterable is bound to `ReceiptLog` for value-level rejection; values are
+  not encrypted. Verify chains before trusting them, keep them append-only, and
+  do not store sensitive values in receipts at all.
+- **The encrypted file vault is stdlib at-rest protection, not a hardware
+  keychain.** `EncryptedFileVault` derives keys with PBKDF2-SHA256 and encrypts
+  and authenticates entries with HMAC-SHA256 primitives, which keeps plaintext
+  out of the file and rejects wrong passphrases or tampering. It does not
+  protect against an attacker who has the passphrase or OS-level access while
+  the vault is unlocked, and the construction has not been independently
+  audited; use an OS keychain or governed gateway for high-value credentials.
+- **Secret redaction depends on knowing the value.** Pattern redaction catches
+  credential assignments and identifiers, but scrubbing a literal secret from
+  free text requires the vault to expose `values()` (or the caller to pass the
+  values); a third-party vault that does not expose values still gets
+  placeholder indirection and scoped resolution, not literal-value scrubbing.
 
-Evidence: `src/savvy/actuator.py`, `src/savvy/click_verify.py`, `src/savvy/approval.py`, `src/savvy/receipts.py`, `src/savvy/conformance.py`, `rust/src/executor.rs` (`run_with_timeout`), `datasets/README.md`, `src/savvy/decider.py`, `rust/src/devices.rs` (`PhoneAction::Shell`).
+Evidence: `src/savvy/actuator.py`, `src/savvy/click_verify.py`, `src/savvy/approval.py`, `src/savvy/receipts.py`, `src/savvy/vault.py`, `src/savvy/privacy.py`, `src/savvy/conformance.py`, `rust/src/executor.rs` (`run_with_timeout`), `datasets/README.md`, `src/savvy/decider.py`, `rust/src/devices.rs` (`PhoneAction::Shell`).
 
 ## Reporting a vulnerability
 
@@ -186,8 +213,10 @@ Evidence: process section, no code claim; release handling follows `RELEASE.md`.
 - **Keep approvals out-of-band.** A human approves destructive, send and spend
   actions through a channel the model cannot write to; never let model output
   set `approved=True` for itself.
-- **Keep credentials in the gateway.** Give the model no API keys, and let the
-  governed gateway inject credentials only for the calls that need them.
+- **Keep credentials in the gateway or a scoped vault.** Give the model no API
+  keys; let the governed gateway inject credentials for API calls and put
+  typed form secrets behind a `SecretVault` with the narrowest domain/app/target
+  scope, passing the current scope to `Actuator.act`.
 - **Pin MCP servers you trust.** Every MCP server you connect is code you are
   choosing to run; review it, pin it, and treat its responses as untrusted
   content.

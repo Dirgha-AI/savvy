@@ -32,6 +32,18 @@ from .receipt_v1 import Ed25519Signer, Ed25519Verifier, ReceiptLogV1, key_id_for
 from .receipts import TIMING_PHASES, ReceiptLog, compile_workflow, timing_payload, verify
 from .replay import ReplayEngine, ReplayResult
 from .session import Admission, IllegalTransition, PolicyDenied, SessionMachine, SessionState, Worker
+from .vault import (
+    EncryptedFileVault,
+    InMemoryVault,
+    SecretScope,
+    SecretScopeError,
+    SecretVault,
+    SecretVaultError,
+    UnknownSecretError,
+    VaultDecryptionError,
+    has_placeholder,
+    resolve_text,
+)
 from .voice import DEFAULT_TTS, REGISTRY, BackendInfo, NullVoice
 
 __version__ = "0.2.0"
@@ -56,6 +68,7 @@ __all__ = [
     "Ed25519Signer",
     "Ed25519Verifier",
     "ElementKey",
+    "EncryptedFileVault",
     "FakeClock",
     "FakeSleeper",
     "FileAnchor",
@@ -64,6 +77,7 @@ __all__ = [
     "IdentityGate",
     "IdentityVerdict",
     "IllegalTransition",
+    "InMemoryVault",
     "Judgment",
     "LineParser",
     "MacroStep",
@@ -89,6 +103,10 @@ __all__ = [
     "Risk",
     "RulesDecider",
     "SavvyConfig",
+    "SecretScope",
+    "SecretScopeError",
+    "SecretVault",
+    "SecretVaultError",
     "SeededRng",
     "SessionMachine",
     "SessionState",
@@ -97,6 +115,8 @@ __all__ = [
     "SystemSleeper",
     "TIMING_PHASES",
     "TargetContext",
+    "UnknownSecretError",
+    "VaultDecryptionError",
     "WindowIdentity",
     "Worker",
     "WriteReadBack",
@@ -108,6 +128,7 @@ __all__ = [
     "classify_json",
     "cli_hub_command",
     "compile_workflow",
+    "has_placeholder",
     "is_credential_text",
     "judged",
     "key_id_for",
@@ -116,6 +137,7 @@ __all__ = [
     "parse_line",
     "parse_provider",
     "redacted_repr",
+    "resolve_text",
     "route_macro",
     "timing_payload",
     "verify",
