@@ -17,7 +17,7 @@ READ_KINDS = (
     "read", "observe", "inspect", "wait", "say", "done", "point", "note",
     "answer", "card", "label", "step", "clear", "task", "circle", "arrow",
     "highlight", "box", "erase", "pen", "marker", "stroke", "text", "line",
-    "ellipse", "move",
+    "ellipse", "move", "locate", "readback",
 )
 WRITE_KINDS = (
     "click", "tap", "double", "drag", "scroll", "type", "key", "press",
@@ -97,6 +97,69 @@ class ExhaustiveClassificationTests(unittest.TestCase):
             with self.subTest(target=target):
                 _risk, decision, reason = classify(Action(kind="click", target=target))
                 self.assertIs(decision, GateDecision.ALLOW, reason)
+
+
+class ReadOnlyDesktopVerbTests(unittest.TestCase):
+    """locate/readback observe existing UI state; they never inject input."""
+
+    def test_locate_and_readback_are_read_allow(self):
+        for kind in ("locate", "readback"):
+            for action in (
+                Action(kind=kind, target="Save"),
+                Action(kind=kind, text="Save button"),
+                Action(kind=kind.upper(), target="Save"),
+            ):
+                with self.subTest(kind=kind, action=action):
+                    risk, decision, reason = classify(action)
+                    self.assertIs(risk, Risk.READ)
+                    self.assertIs(decision, GateDecision.ALLOW)
+                    self.assertIn("non-mutating observation", reason)
+
+    def test_read_only_verbs_do_not_bypass_hard_rules_or_confirm_surface(self):
+        # Text/target rules run before the base risk class, so read verbs
+        # cannot be used to smuggle destructive, secret or send/spend actions.
+        risk, decision, reason = classify(
+            Action(kind="locate", target="../../etc/passwd")
+        )
+        self.assertIs(risk, Risk.DESTRUCTIVE)
+        self.assertIs(decision, GateDecision.BLOCK)
+        self.assertIn("path traversal", reason)
+        risk, decision, reason = classify(
+            Action(kind="readback", target="sk-demo1234567890")
+        )
+        self.assertIs(risk, Risk.DESTRUCTIVE)
+        self.assertIs(decision, GateDecision.BLOCK)
+        self.assertIn("secret", reason)
+        risk, decision, reason = classify(
+            Action(kind="readback", text="pay invoice", target="Save")
+        )
+        self.assertIs(risk, Risk.SPEND)
+        self.assertIs(decision, GateDecision.CONFIRM)
+        self.assertIn("human confirmation", reason)
+
+    def test_mutating_and_unknown_kinds_are_not_read(self):
+        for kind in ("click", "type", "key", "scroll"):
+            with self.subTest(kind=kind):
+                risk, decision, _ = classify(Action(kind=kind, text="hello"))
+                self.assertIs(risk, Risk.WRITE)
+                self.assertIs(decision, GateDecision.ALLOW)
+        for kind, text in (
+            ("click", "delete file"),
+            ("type", "my password is hunter2"),
+            ("key", "delete"),
+            ("scroll", "send message"),
+        ):
+            with self.subTest(kind=kind, text=text):
+                _risk, decision, _ = classify(Action(kind=kind, text=text))
+                self.assertIn(decision, (GateDecision.BLOCK, GateDecision.CONFIRM))
+                self.assertIsNot(decision, GateDecision.ALLOW)
+        for kind in ("open_app", "teleport", "locate_all"):
+            with self.subTest(kind=kind):
+                risk, decision, reason = classify(Action(kind=kind, text="x"))
+                self.assertIs(risk, Risk.DESTRUCTIVE)
+                self.assertIs(decision, GateDecision.BLOCK)
+                self.assertIn("fail-closed", reason)
+                self.assertIn("unsupported action kind", reason)
 
 
 class DomainGuardTests(unittest.TestCase):

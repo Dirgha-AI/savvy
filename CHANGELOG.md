@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `screenshot`) and optional `launch_chromium()` with bounded readiness wait, process
   cleanup and temporary-profile removal; typed timeout errors name the failed call.
 
+### Fixed
+
+- Safety gate classifies desktop `locate` and `readback` as read-only observation verbs
+  (`_READ_KINDS`), fixing fail-closed `unsupported action kind` blocks in `DesktopRunner`
+  while keeping hard rules, confirmation surfaces and write/unknown-kind behavior intact.
+
 ## [Unreleased]
 
 ### Added

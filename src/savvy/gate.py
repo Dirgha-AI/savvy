@@ -606,6 +606,11 @@ _READ_KINDS = frozenset({
     "answer", "card", "label", "step", "clear", "task", "circle", "arrow",
     "highlight", "box", "erase", "pen", "marker", "stroke", "text", "line",
     "ellipse", "move",
+    # Read-only desktop observation verbs: locate queries the existing element
+    # table and readback inspects current state; neither injects input or
+    # mutates the UI. Text/secret/domain hard rules still run before the base
+    # risk class is applied in classify().
+    "locate", "readback",
 })
 _WRITE_KINDS = frozenset({
     "click", "tap", "double", "drag", "scroll", "type", "key", "press",
