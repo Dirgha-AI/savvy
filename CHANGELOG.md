@@ -57,6 +57,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `dbus-run-session`, which failed with `EACCES` because the checkout has no
   executable bit on the script. The macOS script is now LF and the Linux
   script re-execs through `bash "$0"` instead of `"$0"`.
+- Browser-extension tests are deterministic under load. The fake peers now
+  treat a WebSocket close frame as an orderly shutdown instead of parsing its
+  payload as JSON (the teardown
+  `UnicodeDecodeError('utf-8', b'\x03\xe8', ...)`), `FailureTests` no longer
+  runs every reply under a 200 ms deadline - only `test_request_timeout` asks
+  for a short one - and every wall-clock bound is the single documented
+  `HANG_GUARD` (10 s) deadlock guard instead of 2-5 s per hop. The id-matching
+  test queues both events before the matching reply, so it no longer depends
+  on a live frame arriving inside a 1 s idle window.
 
 ### Added
 - Approval-over-MCP (`savvy.mcp_approval`, `savvy_approval` tool): a mutating
