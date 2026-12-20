@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+
 ## [Unreleased] - 2026-12-19
 
 ### Added
@@ -27,6 +28,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+
+- Code dictation (`savvy.code_dictation`): spoken-code formatter for exact camelCase,
+  snake_case, PascalCase and SCREAMING_SNAKE_CASE identifiers, dotted paths, operators,
+  brackets, quotes and newlines; spoken edit commands (`delete line`, `undo`, `redo`,
+  `select word`, `replace X with Y`, `go to line N`, `comment`/`uncomment line`, `rename`)
+  over a text buffer with snapshot undo/redo; push-to-talk session state machine with an
+  injected clock and a strict first-partial latency budget. 30-case fixture corpus,
+  edit-command and latency tests, and `docs/code-dictation.md`.
 
 - Phone executor plugs: `phone/android-adb` (`AndroidPhoneExecutor`) and `phone/ios-wda`
   (`WdaPhoneExecutor`) wrap injectable ADB/WDA transports with gate-first dispatch, dry-run

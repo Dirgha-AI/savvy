@@ -165,6 +165,7 @@ Savant did the work.
 | [`docs/plugs.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/plugs.md) | Plug registry, extension points and packaging third-party plugs |
 | [`docs/devices.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/devices.md) | Device matrix and the one-grammar device layer |
 | [`docs/browser.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/browser.md) | Browser control: DOM driver, CDP transport, extension bridge |
+| [`docs/code-dictation.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/code-dictation.md) | Spoken-code formatting, edit commands and push-to-talk latency budget |
 | [`docs/gate.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/gate.md) | Safety gate: risk classes, fail-closed reasons, domain guard and red-team corpus |
 | [`docs/receipts.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/receipts.md) | Receipt format, verification, schema and trust limits |
 | [`docs/overlay.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/overlay.md) | Loopback HUD, approval prompt, keyboard/a11y and capture exclusion |

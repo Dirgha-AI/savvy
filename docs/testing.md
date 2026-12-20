@@ -110,7 +110,7 @@ alone before treating a failure as a regression.
 | Verifier | `tests/test_verify_layer.py`, `tests/test_gui_actor_verify.py`; cross-core parity in `rust/tests/verify_crosscore.rs` |
 | Drivers | `tests/test_drivers_ax.py`, `tests/test_drivers_atspi.py`, `tests/test_uia.py`, `tests/test_wda.py`, `tests/test_android.py`, `tests/test_screen_win.py`; fakes only |
 | Browser paths | `tests/test_browser_dom.py`, `tests/test_browser_device.py`, `tests/test_browser_cdp.py`, `tests/test_browser_extension.py`, `tests/test_browser_executor.py` |
-| Voice loop, barge-in, local backends | `tests/test_voice_loop.py`, `tests/test_voice_offline.py`, `tests/test_voice_backends.py`, `tests/test_voice_local.py`, `tests/test_voice_sherpa.py`, `tests/test_voice_realtime.py`, `tests/test_audio_win.py`, `tests/test_dictation.py` |
+| Voice loop, barge-in, local backends | `tests/test_voice_loop.py`, `tests/test_voice_offline.py`, `tests/test_voice_backends.py`, `tests/test_voice_local.py`, `tests/test_voice_sherpa.py`, `tests/test_voice_realtime.py`, `tests/test_audio_win.py`, `tests/test_dictation.py`, `tests/test_code_dictation.py` |
 | Privacy, memory, skills, macros, app map | `tests/test_privacy.py`, `tests/test_memory.py`, `tests/test_skills.py`, `tests/test_skill_conformance.py`, `tests/test_macros.py`, `tests/test_app_map.py` |
 | Conformance, policy manifest, EnvRisk | `tests/test_conformance.py`, `tests/test_policy_manifest.py`, `tests/test_envrisk.py`, `tests/test_envrisk_runner.py` |
 | Benchmark harness, task packs, fixture executors, regression gate | `tests/test_benchmark.py`; pack and baseline in `tests/fixtures/bench/` |
