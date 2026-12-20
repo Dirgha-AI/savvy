@@ -17,6 +17,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   symlinked token file - `_read_token_file` deliberately skips the mode check
   on Windows. `ReceiptLog.append` opens with `newline="\n"`, so Windows text
   mode no longer writes CRLF and changes the golden receipt SHA-256.
+- Browser-extension tests no longer race their own fake peer: `_http_head`
+  read the WebSocket handshake in 4 KiB chunks and silently dropped anything
+  after `\r\n\r\n`, so a first frame that arrived in the same read was
+  swallowed and the bridge (or the fake) blocked until its timeout - the
+  macOS CI failure (`ExtensionTimeout ... waiting for the extension`). It now
+  reads byte by byte, the only way to stop exactly at the header terminator on
+  a raw socket.
+- Live acceptance scripts run again in CI: `scripts/macos_ax_acceptance.sh`
+  was committed with CRLF line endings, so `set -euo pipefail` parsed as
+  `pipefail\r` and the macOS AX job died on line 14
+  (`set: pipefail: invalid option name`); and
+  `scripts/linux_atspi_acceptance.sh` re-execs itself through
+  `dbus-run-session`, which failed with `EACCES` because the checkout has no
+  executable bit on the script. The macOS script is now LF and the Linux
+  script re-execs through `bash "$0"` instead of `"$0"`.
 
 ### Added
 - Fail-closed egress domain guard (`savvy.egress`): a per-session allowlist of
@@ -68,6 +83,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `uncertain` (fail closed). Dry-run, guidance and gate-blocked actions write no
   journal entry. Service start also records a `task.wal.reconcile` receipt.
   Tests: `tests/test_wal_dispatch.py`.
+- End-to-end tests for the egress guard and signed receipts in one executor
+  flow (`tests/test_egress_receipts_e2e.py`): a real `BrowserExecutor` over a
+  recording fake transport with an injected guard and resolver proves an
+  allowlisted navigation dispatches and its action receipt verifies, a blocked
+  host never reaches dispatch and no record claims success, an
+  allowlisted -> blocked redirect ends `egress_redirect_blocked` with no
+  receipt for the blocked hop, an unlisted host needs an approval that a
+  withheld `Approval` does not satisfy, tampered/reordered/duplicated receipt
+  lines fail verification, and a name that resolves to a private address
+  between gate and dispatch is refused before anything is sent. Offline: fake
+  resolver, fake transport, no sockets.
 
 - Explicit local/offline profile (`savvy.local_mode`, `savvy local`): every hop
   (planner, decider, STT, TTS) is classified on-device or network, and a
