@@ -18,7 +18,8 @@ instead of degrading it, and credentials are never part of model-visible state.
 Paths below are relative to the repository root. Sibling documents:
 [quickstart](quickstart.md), [plugs](plugs.md), [devices](devices.md),
 [browser](browser.md), [receipts](receipts.md), [overlay](overlay.md),
-[testing](testing.md), [packaging](packaging.md), [prior art](prior-art.md).
+[identity and read-back](identity-and-readback.md), [testing](testing.md),
+[packaging](packaging.md), [prior art](prior-art.md).
 
 ## Repository layout
 
@@ -58,10 +59,10 @@ Paths below are relative to the repository root. Sibling documents:
 | Replay | `rust/src/receipts.rs` (`compile_workflow`) | `src/savvy/replay.py`, `src/savvy/clock.py`, `src/savvy/golden.py` | Deterministic replay of compiled workflows: gate, execute through an injected executor, verify, receipt; stop at the first failure; injected clock/RNG and 50 golden traces. | No model is consulted; no ambient wall-clock/RNG in the chain; raw command text never enters a receipt, only its SHA-256; `CONFIRM` blocks unless explicitly approved. |
 | Devices / executors | `rust/src/devices.rs`, `rust/src/executor.rs` | `src/savvy/devices.py`, `src/savvy/phone_session.py` | Device kinds, macro-neutral steps, normalized 0-1000 coordinates, `PhoneAction` rendering, typed handover outcomes, round-0 routing, phone session loop; execution is an injected trait. | The device layer maps and renders only; it executes nothing itself. |
 | Planner / providers | `rust/src/providers.rs`, `rust/src/instant.rs` | `src/savvy/planner.py`, `src/savvy/providers.py` | Streamed planner over an injected `Transport`; OpenAI-compatible SSE adapter without vendor SDKs; `vendor:model` and decider spec parsing; instant local command mapping. | Core parses specs only; a transport error or an empty plan becomes `PlannerError`. |
-| Actuator | `rust/src/executor.rs` (execution plug) | `src/savvy/actuator.py` | Wires the ladder for one step: classify, mode check, verify pointer, render command, dispatch, receipt. | It never re-implements a rung; dry-run plans, guide only speaks, background/drive dispatch only what the gate and mode allowed. |
+| Actuator | `rust/src/executor.rs` (execution plug) | `src/savvy/actuator.py` | Wires the ladder for one step: classify, mode check, live identity gate, verify pointer, render command, read-back preflight, dispatch, post-write read-back, receipt. | It never re-implements a rung; dry-run plans, guide only speaks, background/drive dispatch only what the gate and mode allowed; a live write is `executed` only when its read-back succeeded. |
 | Desktop executor | - | `src/savvy/desktop.py` | Injectable `DesktopExecutor` plug (capabilities, observe/locate/act, readback hook), honest optional-dependency probes for Windows UIA, macOS AX, Linux AT-SPI and pyautogui, deterministic fake backend, gated `DesktopRunner` with receipts and dry-run/live diff. | Unavailable backends report a reason and raise; dry-run and live runs produce the same action sequence and differ only in dispatch. |
-| Verifier | `rust/src/verify.rs` | `src/savvy/click_verify.py`, `src/savvy/gui_actor_verify.py` | Pre-action check that a grounded point is the intended control: geometric verifier, model-verifier seam, composite; GUI-Actor-style click guard fails closed for mutating clicks. | Fails closed when no verifier accepts; verdicts are pure functions of their inputs. |
-| Perception / locate | `rust/src/perception.rs` | `src/savvy/perception.py`, `src/savvy/locate.py`, `src/savvy/observe.py` | Changed-region frame diffing with own-surface exclusion; fusion of accessibility, DOM and pixel channels into one numbered element table; one observation pass. | Only changed, non-excluded blocks are candidates to leave the device; fusion is deterministic, so the same rows always produce the same refs. |
+| Verifier / identity / read-back | `rust/src/verify.rs` | `src/savvy/click_verify.py`, `src/savvy/gui_actor_verify.py`, `src/savvy/identity_gate.py`, `src/savvy/readback.py` | Pre-action check that a grounded point is the intended control: geometric verifier, model-verifier seam, composite; GUI-Actor-style click guard fails closed for mutating clicks; before-click identity gate compares planned window/element context with fresh evidence; write read-back polls post-dispatch state with injected clock/sleeper. | Fails closed when no verifier accepts, when evidence is stale/wrong-window/missing/disabled/changed/moved/ambiguous, or when read-back mismatches/times out/errors; verdicts are pure functions of their inputs and evidence is hash-only. |
+| Perception / locate | `rust/src/perception.rs` | `src/savvy/perception.py`, `src/savvy/locate.py`, `src/savvy/observe.py` | Changed-region frame diffing with own-surface exclusion; fusion of accessibility, DOM and pixel channels into one numbered element table; one observation pass with window identity, frame SHA-256, monotonic seq and capture clock. | Only changed, non-excluded blocks are candidates to leave the device; fusion is deterministic, so the same rows always produce the same refs. |
 | Drivers | - | `src/savvy/drivers/`, `src/savvy/browser_dom.py`, `src/savvy/browser_cdp.py`, `src/savvy/browser_extension.py`, `src/savvy/browser_device.py` | OS, browser and phone backends over injected transports: Windows UIA, macOS AX, Linux AT-SPI, DOM snapshot, CDP transport, extension bridge, WebDriverAgent HTTP, Android ADB, PowerShell screen capture. | Fail closed: errors become `[]` plus `last_error` or a typed error, never a partial result; perception drivers never click or type on their own. |
 | Voice | `rust/src/voice.rs` | `src/savvy/voice.py`, `src/savvy/voice_backends.py`, `src/savvy/voice_local.py`, `src/savvy/voice_sherpa.py`, `src/savvy/voice_loop.py`, `src/savvy/voice_offline.py`, `src/savvy/voice_realtime.py`, `src/savvy/audio_win.py`, `src/savvy/dictation.py` | Backend registry with licence metadata; lazy on-device STT/TTS/wake backends; dependency-injected STT -> decider -> planner -> TTS loop with barge-in; offline wake -> VAD -> streaming STT -> read-back loop with a state machine and latency tracking; duplex provider records; Windows microphone capture; dictation sinks. | Nothing heavy is imported at module load; a missing runtime raises an error naming the extra, and a raising backend never advances the session. |
 | Memory | - | `src/savvy/memory.py` | Tenant-scoped notes that survive the session and compaction. | Notes are scoped by task id and sensitive text is refused, not stored redacted; exports carry notes only, never media. |
@@ -96,13 +97,19 @@ grammar.py   LineParser / parse_line  ->  ParsedCommand        [rust: grammar.rs
 gate.py      classify(action) -> (Risk, GateDecision, reason); mode_allows(mode, action)
     |
     v
+identity_gate.py  IdentityGate.verify(planned, fresh)         (live pointer/write)
+    |
+    v
 click_verify.py  GeometryVerifier.verify(point, element)      (pointer actions only)
     |
     v
-actuator.py  Actuator.act  ->  rendered command line
+actuator.py  Actuator.act  ->  rendered command line  +  before read-back snapshot
     |
     v
 device executor  actuator.DeviceExecutor.run / rust executor.rs Executor
+    |
+    v
+readback.py  WriteReadBack.verify(action, element, before)    (live writes only)
     |
     v
 receipts.py  ReceiptLog.append(kind, payload)  ->  chained JSONL
@@ -131,6 +138,14 @@ Notes:
 - A missing executor in a live mode is denied and raises `ActuationDenied` after
   recording the blocked outcome. An executor exception becomes a blocked, receipted
   outcome.
+- Live pointer/write steps require a `planned_context` verified against fresh evidence
+  by `IdentityGate`; missing/stale/wrong-window/changed/moved/ambiguous evidence fails as
+  `identity_failed` before dispatch. Live writes also require a `WriteReadBack` probe and
+  a before snapshot; after dispatch the state is polled and verified, and failure is
+  `readback_failed`, never `executed`. Dry-run and guide make no probe calls. Receipts
+  carry `identity_ok`, `identity_reason`, `readback_ok`, `readback_reason`,
+  `readback_attempts` and `readback_evidence_sha256` (hash only). See
+  [identity-and-readback.md](identity-and-readback.md).
 - `savvy.api.Savvy` wraps the same rungs for embedders: `start`, `observe`, `decide`,
   `plan`, `act`, `status`, `stop`. Only `config` and `receipts` are required; every
   other constructor argument is a plug, and an absent plug returns `None` or raises
@@ -179,6 +194,7 @@ Notes:
 | Approval is out of band | Model output must not be able to grant itself permission. | `src/savvy/approval.py`, `rust/src/approval.rs`, `src/savvy/actuator.py` (`approved` argument only), `src/savvy/browser_device.py`. |
 | Local process boundary | Child processes and shells are hostile surfaces. | `src/savvy/exec_terminal.py` (argv only, binary allowlist, sanitized env), `src/savvy/exec_cli.py` (argv, sanitized env), `src/savvy/conformance.py` (evaluator subprocess, minimal environment), `rust/src/executor.rs` (bounded timeout), `rust/src/main.rs` (MCP line cap). |
 | Media boundary | Screenshots, audio and transcripts may contain private data. | `src/savvy/perception.py` excludes Savvy's own surface and DLP rectangles; `src/savvy/receipts.py` rejects media fields at the boundary; `scripts/autolabel_desktop.py` refuses to write captures inside the repository. |
+| Target identity and write effects | A planned click can go stale, land in another window or hit a moved/disabled/duplicate control; a dispatch can fail silently. | `src/savvy/identity_gate.py` compares planned context with fresh evidence and fails closed; `src/savvy/readback.py` verifies post-write state with hash-only evidence; `src/savvy/actuator.py` blocks live writes without both plugs. |
 | Browser and device actions | Page content and device state can be adversarial. | `src/savvy/browser_device.py` classifies before any DOM call; `src/savvy/drivers/android.py` quotes interpolated shell values; `rust/src/devices.rs` validates packages and quotes shell values. |
 | Conformance tasks and datasets | Task directories can contain arbitrary code and data. | `src/savvy/conformance.py` validates tasks and runs evaluators with an allowlisted environment; Savvy is a library, not a sandbox — run untrusted tasks in an OS sandbox. |
 

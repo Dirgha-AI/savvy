@@ -118,6 +118,12 @@ if FORBIDDEN.iter().any(|b| low.contains(b)) {
 
 Rust also caps JSON nesting depth (`MAX_PAYLOAD_DEPTH`) when canonicalizing.
 
+Actuation receipts also carry the identity-gate and read-back evidence fields:
+`identity_ok`, `identity_reason`, `readback_ok`, `readback_reason`,
+`readback_attempts` and `readback_evidence_sha256`. They are fixed codes,
+counts and hashes only; raw action text and typed values never enter the payload.
+See [identity-and-readback.md](identity-and-readback.md).
+
 ## 3. Why
 
 - **Append-only evidence.** Records are only ever appended; the log is the record of what
