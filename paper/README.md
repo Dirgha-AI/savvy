@@ -1,8 +1,14 @@
 # Savvy paper P1 - Harness Matters
 
-Review draft, 19 Dec 2026. Author: Salik Shah, Dirgha AI. **Not submitted.** Publication is a public act and needs Salik's explicit approval.
+Public preprint, 19 Dec 2026. Author: Salik Shah, Dirgha AI. Published on Zenodo (DOI 10.5281/zenodo.25416440) and on GitHub. Not peer reviewed and not yet on arXiv; further submissions need Salik's explicit approval.
 
 The manuscript reports receipted GUI-grounding harness experiments on ScreenSpot (original test split, n = 1,272) and ScreenSpot-Pro (n = 1,581): prompt protocol (generic JSON vs native formats), box convention (xyxy vs xywh), resolution caps (1, 4, 8 MP), a small LoRA adapter with its coordinate/format control, an error taxonomy, cost accounting, and an accessibility-tree auto-labelling note.
+
+## Publication
+
+- Zenodo (CC-BY-4.0; PDF and LaTeX source archive): https://zenodo.org/records/25416440, DOI `10.5281/zenodo.25416440`. Several versions exist, so cite the concept DOI `10.5281/zenodo.25415659`, which always resolves to the latest version.
+- GitHub: https://github.com/Dirgha-AI/savvy (paper folder: https://github.com/Dirgha-AI/savvy/tree/main/paper).
+- Not peer reviewed and not yet on arXiv (arXiv requires endorsement). Peer review is planned via TMLR on OpenReview, not yet submitted.
 
 ## Files
 
@@ -26,21 +32,26 @@ Raw evaluation receipts are in `modal/receipts/`; the historical benchmark log i
 
 ## Publication plan
 
-1. **arXiv first (preprint).** Primary cs.AI or cs.SE, cross-list cs.HC. License CC-BY-4.0 or Apache-2.0.
-   Needs Salik's author/affiliation details, an arXiv account, and likely endorsement: arXiv requires
+1. **Preprint on Zenodo (done, 19 Dec 2026).** CC-BY-4.0, with the PDF and LaTeX source archive. Cite
+   the concept DOI `10.5281/zenodo.25415659` (always the latest version) rather than a per-version DOI.
+2. **arXiv when endorsement is available.** Primary cs.AI or cs.SE, cross-list cs.HC. License
+   CC-BY-4.0 or Apache-2.0 (to confirm). Needs an arXiv account and likely endorsement: arXiv requires
    endorsement before a first submission to arXiv or a new category. First-time submitters with an
    institutional email may be endorsed automatically after claiming papers, otherwise personal
    endorsement from an established arXiv author is required. arXiv tightened this policy in Jan 2026
    and 2026 reports also describe submission rate limits: check current policy before submitting.
-2. **Then a workshop or conference track.** Candidates to check (deadlines and venues change; no dates
-   asserted here): NeurIPS Datasets & Benchmarks track; agents/GUI/computer-use workshops at CHI,
-   ACL, ICLR, NeurIPS or ACM UIST/IUI. Pick a venue with a real peer-review record and a conflicts policy.
-3. **Alternatives / mirrors only.** OpenReview-hosted workshops are fine. Hugging Face Papers and
-   ResearchGate are mirrors only; arXiv remains canonical. No predatory journals.
-4. **Pre-submission checklist.**
+   Nothing has been submitted to arXiv yet.
+3. **Peer-reviewed venue.** TMLR via OpenReview is the planned first target (not yet submitted); a
+   workshop or conference track is the alternative. Candidates to check (deadlines and venues change;
+   no dates asserted here): NeurIPS Datasets & Benchmarks track; agents/GUI/computer-use workshops at
+   CHI, ACL, ICLR, NeurIPS or ACM UIST/IUI. Pick a venue with a real peer-review record and a
+   conflicts policy.
+4. **Alternatives / mirrors only.** OpenReview-hosted workshops are fine. Hugging Face Papers and
+   ResearchGate are mirrors only; the Zenodo record is canonical. No predatory journals.
+5. **Pre-submission checklist.**
    - [ ] Confirm the corresponding-author email and ORCID (if wanted) before submission.
    - [x] Replace all 8 full-set 4 MP placeholders with the completed receipt numbers (18 Dec 2026; receipts in `modal/receipts/`).
-   - [ ] Compile `main.tex` on Overleaf or local TeX; check tables, references and citations render. (No LaTeX on this host.)
+   - [x] Compile `main.tex` locally with Tectonic 0.17 (18-page `savvy-paper.pdf`, 19 Dec 2026); tables fit and there are no overfull hboxes.
    - [x] Regenerate `savvy-paper.html` and `savvy-paper.pdf` from the current Markdown after final edits.
    - [ ] Reconcile `docs/benchmarks.md`, receipts, `evidence/` and the manuscript; reconcile the statistics script and JSON noted under Open items.
    - [ ] Confirm licences and third-party notices (Apache-2.0 code; dataset licences; no benchmark images redistributed).
@@ -99,7 +110,7 @@ Verified via web search / arXiv abstract fetch (titles, authors, IDs) or HTTP 20
 - `scripts/grounding-prompts.mjs` — multi-family grounding prompt builder & parser (`generic`, `qwen3-vl`, `qwen2.5-vl`, `fara1.5`, `ui-tars-1.5` with `Thought:` / `<think>` stripping) and `insideBox` defaulting explicitly to `xyxy`.
 - `scripts/paper-stats.mjs` — zero-dependency Wilson 95% CI, exact two-sided McNemar test, seeded paired bootstrap CI, `xyxy`-default batch scorer, and `verifyPaperMetrics()` verifying Tables 1-4, paired tests, costs ($0.96 training; $1.32 subset / $3.06 full pipelines), and taxonomy conservation.
 - `scripts/build_paper.mjs` — regenerates `paper/savvy-paper.html` from `paper/savvy-paper.md`, runs the paper metrics audit (`verifyPaperMetrics()`), and statically validates `paper/main.tex` (braces, environments, math delimiters, tabular column counts, 36 `\bibitem` entries, `\cite` cross-references).
-- `scripts/build_arxiv_bundle.mjs` & `paper/ARXIV-CHECKLIST.md` — builds a clean Overleaf/arXiv submission bundle (`dist/arxiv-bundle/` + `dist/arxiv-bundle.tar.gz`) containing only `main.tex` and `00README.XXX`, with SHA-256 checksums and a step-by-step upload checklist.
+- `scripts/build_arxiv_bundle.mjs` & `paper/ARXIV-CHECKLIST.md` — builds a clean Overleaf/arXiv submission bundle (`dist/arxiv-bundle/` + `dist/arxiv-bundle.tar.gz`) containing only `main.tex`, `00README.XXX` and `figures/` (five PNGs), with SHA-256 checksums and a step-by-step upload checklist.
 - `docs/benchmarks.md` — removed stale uncited `"49-62%"` range and linked the new Node.js harness/stats modules.
 
 ## Open items / blocked
@@ -111,9 +122,9 @@ Verified via web search / arXiv abstract fetch (titles, authors, IDs) or HTTP 20
 - **Four base ScreenSpot-Pro rows have only checked-in log aggregates**, not JSON receipts: 1 MP full (0.2581), 52-image 1 MP subset (0.2885; Wilson 95% CI 0.1833-0.4227 filled in Table 2), 4 MP subset (0.4269), 8 MP subset (0.4462), all in `modal/PHASE0-SMOKE.md`. The manuscript states this.
 - **Training duration has no machine-readable receipt.** 29 minutes ($0.96 L40S, harmonized across §5.4 and Table 4) comes from the project run notes and is corroborated by checkpoint-240 receipts and step arithmetic; the manuscript states this.
 - **`eval.yaml` image count.** `eval.yaml` lists 1,585 images vs 1,581 in receipts (4-image difference unexplained and disclosed).
-- **`main.tex` is not compiled to PDF on this host.** Static checks passed via `scripts/build_paper.mjs`, but a real LaTeX compile (Overleaf or local TeX) and visual check are still required before arXiv upload.
+- **PDF visual check before arXiv upload.** `main.tex` compiles locally to an 18-page `savvy-paper.pdf` with Tectonic 0.17 (19 Dec 2026) and static checks pass via `scripts/build_paper.mjs`, but a page-by-page visual check (tables, figures, references) is still required before arXiv upload.
 - **PDF review copy note.** `savvy-paper.html` is regenerated from `savvy-paper.md`; `savvy-paper.pdf` is compiled from `main.tex` with Tectonic 0.17 (18 pages, 19 Dec 2026) after the humanizer prose pass, and `dist/arxiv-bundle.tar.gz` is rebuilt from the same `main.tex`.
 - **Evidence files are historical project records.** `paper/evidence/` files are copied from the project record; internal planning-doc names were removed where safe, and they are not part of the submitted manuscript.
-## Figures and Gemini-style layout
+## Figures and layout
 
-`paper/figures/figure-1.png` ... `figure-5.png` are rendered from the AI Studio HTML figures and now included in `main.tex` (Figures 1-5). The LaTeX layout follows a clean Gemini-report style: A4, 0.86 in margins, NewTX serif 11 pt, left-aligned 20.5 pt title, unlabelled abstract block, 13 pt bold numbered headings, centred 8 pt running header on pages 2+, page numbers centred, booktabs tables, captions in small bold-label style. `dist/arxiv-bundle.tar.gz` includes `main.tex`, `00README.XXX` and `figures/`.
+`paper/figures/figure-1.png` ... `figure-5.png` are rendered from the AI Studio HTML figures and now included in `main.tex` (Figures 1-5). The LaTeX layout is A4 with 1 in margins, 11 pt NewTX serif, a centred 20 pt bold title, a centred author block ("Salik Shah", "Dirgha AI", salik@dirgha.ai and dirgha.ai), a labeled Abstract heading with a 10.2 pt abstract block, numbered 13 pt bold headings, colored hyperlinks, a running header on pages 2+, centred page numbers, booktabs tables, and captions in small bold-label style. `dist/arxiv-bundle.tar.gz` includes `main.tex`, `00README.XXX` and `figures/`.
