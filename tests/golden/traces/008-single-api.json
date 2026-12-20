@@ -1,0 +1,37 @@
+{
+  "clock_ticks": [
+    0,
+    10
+  ],
+  "executor_script": [
+    {
+      "result": "ok"
+    }
+  ],
+  "expected": {
+    "failed_at": null,
+    "ok": true,
+    "receipt_hashes": [
+      "d507d4b88d19456ca8bce21b913e664bddb82f3de5aca3182b2739efd2176ec0"
+    ],
+    "receipt_sha256": "14ead23c1cd9c88b014b3a77d50bf1d3c31ee9ccf06ed1897b66352b31649f05",
+    "result_sha256": "44b90e27dc0c8916bbbe90662fbe84560700773bd6c4c2c58c72ba22e985d095",
+    "steps": 1,
+    "succeeded": 1
+  },
+  "seed": 42,
+  "trace_id": "008-single-api",
+  "verifier_script": [
+    true
+  ],
+  "workflow": {
+    "steps": [
+      {
+        "kind": "api",
+        "target": "",
+        "text": "fetch status"
+      }
+    ],
+    "version": 1
+  }
+}

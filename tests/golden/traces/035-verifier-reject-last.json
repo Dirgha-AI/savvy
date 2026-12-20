@@ -1,0 +1,61 @@
+{
+  "clock_ticks": [
+    0,
+    10,
+    20,
+    30,
+    40,
+    50
+  ],
+  "executor_script": [
+    {
+      "result": "ok"
+    },
+    {
+      "result": "ok"
+    },
+    {
+      "result": "ok"
+    }
+  ],
+  "expected": {
+    "failed_at": 2,
+    "ok": false,
+    "receipt_hashes": [
+      "bff0cb2aea90120d3580333b5251def577e57f84b532f63996fad5ed44360a9a",
+      "4076b1b50a75cf7223ef1315cc3c04cade0cac192cd7dbe72ba3e3d7ea228839",
+      "42bb9dc958a0d7ffddb89b04b45cdd84984934c1f49bb9018065717b626e1cf6"
+    ],
+    "receipt_sha256": "ed8c1e274f79ef08c5edb040b871062491921419169c0ea25e6b9f3ed1bfb02d",
+    "result_sha256": "004901f51362a45f6a237d76bc03d7034af740fb4d0d051fbdaaea1097dae424",
+    "steps": 3,
+    "succeeded": 2
+  },
+  "seed": 42,
+  "trace_id": "035-verifier-reject-last",
+  "verifier_script": [
+    true,
+    true,
+    false
+  ],
+  "workflow": {
+    "steps": [
+      {
+        "kind": "click",
+        "target": "A",
+        "text": ""
+      },
+      {
+        "kind": "click",
+        "target": "B",
+        "text": ""
+      },
+      {
+        "kind": "click",
+        "target": "C",
+        "text": ""
+      }
+    ],
+    "version": 1
+  }
+}

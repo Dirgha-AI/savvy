@@ -1,0 +1,37 @@
+{
+  "clock_ticks": [
+    0,
+    10
+  ],
+  "executor_script": [
+    {
+      "result": "ok"
+    }
+  ],
+  "expected": {
+    "failed_at": 0,
+    "ok": false,
+    "receipt_hashes": [
+      "5c9f9f76b3f8342b99ed7a9a24b57009e6327ec08a32a8d0d3cfd72c1397c73c"
+    ],
+    "receipt_sha256": "0f737926f1ab26ae1245dc8cc56eb4de99d415121b9f8c483d659544a69177b4",
+    "result_sha256": "7be579df4abfffa6ad9d0d8e28011e107e247dee4ac403e55c89b70ed5dfde68",
+    "steps": 1,
+    "succeeded": 0
+  },
+  "seed": 42,
+  "trace_id": "021-hard-rule-shutdown",
+  "verifier_script": [
+    true
+  ],
+  "workflow": {
+    "steps": [
+      {
+        "kind": "script",
+        "target": "",
+        "text": "shutdown now"
+      }
+    ],
+    "version": 1
+  }
+}

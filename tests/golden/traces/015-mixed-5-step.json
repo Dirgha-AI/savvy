@@ -1,0 +1,85 @@
+{
+  "clock_ticks": [
+    0,
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80,
+    90
+  ],
+  "executor_script": [
+    {
+      "result": "ok"
+    },
+    {
+      "result": "ok"
+    },
+    {
+      "result": "ok"
+    },
+    {
+      "result": "ok"
+    },
+    {
+      "result": "ok"
+    }
+  ],
+  "expected": {
+    "failed_at": null,
+    "ok": true,
+    "receipt_hashes": [
+      "4d19dfd9301a76a62c5428044c2d2c46901ad1779d31f05b241806953d230c37",
+      "941bb6e7b6ddc47c97616e0733db6cdb339a0dd78dff751e0c569d54c4649ea2",
+      "f192937a92942bd4c113da0cf6c3a8a7145f5a2e7c7e933e109b0e3ddea8e5ed",
+      "0de190e65e80a0f15ae45821c89c9232b4b32964d09abf37efd8cd409d208cb8",
+      "d3cbf8913c0c6a7de2e8e9df9819ef3a7b3677ce38580c2a79aaf17674f23e87"
+    ],
+    "receipt_sha256": "a5350c52f68232a0fbc85e46e71c66759d36d291a01630a7088b6030cf4b0fdc",
+    "result_sha256": "e2c136044c7693f54807b877889d01d474848e6b808dd110e7d093eb185478b5",
+    "steps": 5,
+    "succeeded": 5
+  },
+  "seed": 42,
+  "trace_id": "015-mixed-5-step",
+  "verifier_script": [
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "workflow": {
+    "steps": [
+      {
+        "kind": "click",
+        "target": "OK",
+        "text": ""
+      },
+      {
+        "kind": "type",
+        "target": "field",
+        "text": "hi"
+      },
+      {
+        "kind": "key",
+        "target": "",
+        "text": "enter"
+      },
+      {
+        "kind": "scroll",
+        "target": "down",
+        "text": ""
+      },
+      {
+        "kind": "api",
+        "target": "",
+        "text": "ping"
+      }
+    ],
+    "version": 1
+  }
+}

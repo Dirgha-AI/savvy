@@ -1,0 +1,37 @@
+{
+  "clock_ticks": [
+    0,
+    10
+  ],
+  "executor_script": [
+    {
+      "result": "ok"
+    }
+  ],
+  "expected": {
+    "failed_at": 0,
+    "ok": false,
+    "receipt_hashes": [
+      "9165982b7827e7d7358870098bd98848d3c9f3bdde9848eaafb880e8a8a148a4"
+    ],
+    "receipt_sha256": "a4bdc48ebc168cc232e010d425e47b201c871269c5623110c5627ef1d7ee20f2",
+    "result_sha256": "241803aa8edc0ca823c9cb7a3f3f6df3471ed669890f8ada9181b1996cef77fc",
+    "steps": 1,
+    "succeeded": 0
+  },
+  "seed": 42,
+  "trace_id": "026-confirm-blocked-send",
+  "verifier_script": [
+    true
+  ],
+  "workflow": {
+    "steps": [
+      {
+        "kind": "type",
+        "target": "chat",
+        "text": "send message now"
+      }
+    ],
+    "version": 1
+  }
+}
