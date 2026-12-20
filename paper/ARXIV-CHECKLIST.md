@@ -2,7 +2,7 @@
 
 **Manuscript:** *Harness Matters: Prompt Protocol, Resolution Scaling, and Cheap LoRA Adaptation for GUI Grounding on ScreenSpot and ScreenSpot-Pro*  
 **Author:** Salik Shah, Dirgha AI  
-**Status:** Preprint public on Zenodo (DOI 10.5281/zenodo.25416440) and GitHub (https://github.com/Dirgha-AI/savvy/tree/main/paper); compiled locally with Tectonic 0.17 to an 18-page PDF. arXiv upload still waits on endorsement and Salik's approval: no upload happens without explicit author approval.
+**Status:** Preprint public on Zenodo (DOI 10.5281/zenodo.25416440) and GitHub (https://github.com/Dirgha-AI/savvy/tree/main/paper); compiled locally with Tectonic 0.17 to an 18-page PDF. arXiv upload still waits on endorsement and maintainer approval: no upload happens without explicit approval.
 
 ## 1. Build the clean submission bundle
 

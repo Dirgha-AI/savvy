@@ -1,6 +1,8 @@
 # Savvy P1 audit packet - "Harness Matters"
 
-Self-contained packet for an independent AI audit, prepared 19 Dec 2026 from the current `paper/savvy-paper.md`. Status: preprint review draft, not submitted.
+> **Historical snapshot (19 Dec 2026).** Content below is frozen as prepared and has been superseded in places: the repository is now public and the preprint is published on Zenodo (DOI 10.5281/zenodo.25416440). The paper is not peer reviewed; arXiv submission is pending.
+
+Self-contained packet for an independent AI audit, prepared 19 Dec 2026 from the current `paper/savvy-paper.md`. Status at preparation time: preprint review draft, not submitted.
 
 **How to use this packet.** Paste this entire document into a long-context AI model (or attach the file) and ask it to follow the audit prompt in Part A. Everything the reviewer needs is in Parts A-D. Raw evaluation receipts and row files are not embedded; their repository paths and key values are in the claim/receipt map (Part B). The reviewer should judge claims against the packet and say explicitly when something cannot be verified from it.
 

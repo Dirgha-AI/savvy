@@ -1,5 +1,7 @@
 # Savvy P1 audit - prompt + manuscript (AI Studio copy)
 
+> **Historical snapshot (19 Dec 2026).** Content below is frozen as prepared and has been superseded in places: the repository is now public and the preprint is published on Zenodo (DOI 10.5281/zenodo.25416440). The paper is not peer reviewed; arXiv submission is pending.
+
 This is the compact audit variant: the independent-reviewer prompt in Part A followed by the full current manuscript in Part B (19 Dec 2026). For the richer version that also includes the claim/receipt map and the declared limitations/open items, use `paper/AUDIT-PACKET.md`.
 
 ---

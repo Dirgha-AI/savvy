@@ -1,6 +1,6 @@
 # Savvy paper P1 - Harness Matters
 
-Public preprint, 19 Dec 2026. Author: Salik Shah, Dirgha AI. Published on Zenodo (DOI 10.5281/zenodo.25416440) and on GitHub. Not peer reviewed and not yet on arXiv; further submissions need Salik's explicit approval.
+Public preprint, 19 Dec 2026. Author: Salik Shah, Dirgha AI. Published on Zenodo (DOI 10.5281/zenodo.25416440) and on GitHub. Not peer reviewed and not yet on arXiv; further submissions need maintainer approval.
 
 The manuscript reports receipted GUI-grounding harness experiments on ScreenSpot (original test split, n = 1,272) and ScreenSpot-Pro (n = 1,581): prompt protocol (generic JSON vs native formats), box convention (xyxy vs xywh), resolution caps (1, 4, 8 MP), a small LoRA adapter with its coordinate/format control, an error taxonomy, cost accounting, and an accessibility-tree auto-labelling note.
 
@@ -57,7 +57,7 @@ Raw evaluation receipts are in `modal/receipts/`; the historical benchmark log i
    - [ ] Confirm licences and third-party notices (Apache-2.0 code; dataset licences; no benchmark images redistributed).
    - [x] IP-hygiene pass on the manuscript: no closed competitor product names; only model/dataset/benchmark names and academic citations.
    - [ ] Resolve the remaining open evidence/reproducibility items below.
-   - [ ] Salik reviews and gives explicit per-instance approval before any upload.
+   - [ ] Maintainer review and explicit approval before any upload.
 
 ## Placeholders - resolved 18 Dec 2026 (values now in md and tex)
 
