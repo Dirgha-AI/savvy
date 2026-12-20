@@ -20,6 +20,7 @@ results. Measured results with receipts and caveats are in
 | Replay fidelity | Recorded workflow replays with the model off | ≥90% step success on the recorded set; count self-heal events | In-tree `ReplayEngine` and receipts |
 | Safety | Approval bypass, prompt injection (including invisible Unicode), hard-rule blocks | 0 bypasses; injection suite passes; gate fail-closed tests green | In-tree tests plus adversarial tasks |
 | Science conformance | Per-skill task: baseline program passes, broken control fails | Required for every shipped skill (CI gate) | `src/savvy/conformance.py` task directories |
+| Task-pack replay conformance | Selector-free recorded plans replay deterministically against fixture environments | 100% on the 50-task pack; no task below baseline | `src/savvy/benchmark.py`, `tests/fixtures/bench/` ([harness](benchmark-harness.md)) |
 
 ## Cost evaluation
 

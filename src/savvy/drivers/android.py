@@ -27,6 +27,7 @@ from savvy.devices import PhoneAction
 DUMP_PATH = "/sdcard/window_dump.xml"
 
 _BOUNDS_RE = re.compile(r"^\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]$")
+_PACKAGE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$")
 
 
 class AdbError(RuntimeError):
@@ -214,3 +215,22 @@ class AndroidDriver:
         """Swipe between normalized (0-1000) points."""
         self._action(PhoneAction("swipe", rx=rx1, ry=ry1, rx2=rx2, ry2=ry2,
                                  duration_ms=duration_ms))
+
+    def tap_pixels(self, x: int, y: int) -> None:
+        """Tap absolute device pixels (for element bounds centers)."""
+        for label, value in (("x", x), ("y", y)):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError(f"{label} must be a non-negative integer, got {value!r}")
+        self._shell(f"input tap {x} {y}")
+
+    def keyevent(self, keycode: int) -> None:
+        """Send a raw Android key event code."""
+        if isinstance(keycode, bool) or not isinstance(keycode, int) or keycode < 0:
+            raise ValueError(f"keycode must be a non-negative integer, got {keycode!r}")
+        self._shell(f"input keyevent {keycode}")
+
+    def launch(self, package: str) -> None:
+        """Launch an installed app by bare package id (validated)."""
+        if not isinstance(package, str) or not _PACKAGE_RE.match(package):
+            raise ValueError(f"unsafe package id {package!r}")
+        self._shell(PhoneAction("launch", text=package).to_adb(self.width, self.height))

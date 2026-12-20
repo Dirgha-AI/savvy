@@ -83,6 +83,7 @@ executor.
 | `planner.py` | `LinePlanner`, `Transport` protocol, `UrllibSSETransport`, `PlannerError`, plan prompt builder |
 | `providers.py` | `parse_provider`, `parse_decider`, provider vendor allowlist |
 | `decider.py` | `RulesDecider`, `OneTokenDecider`, `CalibratedDecider`, `Judgment`, `ModelCalibration`, `judged`, `calibrate` |
+| `judge.py` | `InjectionJudge`, `ModelHook`, `JudgeSignals`, `collect_text`, `receipt_fields`, `empty_signals`, `judge` (deterministic injection/bot-block signals) |
 | `decider_remote.py` | `RemoteDecider`, `DeciderTransport`, `UrllibDeciderTransport` (strict JSON, fail-closed) |
 | `calibration.py` | Reliability bins, ECE, temperature fitting, save/load |
 | `session.py` | `SessionState`, `SessionMachine`, `Admission`, `Worker`, `IllegalTransition`, `PolicyDenied` |

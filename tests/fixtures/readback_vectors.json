@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "description": "Write read-back vectors: action + spec + before snapshot + per-attempt snapshots -> expected ok/reason_code/attempts. Shared by the Python and Rust cores.",
+  "vectors": [
+    {
+      "name": "type_value_equals_ok",
+      "action": {"kind": "type", "text": "hello", "target": "element"},
+      "spec": {"kind": "value_equals", "expected_value": "hello", "timeout_ms": 300, "max_attempts": 4, "poll_interval_ms": 50},
+      "before": {"window_key": "win-1", "frame_sha256": "frame-a", "target_present": true, "target_enabled": true, "target_value": "", "captured_at_ms": 1000},
+      "snapshots": [
+        {"window_key": "win-1", "frame_sha256": "frame-b", "target_present": true, "target_enabled": true, "target_value": "hello", "captured_at_ms": 1050}
+      ],
+      "expected": {"ok": true, "reason_code": "ok", "attempts": 1}
+    },
+    {
+      "name": "type_default_value_equals_ok",
+      "action": {"kind": "type", "text": "typed value", "target": "element"},
+      "spec": null,
+      "before": {"window_key": "win-1", "frame_sha256": "frame-a", "target_present": true, "target_enabled": true, "target_value": "", "captured_at_ms": 1000},
+      "snapshots": [
+        {"window_key": "win-1", "frame_sha256": "frame-b", "target_present": true, "target_enabled": true, "target_value": "typed value", "captured_at_ms": 1050}
+      ],
+      "expected": {"ok": true, "reason_code": "ok", "attempts": 1}
+    },
+    {
+      "name": "value_mismatch",
+      "action": {"kind": "type", "text": "hello", "target": "element"},
+      "spec": {"kind": "value_equals", "expected_value": "hello", "timeout_ms": 300, "max_attempts": 4, "poll_interval_ms": 50},
+      "before": {"window_key": "win-1", "frame_sha256": "frame-a", "target_present": true, "target_enabled": true, "target_value": "", "captured_at_ms": 1000},
+      "snapshots": [
+        {"window_key": "win-1", "frame_sha256": "frame-b", "target_present": true, "target_enabled": true, "target_value": "wrong", "captured_at_ms": 1050}
+      ],
+      "expected": {"ok": false, "reason_code": "readback_mismatch", "attempts": 4}
+    },
+    {
+      "name": "value_mismatch_timeout",
+      "action": {"kind": "type", "text": "hello", "target": "element"},
+      "spec": {"kind": "value_equals", "expected_value": "hello", "timeout_ms": 120, "max_attempts": 8, "poll_interval_ms": 50},
+      "before": {"window_key": "win-1", "frame_sha256": "frame-a", "target_present": true, "target_enabled": true, "target_value": "", "captured_at_ms": 1000},
+      "snapshots": [
+        {"window_key": "win-1", "frame_sha256": "frame-b", "target_present": true, "target_enabled": true, "target_value": "wrong", "captured_at_ms": 1050}
+      ],
+      "expected": {"ok": false, "reason_code": "readback_timeout", "attempts": 3}
+    },
+    {
+      "name": "state_changed_frame_ok",
+      "action": {"kind": "click", "text": "ok", "target": "element"},
+      "spec": {"kind": "state_changed", "timeout_ms": 300, "max_attempts": 4, "poll_interval_ms": 50},
+      "before": {"window_key": "win-1", "frame_sha256": "frame-a", "target_present": true, "target_enabled": true, "target_value": "", "captured_at_ms": 1000},
+      "snapshots": [
+        {"window_key": "win-1", "frame_sha256": "frame-b", "target_present": true, "target_enabled": true, "target_value": "", "captured_at_ms": 1050}
+      ],
+      "expected": {"ok": true, "reason_code": "ok", "attempts": 1}
+    },
+    {
+      "name": "state_changed_value_ok",
+      "action": {"kind": "click", "text": "ok", "target": "element"},
+      "spec": {"kind": "state_changed", "timeout_ms": 300, "max_attempts": 4, "poll_interval_ms": 50},
+      "before": {"window_key": "win-1", "frame_sha256": "frame-a", "target_present": true, "target_enabled": true, "target_value": "0", "captured_at_ms": 1000},
+      "snapshots": [
+        {"window_key": "win-1", "frame_sha256": "frame-a", "target_present": true, "target_enabled": true, "target_value": "1", "captured_at_ms": 1050}
+      ],
+      "expected": {"ok": true, "reason_code": "ok", "attempts": 1}
+    },
+    {
+      "name": "state_changed_unchanged_mismatch",
+      "action": {"kind": "click", "text": "ok", "target": "element"},
+      "spec": {"kind": "state_changed", "timeout_ms": 300, "max_attempts": 4, "poll_interval_ms": 50},
+      "before": {"window_key": "win-1", "frame_sha256": "frame-a", "target_present": true, "target_enabled": true, "target_value": "", "captured_at_ms": 1000},
+      "snapshots": [
+        {"window_key": "win-1", "frame_sha256": "frame-a", "target_present": true, "target_enabled": true, "target_value": "", "captured_at_ms": 1050}
+      ],
+      "expected": {"ok": false, "reason_code": "readback_mismatch", "attempts": 4}
+    },
+    {
+      "name": "target_present_ok",
+      "action": {"kind": "click", "text": "ok", "target": "element"},
+      "spec": {"kind": "target_present", "timeout_ms": 300, "max_attempts": 4, "poll_interval_ms": 50},
+      "before": {"window_key": "win-1", "frame_sha256": "frame-a", "target_present": false, "target_enabled": false, "target_value": null, "captured_at_ms": 1000},
+      "snapshots": [
+        {"window_key": "win-1", "frame_sha256": "frame-b", "target_present": true, "target_enabled": true, "target_value": "", "captured_at_ms": 1050}
+      ],
+      "expected": {"ok": true, "reason_code": "ok", "attempts": 1}
+    },
+    {
+      "name": "target_present_missing",
+      "action": {"kind": "click", "text": "ok", "target": "element"},
+      "spec": {"kind": "target_present", "timeout_ms": 300, "max_attempts": 4, "poll_interval_ms": 50},
+      "before": {"window_key": "win-1", "frame_sha256": "frame-a", "target_present": false, "target_enabled": false, "target_value": null, "captured_at_ms": 1000},
+      "snapshots": [
+        {"window_key": "win-1", "frame_sha256": "frame-b", "target_present": false, "target_enabled": false, "target_value": null, "captured_at_ms": 1050}
+      ],
+      "expected": {"ok": false, "reason_code": "readback_mismatch", "attempts": 4}
+    },
+    {
+      "name": "value_equals_target_disabled",
+      "action": {"kind": "type", "text": "hello", "target": "element"},
+      "spec": {"kind": "value_equals", "expected_value": "hello", "timeout_ms": 300, "max_attempts": 2, "poll_interval_ms": 50},
+      "before": {"window_key": "win-1", "frame_sha256": "frame-a", "target_present": true, "target_enabled": true, "target_value": "", "captured_at_ms": 1000},
+      "snapshots": [
+        {"window_key": "win-1", "frame_sha256": "frame-b", "target_present": true, "target_enabled": false, "target_value": "hello", "captured_at_ms": 1050}
+      ],
+      "expected": {"ok": false, "reason_code": "readback_mismatch", "attempts": 2}
+    },
+    {
+      "name": "probe_raises",
+      "action": {"kind": "click", "text": "ok", "target": "element"},
+      "spec": {"kind": "state_changed", "timeout_ms": 300, "max_attempts": 3, "poll_interval_ms": 50},
+      "before": {"window_key": "win-1", "frame_sha256": "frame-a", "target_present": true, "target_enabled": true, "target_value": "", "captured_at_ms": 1000},
+      "snapshots": [{"raise": true}],
+      "expected": {"ok": false, "reason_code": "readback_error", "attempts": 3}
+    },
+    {
+      "name": "snapshot_error",
+      "action": {"kind": "click", "text": "ok", "target": "element"},
+      "spec": {"kind": "state_changed", "timeout_ms": 300, "max_attempts": 2, "poll_interval_ms": 50},
+      "before": {"window_key": "win-1", "frame_sha256": "frame-a", "target_present": true, "target_enabled": true, "target_value": "", "captured_at_ms": 1000},
+      "snapshots": [
+        {"window_key": "win-1", "frame_sha256": "frame-b", "target_present": true, "target_enabled": true, "target_value": "", "captured_at_ms": 1050, "error": "driver down"}
+      ],
+      "expected": {"ok": false, "reason_code": "readback_error", "attempts": 2}
+    },
+    {
+      "name": "unknown_kind",
+      "action": {"kind": "click", "text": "ok", "target": "element"},
+      "spec": {"kind": "bogus", "timeout_ms": 300, "max_attempts": 4, "poll_interval_ms": 50},
+      "before": {"window_key": "win-1", "frame_sha256": "frame-a", "target_present": true, "target_enabled": true, "target_value": "", "captured_at_ms": 1000},
+      "snapshots": [],
+      "expected": {"ok": false, "reason_code": "readback_error", "attempts": 0}
+    },
+    {
+      "name": "zero_max_attempts",
+      "action": {"kind": "click", "text": "ok", "target": "element"},
+      "spec": {"kind": "state_changed", "timeout_ms": 300, "max_attempts": 0, "poll_interval_ms": 50},
+      "before": {"window_key": "win-1", "frame_sha256": "frame-a", "target_present": true, "target_enabled": true, "target_value": "", "captured_at_ms": 1000},
+      "snapshots": [],
+      "expected": {"ok": false, "reason_code": "readback_error", "attempts": 0}
+    }
+  ]
+}

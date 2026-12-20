@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AppiumAUT>
+  <XCUIElementTypeApplication type="XCUIElementTypeApplication" name="Notes" label="Notes" enabled="true" visible="true" x="0" y="0" width="390" height="844">
+    <XCUIElementTypeButton type="XCUIElementTypeButton" name="General" label="General" enabled="true" visible="true" x="16" y="120" width="358" height="44" />
+    <XCUIElementTypeTextField type="XCUIElementTypeTextField" name="Search" label="Search" value="" enabled="true" visible="true" x="16" y="220" width="358" height="36" />
+    <XCUIElementTypeButton type="XCUIElementTypeButton" name="Save" label="Save" enabled="false" visible="true" x="300" y="760" width="74" height="44" />
+    <XCUIElementTypeButton type="XCUIElementTypeButton" name="Hidden" label="Hidden" enabled="true" visible="false" x="0" y="0" width="10" height="10" />
+  </XCUIElementTypeApplication>
+</AppiumAUT>

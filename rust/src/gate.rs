@@ -54,14 +54,14 @@ fn normalise(text: &str) -> String {
 /// Destructive shell text, tolerant of flag order, separators and command substitutions.
 fn destructive_shell(text: &str) -> Option<String> {
     let normalised = normalise(text).replace("$(", "; ");
-    for segment in normalised.split(|c: char| matches!(c, ';' | '&' | '|' | '\n' | '`')) {
+    for segment in normalised.split([';', '&', '|', '\n', '`']) {
         let mut words = segment.split_whitespace();
         let first = match words.next() {
             Some(word) => word,
             None => continue,
         };
         let token = first.trim_matches(|c: char| matches!(c, '\'' | '"' | '(' | ')' | '{' | '}'));
-        let base = token.rsplit(|c: char| c == '/' || c == '\\').next().unwrap_or(token);
+        let base = token.rsplit(['/', '\\']).next().unwrap_or(token);
         let base = base.strip_suffix(".exe").unwrap_or(base);
         let args: Vec<&str> = words.collect();
         let destructive = matches!(

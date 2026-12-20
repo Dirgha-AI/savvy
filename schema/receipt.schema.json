@@ -23,8 +23,33 @@
       "minLength": 1
     },
     "payload": {
-      "description": "Decision/evidence data only; never media or secrets.",
-      "type": "object"
+      "description": "Decision/evidence data only; never media or secrets. Judge signal fields below are optional and additive on judge, observe and actuation records.",
+      "type": "object",
+      "properties": {
+        "prompt_injection_detected": {
+          "description": "Deterministic judge flag for prompt-injection signals.",
+          "type": "boolean"
+        },
+        "bot_block_or_captcha_detected": {
+          "description": "Deterministic judge flag for bot-block or captcha signals.",
+          "type": "boolean"
+        },
+        "reasons": {
+          "description": "Fixed lowercase reason codes emitted by the judge.",
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "confidence": {
+          "description": "Judge confidence in [0, 1].",
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "redacted_excerpt": {
+          "description": "Bounded, redacted excerpt around the first judge match.",
+          "type": "string"
+        }
+      }
     },
     "hash": {
       "description": "SHA-256 of the canonical JSON body {seq, prev, kind, payload}.",

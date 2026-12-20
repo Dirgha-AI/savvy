@@ -16,9 +16,9 @@ browser paths.
 | **Windows desktop** | Screenshot + changed regions; UIA element refs (`#N`) | script/CLI → UIA background → verified pixel | UIA and screen-capture drivers in-tree; general executor is a plug. A real DRIVE-mode path is demonstrated in `scripts/drive_demo.py` (Notepad typing with UIA read-back) |
 | **macOS desktop** | AX element refs; live JXA smoke script | Accessibility background → pixel drive | AX driver in-tree; live acceptance script and CI job exist; executor is a plug |
 | **Linux desktop** | AT-SPI element refs; live GTK fixture smoke script | Accessibility background → pixel drive | AT-SPI driver in-tree; headless acceptance script and CI job exist; executor is a plug |
-| **Android phone** | Screenshot + UI dump through ADB (`drivers/android.py`) | ADB `input tap/swipe/text`, package launch, key events | Mapping layer and `AdbExecutor` exist (`devices.py`, `devices.rs`, `executor.rs`); real-device smoke and emulator run pending |
-| **iOS phone** | WDA screenshot (logical points) + accessibility snapshot (`drivers/wda.py`) | WDA HTTP taps/swipes (logical → physical scaling) | Client and coordinate mapping in-tree; executor plug pending |
-| **Browser (any desktop)** | DOM refs and snapshots (`browser_dom.py`), CDP (`browser_cdp.py`), extension bridge (`browser_extension.py`) | DOM clicks/fills/presses, CDP commands, gate-first `BrowserDevice` | In-tree; DOM-level only |
+| **Android phone** | Screenshot + UI dump through ADB (`drivers/android.py`) | ADB `input tap/swipe/text`, package launch, key events | Mapping layer, `AdbExecutor` in Rust, and gate-first `AndroidPhoneExecutor` plug (`phone/android-adb`) in-tree; fixture tasks pass, real-device smoke and emulator run pending |
+| **iOS phone** | WDA screenshot (logical points) + accessibility snapshot (`drivers/wda.py`) | WDA HTTP taps/swipes, keys, app launch (logical → physical scaling) | Client, coordinate mapping and gate-first `WdaPhoneExecutor` plug (`phone/ios-wda`) in-tree; fixture tasks pass, live WDA session pending |
+| **Browser (any desktop)** | DOM refs and snapshots (`browser_dom.py`), accessibility-tree fast path (`browser_a11y.py`), CDP (`browser_cdp.py`), extension bridge (`browser_extension.py`) | DOM clicks/fills/presses, gate-first `BrowserDevice` and `BrowserExecutor` (navigate/click/type/select/upload/scroll/screenshot), selector-free replay | In-tree; DOM/accessibility-level only |
 | **CLI software** | `--help` / `SKILL.md` discovery, JSON output | Sanitized `cli-hub` command builder and generated harnesses | Command builder in-tree; hub executor plug in-tree (`exec_cli.py`) |
 | **Terminal/sandbox** | stdout, exit codes, files | Generated scripts in sandboxes or VMs | argv-only `TerminalExecutor` in-tree (`exec_terminal.py`); sandbox backends are plugs |
 | **Embodied** | sensors/camera on the controller node | servo/motor commands | Protocol accepts `DeviceKind.EMBODIED`; machine-profile gate rules and executor are design-only |
@@ -59,6 +59,43 @@ browser paths.
   child on expiry.
 - `shell` is an explicit escape hatch: its command string belongs to the calling capability
   layer, so embedders must gate it themselves.
+
+## Phone executor plugs
+
+`phone_executor.py` wraps the two phone transports with the same contract as
+`BrowserDevice`:
+
+- **Gate first.** `gate.classify` runs before any transport call: `BLOCK` never
+  dispatches, `CONFIRM` needs an `Approval`, and the mode allowlist applies.
+- **Dry-run by default.** `ActuationMode.DRY_RUN` records the plan in `planned`
+  and dispatches nothing - no adb process, no HTTP request, no WDA session.
+- **Hash-only receipts.** Every outcome appends a `phone_action` record with
+  `status`, `kind`, `mode`, fixed `reason` code, `command_sha256` and artifact
+  digests (`{kind, sha256, bytes}`). Raw text, targets, exception messages and
+  media never enter the receipt.
+- **Hashed artifacts.** Screenshots, UI dumps and page sources are written to a
+  content-addressed `ArtifactStore` (`<sha256>.<ext>`); `cleanup()` removes
+  created files and `close()` removes owned temporary stores.
+- **Typed outcomes.** `timeout`, `device_absent` and `error` are distinct
+  statuses; a missing adb binary, unreachable WDA or expired command becomes a
+  receipted outcome instead of a crash.
+
+Actions are `Action` values: `tap`, `swipe`, `type`, `keyevent` (Android),
+`screenshot`, `observe`/`ui_dump` (Android) or `observe`/`source` (iOS), and
+`launch`. Targets are selector-free where possible:
+
+| Target | Meaning |
+|---|---|
+| `"Save"` / `"General"` | Element name matched case-insensitively against a fresh UI dump (Android) or page source (iOS) |
+| `"#3"` / `"ref:3"` | Ref from the last `observe`, reusing the cached element table |
+| `"500,500"` | Normalized 0-1000 coordinates (Android pixels, iOS logical points) |
+| `"500,800,500,200,400"` | Swipe `x1,y1,x2,y2[,duration_ms]` in normalized coordinates |
+
+`launch` validates bare package ids (Android) and bundle ids (iOS); anything
+else is blocked as an invalid target. Register them by name via
+`phone/android-adb` and `phone/ios-wda`, or inject the transport directly.
+Fixture tasks and fakes live in `tests/fixtures/phone/` and
+`tests/test_phone_executors.py`.
 
 ## What "all machines" means operationally
 

@@ -26,13 +26,17 @@ from .click_verify import CompositeVerifier, GeometryVerifier
 from .config import SavvyConfig, redacted_repr
 from .decider import Judgment, RulesDecider
 from .gate import Action, ActuationMode
+from .identity_gate import ContextProvider, IdentityGate, TargetContext
+from .judge import InjectionJudge, empty_signals, receipt_fields
 from .memory import SessionMemory
 from .observe import Observation, Observer
 from .planner import LinePlanner
-from .privacy import redact_for_receipt
+from .privacy import known_secret_values, redact_for_model, redact_for_receipt
+from .readback import Clock, ReadBackSpec, WriteReadBack
 from .receipts import ReceiptLog
 from .session import IllegalTransition, SessionMachine, SessionState
 from .skills import SkillRegistry
+from .vault import SecretScope, SecretVault
 
 
 def _as_judgment(raw: object, options: list[str] | None) -> Judgment:
@@ -94,11 +98,20 @@ class Savvy:
         memory: SessionMemory | None = None,
         skills: SkillRegistry | None = None,
         approval: ApprovalAuthority | None = None,
+        vault: SecretVault | None = None,
+        identity_gate: IdentityGate | None = None,
+        context_provider: ContextProvider | None = None,
+        readback: WriteReadBack | None = None,
+        clock: Clock | None = None,
+        sleeper=None,
+        judge=None,
     ) -> None:
         if not isinstance(config, SavvyConfig):
             raise TypeError("config must be a SavvyConfig")
         if not isinstance(receipts, ReceiptLog):
             raise TypeError("receipts must be a ReceiptLog")
+        if judge is not None and not callable(getattr(judge, "judge", None)):
+            raise TypeError("judge must expose a judge(...) method")
         self.config = config
         self.receipts = receipts
         self.decider = decider if decider is not None else RulesDecider()
@@ -109,6 +122,16 @@ class Savvy:
         self.memory = memory
         self.skills = skills
         self.approval = approval
+        self.vault = vault
+        if vault is not None and hasattr(receipts, "bind_secrets"):
+            receipts.bind_secrets(vault)
+        self.identity_gate = identity_gate
+        self.context_provider = context_provider
+        self.readback = readback
+        self.clock = clock
+        self.sleeper = sleeper
+        self.judge_engine = judge if judge is not None else InjectionJudge()
+        self.last_judge: dict = empty_signals()
         self.session = SessionMachine()
         self._actuator: Actuator | None = None
 
@@ -118,6 +141,7 @@ class Savvy:
         """Sorted names of the plugs that are actually wired in."""
         plugs = {
             "decider": self.decider,
+            "judge": self.judge_engine,
             "observer": self.observer,
             "planner": self.planner,
             "actuator_executor": self.actuator_executor,
@@ -125,6 +149,10 @@ class Savvy:
             "memory": self.memory,
             "skills": self.skills,
             "approval": self.approval,
+            "vault": self.vault,
+            "identity_gate": self.identity_gate,
+            "context_provider": self.context_provider,
+            "readback": self.readback,
         }
         return sorted(name for name, plug in plugs.items() if plug is not None)
 
@@ -144,6 +172,7 @@ class Savvy:
             "mode": self.config.mode,
             "receipt_seq": int(getattr(self.receipts, "_seq", 0)),
             "components": self.component_names(),
+            "judge": dict(self.last_judge),
         }
 
     # -- lifecycle ----------------------------------------------------------
@@ -187,22 +216,54 @@ class Savvy:
 
     # -- loop ---------------------------------------------------------------
 
+    def judge(self, text: str = "", *, page_text: str = "", ocr_text: str = "",
+              tool_outputs=(), observation=None) -> dict:
+        """Scan untrusted text and receipt the flags (redacted excerpt only)."""
+        signals = receipt_fields(self.judge_engine.judge(
+            text=text, page_text=page_text, ocr_text=ocr_text,
+            tool_outputs=tool_outputs, observation=observation,
+        ))
+        self.last_judge = signals
+        self.receipts.append("judge", dict(signals))
+        return signals
+
     def observe(self, **kwargs) -> Observation | None:
         """One observation pass through the observer plug (None when unwired)."""
         if self.observer is None:
             return None
         observation = self.observer.observe(**kwargs)
+        raw_signals = getattr(observation, "judge", None)
+        if isinstance(raw_signals, dict):
+            signals = receipt_fields(raw_signals)
+        else:
+            signals = receipt_fields(self.judge_engine.judge(
+                observation=observation,
+                page_text=kwargs.get("page_text", ""),
+                ocr_text=kwargs.get("ocr_text", ""),
+                tool_outputs=kwargs.get("tool_outputs", ()),
+            ))
+            try:
+                observation.judge = signals
+            except Exception:
+                pass
+        self.last_judge = signals
         self.receipts.append("observe", {
             "changed": len(observation.changed),
             "elements": len(observation.elements),
+            **signals,
         })
         return observation
 
+    def _secret_values(self) -> tuple[str, ...]:
+        return known_secret_values(self.vault)
+
     def decide(self, question: str, options: list[str] | None = None) -> Judgment:
-        """Ask the decider one bounded question; the receipt keeps it redacted."""
-        judgment = _ask_decider(self.decider, question, options)
+        """Ask the decider one bounded question; model input and receipt are redacted."""
+        values = self._secret_values()
+        safe_question = redact_for_model(question, secrets=values)
+        judgment = _ask_decider(self.decider, safe_question, options)
         self.receipts.append("judgment", {
-            "question": redact_for_receipt(question),
+            "question": redact_for_receipt(safe_question, secrets=values),
             "value": bool(judgment.value),
         })
         return judgment
@@ -211,24 +272,43 @@ class Savvy:
         """Plan an intent through the planner plug; raises when none is wired."""
         if self.planner is None:
             raise RuntimeError("no planner configured")
-        commands = list(self.planner.plan(intent))
+        values = self._secret_values()
+        safe_intent = redact_for_model(intent, secrets=values)
+        commands = list(self.planner.plan(safe_intent))
         self.receipts.append("plan", {
-            "intent": redact_for_receipt(intent),
+            "intent": redact_for_receipt(safe_intent, secrets=values),
             "commands": len(commands),
         })
         return commands
 
     def act(self, action: Action, element=None, point=None,
-            approved: bool = False) -> ActOutcome:
+            approved: bool = False,
+            scope: SecretScope | dict[str, str] | None = None,
+            planned_context: TargetContext | None = None,
+            readback_spec: ReadBackSpec | None = None,
+            judge: dict | None = None) -> ActOutcome:
         """Run one step through the actuator (which writes its own receipts)."""
         if self._actuator is None:
+            kwargs = {}
+            if self.sleeper is not None:
+                kwargs["sleeper"] = self.sleeper
             self._actuator = Actuator(
                 self.receipts,
                 mode=self._actuation_mode(),
                 executor=self.actuator_executor,
                 verifier=self.verifier,
+                vault=self.vault,
+                identity_gate=self.identity_gate,
+                context_provider=self.context_provider,
+                readback=self.readback,
+                clock=self.clock,
+                **kwargs,
             )
-        return self._actuator.act(action, element, point, approved=approved)
+        signals = judge if judge is not None else self.last_judge
+        return self._actuator.act(
+            action, element, point, approved=approved,
+            scope=scope, planned_context=planned_context,
+            readback_spec=readback_spec, judge=signals)
 
     # -- internals ----------------------------------------------------------
 
