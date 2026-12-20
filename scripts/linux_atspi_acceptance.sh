@@ -11,8 +11,10 @@ OUT_DIR="${1:-/tmp/savvy-atspi-acceptance}"
 export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
 
 # One D-Bus session for the bus launcher, the app and the smoke.
+# Re-exec through bash: the checkout has no executable bit on this script, so
+# dbus-run-session cannot exec "$0" directly (it fails with EACCES in CI).
 if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v dbus-run-session >/dev/null 2>&1; then
-  exec dbus-run-session -- "$0" "$@"
+  exec dbus-run-session -- bash "$0" "$@"
 fi
 
 mkdir -p "$OUT_DIR"
