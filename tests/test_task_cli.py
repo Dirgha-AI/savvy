@@ -148,6 +148,26 @@ class InProcessCliTests(CliTestBase):
         self.assertEqual(payload["status"], "needs_approval")
         self.assertEqual(payload["code"], "approval_required")
 
+    def test_approve_decision_is_idempotent(self):
+        self.run_cli("start", "--goal", "g", "--task-id", "decide-cli")
+        action = '{"kind":"click","text":"save","target":"save-button"}'
+        code, out, err = self.run_cli(
+            "approve", "--task-id", "decide-cli",
+            "--approval-id", "ap-cli-decide", "--decision", "approved",
+            "--actor", "operator-cli", "--json", action,
+        )
+        self.assertEqual(code, 0, err)
+        first = json.loads(out)
+        self.assertEqual(first["decision"], "approved")
+        self.assertEqual(first["actor"], "operator-cli")
+        code, out, err = self.run_cli(
+            "approve", "--task-id", "decide-cli",
+            "--approval-id", "ap-cli-decide", "--decision", "approved",
+            "--actor", "operator-cli", "--json", action,
+        )
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out), first)
+
     def test_action_adapter_selection_and_actuator_writes_need_approval(self):
         self.run_cli("start", "--goal", "g", "--task-id", "ad-cli")
         # Actuator selection still plans a read (guidance is never dispatched).

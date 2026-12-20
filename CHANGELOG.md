@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Durable task/approval persistence (`savvy.task_persistence`): tasks, state
+  transitions, the append-only event log and approvals are stored in a 0600
+  SQLite database (WAL mode) under the task state directory. Server startup
+  reloads non-terminal tasks as `paused` (never silently resuming execution);
+  approvals survive restarts and decisions are idempotent and action-hash
+  bound; event appends are idempotent by `event_id` with monotonic per-task
+  `seq`; bounded retention/prune policy for events and terminal tasks; corrupt
+  or partially written databases are quarantined and fail closed with
+  `task_store_corrupt`. Docs: `docs/task-api.md`; tests in
+  `tests/test_task_service.py`.
 - Actuator-backed task adapter path (`savvy.task_service.ActuatorTaskAdapter`):
   task actions now classify through `gate.classify` in the adapter as well as
   the service, require an `ApprovalAuthority` token bound to the action hash for

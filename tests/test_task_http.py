@@ -259,6 +259,29 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(ctx.exception.http_status, 501)
             self.assertEqual(client.screenshots("s-http")["screenshots"], [])
 
+    def test_approval_decision_is_idempotent_over_http(self):
+        client = TaskHttpClient(self.server.url, self.token_file)
+        client.start("g", task_id="http-decide")
+        action = {"kind": "click", "text": "save", "target": "save-button"}
+        first = client.decide_approval(
+            "ap-http-decide", "approved", action=action,
+            task_id="http-decide", actor="operator-http",
+        )
+        replay = client.decide_approval(
+            "ap-http-decide", "approved", action=action,
+            task_id="http-decide", actor="operator-http",
+        )
+        self.assertEqual(replay, first)
+        self.assertEqual(first["decision"], "approved")
+        self.assertEqual(first["actor"], "operator-http")
+        with self.assertRaises(TaskHttpError) as ctx:
+            client.decide_approval(
+                "ap-http-decide", "approved",
+                action={"kind": "click", "text": "delete", "target": "save-button"},
+                task_id="http-decide", actor="operator-http",
+            )
+        self.assertEqual(ctx.exception.code, "approval_denied")
+
     def test_approval_gating_over_http(self):
         client = TaskHttpClient(self.server.url, self.token_file)
         client.start("g", task_id="http-3")

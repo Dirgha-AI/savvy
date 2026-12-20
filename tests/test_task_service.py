@@ -1,5 +1,7 @@
 """Task service tests: state machine, cancellation, events, approvals, artifacts."""
 import json
+import stat
+import subprocess
 import sys
 import tempfile
 import threading
@@ -12,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from savvy.receipts import verify  # noqa: E402
 from savvy.task_service import (  # noqa: E402
     ApprovalDenied,
+    EventConflict,
     InvalidAction,
     InvalidTransition,
     RequestAlreadyAnswered,
@@ -21,6 +24,7 @@ from savvy.task_service import (  # noqa: E402
     TaskNotFound,
     TaskService,
     TaskState,
+    TaskStoreCorrupt,
     UnknownRequest,
     transition_state,
 )
@@ -403,6 +407,398 @@ class ApprovalAndArtifactTests(unittest.TestCase):
         issued = svc.issue_approval(click, task_id="d1")
         result = svc.submit_action("d1", click, approval_id=issued["approval_id"])
         self.assertEqual(result["status"], "dry_run")
+
+
+_CONCURRENCY_WORKER = r"""
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[1])
+from savvy.task_service import TaskService
+
+state = Path(sys.argv[2])
+label = sys.argv[3]
+svc = TaskService(state, recover_on_start=False)
+try:
+    results = []
+    for i in range(3):
+        event_id = f"{label}-{i}"
+        first = svc.append_event(
+            "c1", "custom.event", {"label": label, "i": i}, event_id=event_id
+        )
+        replay = svc.append_event(
+            "c1", "custom.event", {"label": label, "i": i}, event_id=event_id
+        )
+        results.append([first["seq"], replay["seq"]])
+    shared = svc.append_event(
+        "c1", "custom.shared", {"v": 1}, event_id="shared"
+    )
+    stored, created = svc.persistence.record_decision(
+        "ap-concurrent",
+        task_id="c1",
+        action_hash="a" * 64,
+        decision="approved",
+        actor="human",
+        ts=1234.5,
+        risk="write",
+        expires_at=2000.0,
+        nonce="n",
+        signature="s",
+        source="human",
+        result={"approval_id": "ap-concurrent", "decision": "approved"},
+    )
+    print(json.dumps({
+        "ok": True,
+        "label": label,
+        "results": results,
+        "shared": shared["seq"],
+        "approved": stored,
+        "created": created,
+    }, sort_keys=True))
+finally:
+    svc.close()
+"""
+
+
+class PersistenceTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.state = Path(self.tmp.name) / "state"
+
+    def test_restart_reloads_non_terminal_task_as_paused(self):
+        svc = TaskService(self.state, adapter=FakeAdapter())
+        try:
+            svc.start_task("long running", task_id="r1")
+            svc.close()
+            adapter2 = FakeAdapter()
+            svc2 = TaskService(self.state, adapter=adapter2)
+            try:
+                status = svc2.status("r1")
+                self.assertEqual(status["state"], "paused")
+                self.assertEqual(status["status"], "paused")
+                events = svc2.events("r1")["events"]
+                self.assertEqual(
+                    [event["kind"] for event in events],
+                    ["task.created", "task.started", "task.paused"],
+                )
+                self.assertEqual(events[-1]["data"]["reason_code"], "server_restart")
+                self.assertTrue(events[-1]["data"]["recovered"])
+                self.assertEqual(events[-1]["data"]["previous_state"], "running")
+                self.assertEqual(adapter2.calls, [])  # never silently resumed
+                transitions = svc2.transitions("r1")
+                self.assertEqual(transitions[-1]["event"], "recover")
+                self.assertEqual(transitions[-1]["from_state"], "running")
+                self.assertEqual(transitions[-1]["to_state"], "paused")
+                resumed = svc2.resume("r1")
+                self.assertEqual(resumed["state"], "running")
+            finally:
+                svc2.close()
+        finally:
+            svc.close()
+
+    def test_approval_survives_restart_and_is_action_hash_bound(self):
+        action = {"kind": "click", "text": "save", "target": "save-button"}
+        svc = TaskService(self.state, adapter=FakeAdapter())
+        try:
+            svc.start_task("g", task_id="t1")
+            issued = svc.issue_approval(action, task_id="t1")
+            approval_id = issued["approval_id"]
+            record = svc.approval_record(approval_id)
+            self.assertEqual(record["task_id"], "t1")
+            self.assertEqual(record["decision"], "approved")
+            self.assertEqual(record["actor"], "human")
+            self.assertEqual(len(record["action_hash"]), 64)
+            self.assertIsInstance(record["created_at"], float)
+            self.assertIsInstance(record["timestamp"], float)
+            svc.close()
+
+            adapter2 = FakeAdapter()
+            svc2 = TaskService(self.state, adapter=adapter2)
+            try:
+                self.assertEqual(svc2.status("t1")["state"], "paused")
+                svc2.resume("t1")
+                changed = {
+                    "kind": "click", "text": "delete", "target": "save-button",
+                }
+                denied = svc2.submit_action(
+                    "t1", changed, approval_id=approval_id
+                )
+                self.assertEqual(denied["status"], "approval_denied")
+                self.assertIn("action mismatch", denied["reason"])
+                self.assertEqual(adapter2.calls, [])
+                ran = svc2.submit_action(
+                    "t1", action, approval_id=approval_id
+                )
+                self.assertEqual(ran["status"], "executed")
+                self.assertEqual(adapter2.calls, [("click", "save", True)])
+                self.assertIsNotNone(
+                    svc2.approval_record(approval_id)["consumed_at"]
+                )
+                reused = svc2.submit_action(
+                    "t1", action, approval_id=approval_id
+                )
+                self.assertEqual(reused["status"], "approval_denied")
+                self.assertEqual(len(adapter2.calls), 1)
+            finally:
+                svc2.close()
+        finally:
+            svc.close()
+
+    def test_approval_decision_is_idempotent_and_rejects_mismatch(self):
+        action = {"kind": "click", "text": "save", "target": "save-button"}
+        changed = {"kind": "click", "text": "delete", "target": "save-button"}
+        svc = TaskService(self.state, adapter=FakeAdapter())
+        try:
+            svc.start_task("g", task_id="t2")
+            first = svc.decide_approval(
+                "ap-fixed-approved",
+                "approved",
+                action_payload=action,
+                task_id="t2",
+                actor="operator-1",
+            )
+            replay = svc.decide_approval(
+                "ap-fixed-approved",
+                "approved",
+                action_payload=action,
+                task_id="t2",
+                actor="operator-1",
+            )
+            self.assertEqual(replay, first)
+            self.assertEqual(first["task_id"], "t2")
+            self.assertEqual(first["decision"], "approved")
+            self.assertEqual(first["actor"], "operator-1")
+            self.assertIsInstance(first["timestamp"], float)
+            self.assertEqual(len(svc.approval_decisions("ap-fixed-approved")), 1)
+            with self.assertRaises(ApprovalDenied):
+                svc.decide_approval(
+                    "ap-fixed-approved",
+                    "approved",
+                    action_payload=changed,
+                    task_id="t2",
+                    actor="operator-1",
+                )
+            with self.assertRaises(ApprovalDenied):
+                svc.decide_approval(
+                    "ap-fixed-approved",
+                    "denied",
+                    action_payload=action,
+                    task_id="t2",
+                    actor="operator-1",
+                )
+            denied_first = svc.decide_approval(
+                "ap-fixed-denied",
+                "denied",
+                action_payload=action,
+                task_id="t2",
+                actor="operator-2",
+            )
+            denied_replay = svc.decide_approval(
+                "ap-fixed-denied",
+                "denied",
+                action_payload=action,
+                task_id="t2",
+                actor="operator-2",
+            )
+            self.assertEqual(denied_replay, denied_first)
+            self.assertEqual(denied_first["decision"], "denied")
+            self.assertEqual(denied_first["actor"], "operator-2")
+            with self.assertRaises(ApprovalDenied):
+                svc.decide_approval(
+                    "ap-fixed-denied",
+                    "denied",
+                    action_payload=changed,
+                    task_id="t2",
+                    actor="operator-2",
+                )
+            svc.close()
+
+            svc2 = TaskService(self.state, adapter=FakeAdapter())
+            try:
+                replay_after_restart = svc2.decide_approval(
+                    "ap-fixed-approved", "approved"
+                )
+                self.assertEqual(replay_after_restart, first)
+                self.assertEqual(
+                    svc2.approval_record("ap-fixed-approved")["actor"],
+                    "operator-1",
+                )
+            finally:
+                svc2.close()
+        finally:
+            svc.close()
+
+    def test_event_append_dedupe_ordering_and_conflict(self):
+        svc = TaskService(self.state, adapter=FakeAdapter())
+        try:
+            svc.start_task("g", task_id="e1")
+            svc.stop("e1")
+            first = svc.append_event(
+                "e1", "custom.event", {"n": 1}, event_id="ev-1"
+            )
+            self.assertEqual(first["seq"], 3)
+            replay = svc.append_event(
+                "e1", "custom.event", {"n": 1}, event_id="ev-1"
+            )
+            self.assertEqual(replay, first)
+            self.assertEqual(len(svc.events("e1")["events"]), 4)
+            with self.assertRaises(EventConflict):
+                svc.append_event(
+                    "e1", "custom.event", {"n": 2}, event_id="ev-1"
+                )
+            with self.assertRaises(EventConflict):
+                svc.append_event(
+                    "e1", "other.kind", {"n": 1}, event_id="ev-1"
+                )
+            second = svc.append_event(
+                "e1", "custom.event", {"n": 2}, event_id="ev-2"
+            )
+            self.assertEqual(second["seq"], 4)
+            svc.close()
+
+            svc2 = TaskService(self.state, adapter=FakeAdapter())
+            try:
+                persisted_replay = svc2.append_event(
+                    "e1", "custom.event", {"n": 1}, event_id="ev-1"
+                )
+                self.assertEqual(persisted_replay, first)
+                events = svc2.events("e1")["events"]
+                self.assertEqual([event["seq"] for event in events], [0, 1, 2, 3, 4])
+                self.assertEqual(
+                    [event["event_id"] for event in events][-2:],
+                    ["ev-1", "ev-2"],
+                )
+                self.assertEqual(
+                    [event["kind"] for event in events[:3]],
+                    ["task.created", "task.started", "task.stopped"],
+                )
+            finally:
+                svc2.close()
+        finally:
+            svc.close()
+
+    def test_event_and_terminal_task_retention_prune(self):
+        svc = TaskService(
+            self.state,
+            adapter=FakeAdapter(),
+            max_events_per_task=4,
+            max_terminal_tasks=100,
+        )
+        try:
+            svc.start_task("g", task_id="p1")
+            for i in range(6):
+                svc.append_event(
+                    "p1", "custom.event", {"i": i}, event_id=f"ev-{i}"
+                )
+            events = svc.events("p1")["events"]
+            self.assertEqual([event["seq"] for event in events], [4, 5, 6, 7])
+            status = svc.status("p1")
+            self.assertEqual(status["event_count"], 8)
+            self.assertEqual(status["event_seq"], 7)
+            removed = svc.prune(max_events_per_task=2)
+            self.assertEqual(removed, {"events": 2, "tasks": 0})
+            self.assertEqual(
+                [event["seq"] for event in svc.events("p1")["events"]],
+                [6, 7],
+            )
+            for name in ("p2", "p3", "p4"):
+                svc.start_task("g", task_id=name)
+                svc.stop(name)
+            removed_tasks = svc.prune(max_terminal_tasks=2)
+            self.assertEqual(removed_tasks["tasks"], 1)
+            with self.assertRaises(TaskNotFound):
+                svc.status("p2")
+            remaining = {
+                row["task_id"] for row in svc.persistence.load_tasks()
+            }
+            self.assertEqual(remaining, {"p1", "p3", "p4"})
+        finally:
+            svc.close()
+
+    def test_corrupt_and_partial_databases_are_quarantined(self):
+        svc = TaskService(self.state, adapter=FakeAdapter())
+        svc.start_task("g", task_id="c1")
+        svc.stop("c1")
+        svc.close()
+        db_path = self.state / "tasks.sqlite3"
+        self.assertTrue(db_path.exists())
+        self.assertEqual(stat.S_IMODE(db_path.stat().st_mode), 0o600)
+
+        db_path.write_bytes(b"not a sqlite database at all")
+        with self.assertRaises(TaskStoreCorrupt) as ctx:
+            TaskService(self.state)
+        self.assertEqual(ctx.exception.code, "task_store_corrupt")
+        quarantine = Path(ctx.exception.quarantine_path)
+        self.assertTrue(quarantine.exists())
+        self.assertIn(".corrupt-", quarantine.name)
+        self.assertEqual(
+            quarantine.read_bytes(), b"not a sqlite database at all"
+        )
+        self.assertFalse(db_path.exists())
+
+        # A file with a valid header but a truncated body also fails closed.
+        partial_state = Path(self.tmp.name) / "partial-state"
+        svc2 = TaskService(partial_state, adapter=FakeAdapter())
+        svc2.start_task("g", task_id="c2")
+        svc2.close()
+        partial_db = partial_state / "tasks.sqlite3"
+        partial_db.write_bytes(b"SQLite format 3\x00" + b"\x00" * 64)
+        with self.assertRaises(TaskStoreCorrupt) as ctx2:
+            TaskService(partial_state)
+        self.assertEqual(ctx2.exception.code, "task_store_corrupt")
+        self.assertTrue(Path(ctx2.exception.quarantine_path).exists())
+        self.assertFalse(partial_db.exists())
+
+    def test_two_processes_concurrent_events_and_decisions(self):
+        svc = TaskService(self.state, adapter=FakeAdapter())
+        svc.start_task("g", task_id="c1")
+        svc.stop("c1")
+        svc.close()
+        src = str(Path(__file__).resolve().parents[1] / "src")
+        procs = [
+            subprocess.Popen(
+                [sys.executable, "-c", _CONCURRENCY_WORKER, src,
+                 str(self.state), label],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            for label in ("a", "b")
+        ]
+        outputs = []
+        for proc in procs:
+            stdout, stderr = proc.communicate(timeout=60)
+            self.assertEqual(proc.returncode, 0, stderr)
+            payload = json.loads(stdout.strip().splitlines()[-1])
+            self.assertTrue(payload["ok"], payload)
+            outputs.append(payload)
+        for payload in outputs:
+            self.assertEqual(
+                [pair[0] for pair in payload["results"]],
+                [pair[1] for pair in payload["results"]],
+            )
+        self.assertEqual(outputs[0]["shared"], outputs[1]["shared"])
+        self.assertEqual(outputs[0]["approved"], outputs[1]["approved"])
+        self.assertEqual(
+            sorted(payload["created"] for payload in outputs), [False, True]
+        )
+        svc2 = TaskService(self.state, adapter=FakeAdapter())
+        try:
+            events = svc2.events("c1")["events"]
+            self.assertEqual([event["seq"] for event in events], list(range(10)))
+            ids = [event["event_id"] for event in events]
+            self.assertEqual(len(ids), len(set(ids)))
+            kinds = [event["kind"] for event in events]
+            self.assertEqual(kinds.count("custom.event"), 6)
+            self.assertEqual(kinds.count("custom.shared"), 1)
+            self.assertEqual(
+                svc2.approval_record("ap-concurrent")["decision"], "approved"
+            )
+            self.assertEqual(len(svc2.approval_decisions("ap-concurrent")), 1)
+        finally:
+            svc2.close()
 
 
 if __name__ == "__main__":

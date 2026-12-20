@@ -478,18 +478,39 @@ class TaskRequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/task/approval":
             task_id = self._param(body, query, "task_id")
+            has_action = isinstance(body.get("action"), Mapping) or any(
+                key in body for key in ("kind", "text", "target")
+            )
             if isinstance(body.get("action"), Mapping):
-                action_payload = body["action"]
-            else:
+                action_payload: Any = body["action"]
+            elif has_action:
                 action_payload = {
                     key: body[key] for key in ("kind", "text", "target")
                     if key in body
                 }
+            else:
+                action_payload = None
             source = body.get("source", "human")
             if not isinstance(source, str):
                 raise _BadRequest(400, "invalid_request", "source must be a string")
+            approval_id = body.get("approval_id")
+            decision = body.get("decision")
+            actor = body.get("actor", source)
+            if approval_id is not None or decision is not None:
+                if not isinstance(actor, str):
+                    raise _BadRequest(400, "invalid_request", "actor must be a string")
+                self._json(200, service.decide_approval(
+                    approval_id,
+                    decision if decision is not None else "approved",
+                    action_payload=action_payload,
+                    actor=actor,
+                    task_id=task_id,
+                ))
+                return
             self._json(200, service.issue_approval(
-                action_payload, task_id=task_id, source=source
+                action_payload if action_payload is not None else {},
+                task_id=task_id,
+                source=source,
             ))
             return
         self._error(404, "not_found", "not found")
@@ -780,6 +801,21 @@ class TaskHttpClient:
     def issue_approval(self, action: Mapping[str, Any], *, task_id: str | None = None,
                        source: str = "human") -> dict[str, Any]:
         body: dict[str, Any] = {"action": dict(action), "source": source}
+        if task_id is not None:
+            body["task_id"] = task_id
+        return self._request("POST", "/task/approval", body=body)
+
+    def decide_approval(self, approval_id: str, decision: str, *,
+                        action: Mapping[str, Any] | None = None,
+                        task_id: str | None = None,
+                        actor: str = "human") -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "approval_id": approval_id,
+            "decision": decision,
+            "actor": actor,
+        }
+        if action is not None:
+            body["action"] = dict(action)
         if task_id is not None:
             body["task_id"] = task_id
         return self._request("POST", "/task/approval", body=body)
