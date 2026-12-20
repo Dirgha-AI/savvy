@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Headless Linux AT-SPI acceptance: real GTK window -> live AT-SPI dump -> Savvy driver.
 #
-# Requires: Xvfb, dbus-run-session, at-spi2-core, python3-gi, gir1.2-gtk-3.0.
+# Requires: Xvfb, dbus-run-session, at-spi2-core, python3-gi, gir1.2-gtk-3.0, gir1.2-atspi-2.0.
 # Exit 0 only when the live dump parses AND the fixture's controls are present.
 # Usage: bash scripts/linux_atspi_acceptance.sh [out-dir]
 set -euo pipefail

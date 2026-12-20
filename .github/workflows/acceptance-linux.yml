@@ -19,7 +19,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            xvfb dbus dbus-x11 at-spi2-core python3-gi gir1.2-gtk-3.0
+            xvfb dbus dbus-x11 at-spi2-core python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0
       # No actions/setup-python here on purpose: the apt python3-gi binds to
       # the system python3, which is what the script invokes.
       - name: Headless AT-SPI acceptance

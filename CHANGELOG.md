@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Partial 11, Missing 1 (CU-49, live VM/device checks).
 
 ### Fixed
+- Linux AT-SPI acceptance installs the typelib it imports: the workflow
+  installed `python3-gi` and `gir1.2-gtk-3.0` but not `gir1.2-atspi-2.0`, so
+  the live walk failed with `Namespace Atspi not available`. Added the package
+  to `.github/workflows/acceptance-linux.yml` and the script's Requires note.
 - Browser executor tests no longer turn CPU contention into a transport
   timeout: `ExecutorTests.make` built `CdpTransport` with a 0.3 s socket
   timeout, so under load `test_live_gate_block_approval_and_mode_fail_closed`
