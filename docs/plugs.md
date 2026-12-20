@@ -47,7 +47,7 @@ registry.describe()         # {'stt': ['word-count']}
 registry.unregister("stt", "word-count")               # True if it existed
 
 default_registry()  # decider/rules, stt/faster-whisper, tts/phonon-31m,
-                    # driver/uia, exec/cli-hub - all lazy
+                    # driver/uia, exec/cli-hub, desktop/* - all lazy
 register_entry_points(registry)  # add installed savvy.plug.<kind> entry points
 ```
 
@@ -79,6 +79,7 @@ tree.
 | `browser` | `savvy.browser_dom.Transport` (`call(method, params) -> dict`) | `FakeTransport`; `PlaywrightTransport` | `src/savvy/browser_dom.py` |
 | `verifier` | `savvy.click_verify.Verifier` (`verify(point, element) -> Verdict`) | `GeometryVerifier`; `ModelVerifier`; `CompositeVerifier` | `src/savvy/click_verify.py` |
 | `executor` | `savvy.actuator.DeviceExecutor` (`run(command) -> str`) | none in-tree - `Actuator` dispatches to it | `src/savvy/actuator.py` |
+| `desktop` | `savvy.desktop.DesktopExecutor` (`capabilities()`, `observe()`, `locate()`, `act()`, `readback()`) | `desktop/fake` -> `FakeDesktopExecutor`; `desktop/auto` -> `AutoDesktopExecutor`; `desktop/windows-uia` -> `WindowsUiaExecutor`; `desktop/macos-ax` -> `MacosAxExecutor`; `desktop/linux-atspi` -> `LinuxAtspiExecutor`; `desktop/pyautogui` -> `PyAutoGuiExecutor` | `src/savvy/desktop.py` |
 | `probe` | `savvy.envrisk.StateProbe` (`state() -> State`) | none in-tree - a sandbox implements it | `src/savvy/envrisk.py` |
 | `signer` | `savvy.receipt_v1.ReceiptSigner` (`public_key`, `key_id`, `sign(message) -> bytes`) | `Ed25519Signer` (stdlib reference; uses optional `receipts-ed25519` extra when installed) | `src/savvy/receipt_v1.py` |
 | `anchor` | `savvy.anchor.AnchorHook` (`anchor(head: AnchorHead) -> AnchorProof`) | `NullAnchor`, `FileAnchor`, `CallbackAnchor` | `src/savvy/anchor.py` |
@@ -183,6 +184,49 @@ judgment  is_risky       False calibrated p=0.500 in abstain band; fall back to 
 judgment  step_done      False calibrated p=0.500 in abstain band; fall back to rules/human
 judgment  plan_stale     False calibrated p=0.500 in abstain band; fall back to rules/human
 fail      "no plug 'missing' for kind 'stt'; available: word-count"
+```
+
+## Desktop executor plug (S1)
+
+`src/savvy/desktop.py` defines the `desktop` plug contract: `capabilities()`
+returns honest `DesktopCapabilities` (availability, reason, accessibility,
+input, read-back and supported actions); `observe()` returns element rows;
+`locate(query, role)` returns a `locate.Element` or `None`; `act(action)`
+dispatches one `DesktopAction` (`click`, `type`, `key`, `scroll`, `drag`,
+`wait`, `observe`, `locate`, `readback`); and `readback(action)` returns a
+`ReadbackResult`, with an injectable `readback_hook(action, executor)` override.
+
+Backends are accessibility-first and optional-dependency-free at import:
+
+- `desktop/windows-uia` probes `pywinauto` on Windows;
+- `desktop/macos-ax` probes `pyobjc` `ApplicationServices` on macOS;
+- `desktop/linux-atspi` probes a display plus `pyatspi`/`gi` Atspi on Linux;
+- `desktop/pyautogui` probes `pyautogui` as a pixel fallback (and a display on
+  Linux);
+- `desktop/auto` selects the first available backend for the host and reports
+  every reason when none is available;
+- `desktop/fake` is deterministic, OS-free and used by the test suite.
+
+A wrong platform, missing library or missing graphical display yields
+`available=False` with a reason; methods fail closed with `DesktopUnavailable`
+rather than silently falling back. `DesktopRunner` composes the gate, mode,
+receipts and the **dry-run invariant**: a dry-run run and a live run of the
+same `DesktopTask` produce the same canonical action sequence (`diff_dry_live`
+reports `same_actions` and `dispatch_only`); only dispatch and the receipt
+status differ. The 15-task fixture suite in `tests/fixtures/desktop_tasks.json`
+runs against the fake backend in both modes and verifies the hash-chained
+receipts. Live acceptance on Windows/macOS/Linux VMs remains pending.
+
+```python
+from savvy.desktop import DesktopRunner, FakeDesktopExecutor, load_tasks
+from savvy.receipts import ReceiptLog
+
+executor = FakeDesktopExecutor()
+receipts = ReceiptLog("receipts.jsonl")
+task = load_tasks("tests/fixtures/desktop_tasks.json")[0]
+dry = DesktopRunner(executor, receipts, "dry-run").run_task(task)
+live = DesktopRunner(FakeDesktopExecutor(), receipts, "live").run_task(task)
+assert dry.actions == live.actions and not dry.dispatched and live.dispatched
 ```
 
 ## Packaging a third-party plug
