@@ -1,2 +1,8 @@
 Savvy
 Copyright 2026 Salik Shah
+
+Interface compatibility with NVIDIA NOCA (Apache-2.0,
+https://github.com/NVIDIA/NOCA): the NOCA-compatible controller transport,
+route catalog, Lite session, task event store and trace import/export are a
+clean-room implementation of the studied interface. No NOCA code is copied.
+Third-party components bundled with NOCA are not used.

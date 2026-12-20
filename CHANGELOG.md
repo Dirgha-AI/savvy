@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Computer-use v2:
+  - NOCA compatibility deepened: `{param}` route templates and fresh `state_id`
+    epochs (`savvy.noca_state`), Lite session lifecycle with one running session
+    (`savvy.noca_lite`), append-only task event store with pause/stop/inject/respond
+    and feedback (`savvy.noca_tasks`), `traj.jsonl` + `summary.json` export and a
+    deterministic replay plan with screenshot refs (`compile_replay_plan`), an
+    in-process Savvy-as-NOCA target adapter (`savvy.noca_adapter`) and the
+    `savvy noca tools|health|send|import|export` CLI (`savvy.noca_cli`).
+  - Verification and safety: post-action expectations with bounded retry/abort
+    (`savvy.post_action`), evidence-gated completion (`savvy.evidence`),
+    reconciliation write-ahead journal that never blindly replays (`savvy.wal`),
+    safe-mode destructive confirmations bound to host approval tokens
+    (`savvy.safe_mode`), and a bounded AST-interpreted code-mode runtime with no
+    eval/exec/shell escape (`savvy.code_mode`).
+  - Discovery and interfaces: unified browser/desktop/terminal tool registry with
+    capability discovery and NOCA v2 catalog export (`savvy.tool_registry`), and
+    cross-platform input adapters behind one interface (`savvy.input_adapters`).
+  - Docs: `docs/computer-use/ARCHITECTURE.md` (module map, data flow, trust
+    boundaries) and `docs/computer-use/GAP-MATRIX.md` (50 capabilities, before/after
+    status). Tests: `tests/test_noca_lite.py`, `tests/test_noca_tasks.py`,
+    `tests/test_noca_adapter.py`, `tests/test_tool_registry.py`,
+    `tests/test_input_adapters.py`, `tests/test_post_action.py`,
+    `tests/test_evidence.py`, `tests/test_wal.py`, `tests/test_code_mode.py`,
+    `tests/test_safe_mode.py`.
 - NOCA controller integration: `savvy.noca_transport` (injectable authenticated HTTPS,
   typed `auth_denied`/`not_found`/`timeout`/`unreachable` errors, token never logged),
   `savvy.noca_controllers` (catalog-driven route allowlist, path-traversal rejection,
