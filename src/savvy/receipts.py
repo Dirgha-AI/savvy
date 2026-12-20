@@ -155,7 +155,9 @@ class ReceiptLog:
         _check_payload(payload, self._secrets)
         rec = {"seq": self._seq, "prev": self._prev, "kind": kind, "payload": payload}
         rec["hash"] = _hash(rec)
-        with self.path.open("a", encoding="utf-8") as fh:
+        # newline="\n" pins LF on every platform: Windows text mode would
+        # otherwise write CRLF and change the receipt file's SHA-256.
+        with self.path.open("a", encoding="utf-8", newline="\n") as fh:
             fh.write(json.dumps(rec, sort_keys=True) + "\n")
         self._seq += 1
         self._prev = rec["hash"]

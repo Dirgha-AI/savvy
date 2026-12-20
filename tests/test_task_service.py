@@ -1,5 +1,6 @@
 """Task service tests: state machine, cancellation, events, approvals, artifacts."""
 import json
+import os
 import stat
 import subprocess
 import sys
@@ -729,7 +730,8 @@ class PersistenceTests(unittest.TestCase):
         svc.close()
         db_path = self.state / "tasks.sqlite3"
         self.assertTrue(db_path.exists())
-        self.assertEqual(stat.S_IMODE(db_path.stat().st_mode), 0o600)
+        if os.name == "posix":  # Windows does not report POSIX mode bits
+            self.assertEqual(stat.S_IMODE(db_path.stat().st_mode), 0o600)
 
         db_path.write_bytes(b"not a sqlite database at all")
         with self.assertRaises(TaskStoreCorrupt) as ctx:

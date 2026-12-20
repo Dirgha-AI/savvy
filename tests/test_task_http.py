@@ -72,7 +72,10 @@ class TokenFileTests(unittest.TestCase):
     def test_write_token_file_is_0600_and_loads(self):
         path = self.dir / "token"
         token = write_token_file(path)
-        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        # Windows has no POSIX mode bits; _read_token_file skips the mode
+        # check there on purpose, so only assert 0600 where it is meaningful.
+        if os.name == "posix":
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
         auth = TokenAuth(path)
         self.assertTrue(auth.verify_headers({"Authorization": f"Bearer {token}"}))
         self.assertTrue(auth.verify_headers({"X-Savvy-Token": token}))
@@ -88,9 +91,12 @@ class TokenFileTests(unittest.TestCase):
         loose = self.dir / "loose"
         loose.write_text(TOKEN + "\n", encoding="utf-8")
         os.chmod(loose, 0o644)
-        with self.assertRaises(TokenFileError) as ctx:
-            TokenAuth(loose)
-        self.assertEqual(ctx.exception.code, "invalid_token_file")
+        # Mode-bit and symlink rejection are POSIX-only behaviours: Windows
+        # reports a synthetic mode and has no O_NOFOLLOW.
+        if os.name == "posix":
+            with self.assertRaises(TokenFileError) as ctx:
+                TokenAuth(loose)
+            self.assertEqual(ctx.exception.code, "invalid_token_file")
 
         empty = self.dir / "empty"
         empty.write_text("  \n", encoding="utf-8")
@@ -98,22 +104,24 @@ class TokenFileTests(unittest.TestCase):
         with self.assertRaises(TokenFileError):
             TokenAuth(empty)
 
-        target = self.dir / "real"
-        write_token_file(target, TOKEN)
-        link = self.dir / "link"
-        os.symlink(target, link)
-        with self.assertRaises(TokenFileError):
-            TokenAuth(link)
+        if os.name == "posix":
+            target = self.dir / "real"
+            write_token_file(target, TOKEN)
+            link = self.dir / "link"
+            os.symlink(target, link)
+            with self.assertRaises(TokenFileError):
+                TokenAuth(link)
 
     def test_token_file_lost_or_loosened_after_start_fails_closed(self):
         path = self.dir / "token"
         write_token_file(path, TOKEN)
         auth = TokenAuth(path)
         self.assertTrue(auth.verify_headers({"Authorization": f"Bearer {TOKEN}"}))
-        os.chmod(path, 0o644)
-        self.assertFalse(auth.verify_headers({"Authorization": f"Bearer {TOKEN}"}))
-        os.chmod(path, 0o600)
-        self.assertTrue(auth.verify_headers({"Authorization": f"Bearer {TOKEN}"}))
+        if os.name == "posix":  # chmod is not enforced on Windows
+            os.chmod(path, 0o644)
+            self.assertFalse(auth.verify_headers({"Authorization": f"Bearer {TOKEN}"}))
+            os.chmod(path, 0o600)
+            self.assertTrue(auth.verify_headers({"Authorization": f"Bearer {TOKEN}"}))
         path.unlink()
         self.assertFalse(auth.verify_headers({"Authorization": f"Bearer {TOKEN}"}))
 
@@ -127,6 +135,7 @@ class ServerTests(unittest.TestCase):
         write_token_file(self.token_file, TOKEN)
         self.adapter = FakeAdapter(capture_bytes=b"\x89PNG\r\n\x1a\nfake")
         self.service = TaskService(self.dir / "state", adapter=self.adapter)
+        self.addCleanup(self.service.close)
         self.server = TaskServer(self.service, self.token_file, port=0).start()
         self.addCleanup(self.server.stop)
 
@@ -150,8 +159,9 @@ class ServerTests(unittest.TestCase):
         loose = self.dir / "loose"
         loose.write_text(TOKEN, encoding="utf-8")
         os.chmod(loose, 0o666)
-        with self.assertRaises(TokenFileError):
-            TaskServer(self.service, loose, port=0)
+        if os.name == "posix":  # Windows has no POSIX mode bits to enforce
+            with self.assertRaises(TokenFileError):
+                TaskServer(self.service, loose, port=0)
 
     def test_auth_failures_and_success(self):
         url = self.server.url + "/task/status"
