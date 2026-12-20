@@ -51,6 +51,13 @@ from savvy.receipts import ReceiptLog, verify  # noqa: E402
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
+# Wall-clock bound for socket operations against the in-process fake server: a
+# deadlock guard, not synchronization. Correctness comes from frame ordering,
+# but a 0.3 s timeout turns CPU contention from parallel test runners into a
+# spurious transport timeout (observed: 8 of 80 loaded runs). Timeout honesty
+# is tested separately against a deliberately silent server.
+HANG_GUARD = 10.0
+
 
 # -- fake CDP browser fixture -------------------------------------------------
 
@@ -884,7 +891,7 @@ class ExecutorTests(unittest.TestCase):
         self.receipts = ReceiptLog(self.root / "receipts.jsonl")
 
     def make(self, mode=ActuationMode.DRY_RUN, **kwargs):
-        transport = CdpTransport(port=self.server.port, timeout=0.3)
+        transport = CdpTransport(port=self.server.port, timeout=HANG_GUARD)
         self.addCleanup(transport.close)
         return BrowserExecutor(
             transport=transport,

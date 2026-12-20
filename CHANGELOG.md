@@ -33,6 +33,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Partial 11, Missing 1 (CU-49, live VM/device checks).
 
 ### Fixed
+- Browser executor tests no longer turn CPU contention into a transport
+  timeout: `ExecutorTests.make` built `CdpTransport` with a 0.3 s socket
+  timeout, so under load `test_live_gate_block_approval_and_mode_fail_closed`
+  got `error` instead of `executed` (8 of 80 loaded runs; the reply was late,
+  not lost). Functional tests now use a bounded `HANG_GUARD` (10 s) - a
+  deadlock guard, not synchronization - while the timeout-honesty test keeps
+  its deliberately short timeout against a silent server.
 - Remaining Windows CI failures in the Python matrix. `ServerTests`
   (`tests/test_task_http.py`) and `HttpCliTests` (`tests/test_task_cli.py`)
   close their `TaskService` in cleanup, so the SQLite handle no longer keeps
