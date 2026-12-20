@@ -294,10 +294,16 @@ fn tools_list_declares_approval_tool() {
 }
 
 #[test]
-fn approval_verbs_fail_closed_without_a_session() {
-    let r = dispatch(&call("9", "savvy_approval", "\"verb\":\"decide\""), "9");
+fn approval_of_an_unknown_ticket_fails_closed() {
+    // No ticket, no execution: the verb refuses instead of inventing a state.
+    let r = dispatch(
+        &call("9", "savvy_approval",
+              "\"verb\":\"decide\",\"approval_id\":\"ap-missing\",\"action_hash\":\"00\",\"decision\":\"approve\""),
+        "9",
+    );
+    assert!(r.contains("unknown approval id"), "{r}");
     assert!(r.contains("refused"), "{r}");
-    assert!(r.contains("approval decisions require a session"), "{r}");
+    assert!(!r.contains("approved"), "{r}");
 }
 
 #[test]

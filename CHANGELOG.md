@@ -48,9 +48,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of band can unblock the call (capped at 60 s, fail closed); the default stays
   non-blocking because a single stdio stream cannot answer its own prompt.
   Tests: `tests/test_mcp_approval.py` (in-memory loopback pair, injected
-  clock). The Rust core gains the matching `savvy_approval` declaration and a
-  fail-closed verb arm (`rust/src/mcp_tools.rs`, `rust/tests/mcp_tools.rs`);
-  Rust-side decision state is not implemented yet.
+  clock).
+- Approval state in the Rust core (`rust/src/mcp_session.rs`,
+  `rust/src/approval_summary.rs`), mirroring the Python reference: tickets keyed
+  by the canonical action hash, decisions refused when the hash no longer
+  matches (the ticket stays pending so the prompt is not burnt), one execution
+  per approved ticket with idempotent replays, `expired` on ttl overrun which is
+  a deny, and explicit refusals for unknown ids, unknown verbs, changed actions
+  and mismatched hashes. The clock is a parameter on every method, so no test
+  depends on wall time; `handle_request_with` takes the session explicitly and
+  `handle_request` supplies the per-thread one for the stdio edge. The
+  `savvy_approval` tool now answers `request`/`decide`/`status`/`events` on both
+  cores with the same key-sorted payloads, and `savvy_act` emits the same
+  approval suffix in both. `wait_ms` cannot block in the Rust core - it has one
+  stream and no out-of-band channel - so a wait is a "no decision" and therefore
+  a refusal to execute. Tests: `rust/tests/mcp_approval.rs`.
 - Fail-closed egress domain guard (`savvy.egress`): a per-session allowlist of
   exact hosts plus explicit `*.example.com` subdomain wildcards (a bare `*` is
   rejected at construction), `https` everywhere with `http` allowed to

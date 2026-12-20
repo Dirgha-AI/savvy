@@ -5,7 +5,10 @@
 //! from substring matches. Every reply is a single JSON-RPC line. No tool
 //! executes an action here.
 
+use std::cell::RefCell;
+
 use crate::decider::RulesDecider;
+use crate::mcp_session::{self, now_secs, ApprovalSession, APPROVAL_TTL_S};
 use crate::gate::{classify, Action};
 
 const MAX_JSON_DEPTH: usize = 64;
@@ -303,11 +306,40 @@ fn encode_id(value: &Json) -> String {
     }
 }
 
+thread_local! {
+    /// One stdio server serves one session (the Python `default_session`).
+    /// Tests call `handle_request_with` with their own session and clock, so
+    /// nothing depends on this default.
+    static DEFAULT_SESSION: RefCell<Option<ApprovalSession>> = const { RefCell::new(None) };
+}
+
+fn with_session<T>(f: impl FnOnce(&mut ApprovalSession, f64) -> T) -> T {
+    DEFAULT_SESSION.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let session = slot.get_or_insert_with(|| {
+            ApprovalSession::new(APPROVAL_TTL_S).expect("the default approval ttl is positive")
+        });
+        f(session, now_secs())
+    })
+}
+
+/// Handle one request line against the per-thread default session.
+pub fn handle_request(line: &str) -> Option<String> {
+    with_session(|session, now| handle_request_with(line, session, now))
+}
+
 /// Handle one newline-delimited JSON-RPC request line and return the response
 /// line (no trailing newline). Empty/whitespace-only lines return `None`.
 /// Invalid JSON gets -32700, non-object/invalid requests -32600, unknown
 /// methods -32601, and tool parameter problems -32602.
-pub fn handle_request(line: &str) -> Option<String> {
+///
+/// Takes the approval session and clock explicitly so tests and embedders
+/// never share hidden state; `handle_request` is the stdio edge.
+pub fn handle_request_with(
+    line: &str,
+    session: &mut ApprovalSession,
+    now: f64,
+) -> Option<String> {
     if line.trim().is_empty() {
         return None;
     }
@@ -336,7 +368,7 @@ pub fn handle_request(line: &str) -> Option<String> {
     Some(match method {
         "initialize" => initialize_response(&id),
         "tools/list" => tools_list_response(&id),
-        "tools/call" => dispatch_call(&request, &id),
+        "tools/call" => dispatch_call(&request, &id, session, now),
         _ => rpc_error(&id, -32601, "Method not found"),
     })
 }
@@ -345,9 +377,14 @@ pub fn handle_request(line: &str) -> Option<String> {
 /// response line (no trailing newline). `id` is the raw JSON token from the
 /// request, echoed verbatim by callers that already validated it.
 pub fn dispatch(line: &str, id: &str) -> String {
+    with_session(|session, now| dispatch_with(line, id, session, now))
+}
+
+/// Dispatch one `tools/call` line against an explicit session and clock.
+pub fn dispatch_with(line: &str, id: &str, session: &mut ApprovalSession, now: f64) -> String {
     match Json::parse(line) {
         Ok(Json::Object(request)) => match member(&request, "method") {
-            Some(Json::String(m)) if m == "tools/call" => dispatch_call(&request, id),
+            Some(Json::String(m)) if m == "tools/call" => dispatch_call(&request, id, session, now),
             _ => rpc_error(id, -32601, "Method not found"),
         },
         Ok(_) => rpc_error(id, -32600, "Invalid Request: expected a JSON object"),
@@ -355,7 +392,12 @@ pub fn dispatch(line: &str, id: &str) -> String {
     }
 }
 
-fn dispatch_call(request: &[(String, Json)], id: &str) -> String {
+fn dispatch_call(
+    request: &[(String, Json)],
+    id: &str,
+    session: &mut ApprovalSession,
+    now: f64,
+) -> String {
     let params = match member(request, "params") {
         Some(Json::Object(params)) => params.as_slice(),
         _ => return err(id, "params must be an object"),
@@ -379,25 +421,10 @@ fn dispatch_call(request: &[(String, Json)], id: &str) -> String {
             None => err(id, "intent required"),
         },
         "savvy_act" => {
-            let Some(action) = member(args, "action") else {
+            if member(args, "action").is_none() {
                 return err(id, "action required");
-            };
-            let action_members: &[(String, Json)] = match action {
-                Json::Object(obj) => obj.as_slice(),
-                _ => &[],
-            };
-            let kind = str_member(action_members, "kind").unwrap_or("click");
-            let text = str_member(action_members, "text").unwrap_or("");
-            let target = str_member(action_members, "target").unwrap_or("");
-            let action = Action { kind: kind.to_string(), text: text.to_string(), target: target.to_string() };
-            let (risk, decision, reason) = classify(&action);
-            let mut msg =
-                format!("dry-run act: kind={kind} risk={risk:?} decision={decision:?} ({reason})");
-            let _ = &action; // approval gating lives in the Python core (see CHANGELOG)
-            if bool_member(args, "approved") == Some(true) {
-                msg.push_str("; caller-supplied approved flag grants nothing");
             }
-            ok(id, &msg)
+            ok(id, &act_reply(args, session, now))
         }
         "savvy_decide" => match str_member(args, "question") {
             Some(question) => {
@@ -419,17 +446,139 @@ fn dispatch_call(request: &[(String, Json)], id: &str) -> String {
             Some(workflow) => ok(id, &format!("dry-run replay: {workflow} (0 steps executed)")),
             None => err(id, "workflow_id required"),
         },
-        "savvy_approval" => match str_member(args, "verb") {
-            // The dry-run core keeps no approval session, so every verdict
-            // verb fails closed with an explicit reason rather than
-            // pretending a decision was recorded.
-            Some(_verb) => ok(
-                id,
-                "{\"status\":\"refused\",\"reason\":\"approval decisions require a session; the dry-run core holds no authority\"}",
-            ),
-            None => err(id, "verb required"),
+        "savvy_approval" => match approval_reply(args, session, now) {
+            Ok(payload) => ok(id, &payload),
+            Err(message) => err(id, &message),
         },
         other => err(id, &format!("unknown tool {other}")),
+    }
+}
+
+/// Read a tool `action` argument the way the Python core does: a non-object
+/// action yields empty members, so `kind` defaults to `click`.
+fn read_action(args: &[(String, Json)]) -> Action {
+    let members: &[(String, Json)] = match member(args, "action") {
+        Some(Json::Object(obj)) => obj.as_slice(),
+        _ => &[],
+    };
+    Action {
+        kind: str_member(members, "kind").unwrap_or("click").to_string(),
+        text: str_member(members, "text").unwrap_or("").to_string(),
+        target: str_member(members, "target").unwrap_or("").to_string(),
+    }
+}
+
+/// Reply suffix a mutating `savvy_act` appends: the ticket id and hash a
+/// decision must name. Byte-identical to the Python `approval_suffix`.
+fn approval_suffix(ticket: &mcp_session::ApprovalTicket, ttl_s: f64) -> String {
+    format!(
+        "; approval required: id={} action_hash={} expires_in_s={} summary=\"{}\"\
+         ; not executed pending a decision bound to this hash",
+        ticket.approval_id,
+        ticket.action_hash,
+        ttl_s as i64,
+        ticket.summary
+    )
+}
+
+/// Reply text for `savvy_act`.
+///
+/// Read-only and hard-blocked actions keep the plain dry-run line. A mutating
+/// action gets a ticket and is never reported as executed until a decision
+/// bound to its hash arrives; a caller-supplied `approved` boolean only draws
+/// a note. `wait_ms` is accepted but cannot block here: the core has a single
+/// stream and no out-of-band decision channel, so a wait is a "no decision"
+/// and therefore a refusal to execute - fail closed.
+fn act_reply(args: &[(String, Json)], session: &mut ApprovalSession, now: f64) -> String {
+    let action = read_action(args);
+    let (risk, decision, reason) = classify(&action);
+    let mut msg = format!(
+        "dry-run act: kind={} risk={risk:?} decision={decision:?} ({reason})",
+        action.kind
+    );
+    let flagged = bool_member(args, "approved") == Some(true);
+    if !mcp_session::mutating(risk, decision) {
+        if flagged {
+            msg.push_str("; caller-supplied approved flag grants nothing");
+        }
+        return msg;
+    }
+    if let Some(approval_id) = str_member(args, "approval_id") {
+        if !approval_id.is_empty() {
+            let expected = str_member(args, "action_hash").unwrap_or("");
+            let outcome = session.consume(approval_id, expected, Some(&action), now);
+            let hash = outcome
+                .ticket
+                .as_ref()
+                .map(|t| t.action_hash.clone())
+                .unwrap_or_default();
+            if outcome.ok && outcome.replay {
+                msg.push_str(&format!(
+                    "; approval replay: id={approval_id} action_hash={hash} (already executed once; not executed again)"
+                ));
+            } else if outcome.ok {
+                msg.push_str(&format!(
+                    "; approval accepted: id={approval_id} action_hash={hash} (dry-run executed once; no live actuation in this core)"
+                ));
+            } else {
+                msg.push_str(&format!(
+                    "; approval refused: id={approval_id} reason={}; not executed",
+                    outcome.reason
+                ));
+            }
+            return msg;
+        }
+    }
+    let requested = session.request(&action, now);
+    let Some(ticket) = requested.ticket else {
+        msg.push_str(&format!("; approval refused: {}; not executed", requested.reason));
+        return msg;
+    };
+    msg.push_str(&approval_suffix(&ticket, session.ttl_s()));
+    if flagged {
+        msg.push_str("; caller-supplied approved flag grants nothing");
+    }
+    msg
+}
+
+/// Reply text for `savvy_approval`: request / decide / status / events.
+fn approval_reply(
+    args: &[(String, Json)],
+    session: &mut ApprovalSession,
+    now: f64,
+) -> Result<String, String> {
+    let verb = str_member(args, "verb").ok_or_else(|| "verb required".to_string())?;
+    let need = |key: &str| -> Result<String, String> {
+        str_member(args, key)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .ok_or_else(|| format!("{key} required"))
+    };
+    match verb {
+        "request" => {
+            if member(args, "action").is_none() {
+                return Err("action required".into());
+            }
+            let outcome = session.request(&read_action(args), now);
+            Ok(mcp_session::ticket_payload_json(&outcome, session.ttl_s()))
+        }
+        "decide" => {
+            let approval_id = need("approval_id")?;
+            let action_hash = need("action_hash")?;
+            let choice = match str_member(args, "decision") {
+                Some(value @ ("approve" | "deny")) => value.to_string(),
+                _ => return Err("decision must be approve or deny".into()),
+            };
+            let outcome = session.decide(&approval_id, &action_hash, &choice, now)?;
+            Ok(mcp_session::ticket_payload_json(&outcome, session.ttl_s()))
+        }
+        "status" => {
+            let approval_id = need("approval_id")?;
+            let outcome = session.status(&approval_id, now);
+            Ok(mcp_session::ticket_payload_json(&outcome, session.ttl_s()))
+        }
+        "events" => Ok(mcp_session::events_payload_json(session.events())),
+        other => Err(format!("unknown approval verb {other}")),
     }
 }
 

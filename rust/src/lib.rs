@@ -3,6 +3,7 @@
 //! diffing, receipts and MCP server building blocks.
 
 pub mod approval;
+pub mod approval_summary;
 pub mod decider;
 pub mod devices;
 pub mod executor;
@@ -10,6 +11,7 @@ pub mod gate;
 pub mod grammar;
 pub mod identity;
 pub mod instant;
+pub mod mcp_session;
 pub mod mcp_tools;
 pub mod perception;
 pub mod providers;
