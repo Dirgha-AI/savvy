@@ -47,6 +47,23 @@ jobs:
         run: python -m unittest discover -s tests
       - name: licence audit
         run: python scripts/license_audit.py --root .
+      - name: benchmark regression gate
+        env:
+          PYTHONPATH: src
+        run: >
+          python -m savvy.benchmark tests/fixtures/bench/pack-50.jsonl
+          --baseline tests/fixtures/bench/baseline.json
+          --report bench-report.json
+          --receipts bench-receipts.jsonl
+      - name: upload benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-report-${{ matrix.os }}
+          path: |
+            bench-report.json
+            bench-receipts.jsonl
+          if-no-files-found: ignore
 
   security:
     name: Security (clippy + secret scan)

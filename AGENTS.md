@@ -83,6 +83,7 @@ executor.
 | `planner.py` | `LinePlanner`, `Transport` protocol, `UrllibSSETransport`, `PlannerError`, plan prompt builder |
 | `providers.py` | `parse_provider`, `parse_decider`, provider vendor allowlist |
 | `decider.py` | `RulesDecider`, `OneTokenDecider`, `CalibratedDecider`, `Judgment`, `ModelCalibration`, `judged`, `calibrate` |
+| `judge.py` | `InjectionJudge`, `ModelHook`, `JudgeSignals`, `collect_text`, `receipt_fields`, `empty_signals`, `judge` (deterministic injection/bot-block signals) |
 | `decider_remote.py` | `RemoteDecider`, `DeciderTransport`, `UrllibDeciderTransport` (strict JSON, fail-closed) |
 | `calibration.py` | Reliability bins, ECE, temperature fitting, save/load |
 | `session.py` | `SessionState`, `SessionMachine`, `Admission`, `Worker`, `IllegalTransition`, `PolicyDenied` |
@@ -125,6 +126,7 @@ executor.
 | `voice_realtime.py` | Realtime provider records, `resolve_provider`, `check_provider`, `DuplexSession`, `open_session`, `FakeDuplexTransport` |
 | `audio_win.py` | Windows WinMM PCM16 capture, `RingBuffer`, `FakeCapture`, `wav_header` |
 | `dictation.py` | `DictationSession`, `DryRunSink`, `ClipboardSink`, `UiaTypeSink`, `looks_like_password_field` |
+| `code_dictation.py` | `CodeFormatter`, `TextBuffer`, edit commands with undo/redo, `CodeDictationSession` push-to-talk state machine and latency budget |
 | `grounding_prompts.py` | `model_family`, `build_prompt`, `parse_native_point` |
 | `sft_rows.py` | `to_matched_row`, `write_matched_jsonl`, prompt/point formatting helpers |
 | `adapter_ref.py` | `parse_adapter_ref`, `pick_latest_checkpoint`, `describe` |

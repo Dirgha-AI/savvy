@@ -8,6 +8,10 @@ phone, and a 4-4-4 Aadhaar is never misread as a phone).
 
 Redaction is idempotent: redacting already-redacted text changes nothing,
 which keeps it safe to apply at every boundary (model prompt, receipt log).
+
+Known secret values from a vault (or an explicit iterable) are scrubbed to
+``[SECRET]`` too. ``redact_payload`` walks JSON-like structures so screenshot
+metadata, log records and receipt payloads can be cleaned before serialization.
 """
 from __future__ import annotations
 
@@ -161,6 +165,48 @@ _STAGES = (
     _redact_secret,
 )
 
+
+def known_secret_values(source: object | None) -> tuple[str, ...]:
+    """Normalize a vault (``values()``) or an iterable into sorted secret values.
+
+    Vaults and iterables are accepted so redaction helpers work with any plug.
+    Values are de-duplicated, non-empty strings only, longest first so a secret
+    that contains another is replaced as a whole.
+    """
+    if source is None:
+        return ()
+    if isinstance(source, str):
+        raw: object = (source,)
+    else:
+        values_fn = getattr(source, "values", None)
+        if callable(values_fn):
+            try:
+                raw = values_fn()
+            except Exception:
+                raw = ()
+        else:
+            raw = source
+    try:
+        candidates = list(raw)  # type: ignore[arg-type]
+    except TypeError:
+        return ()
+    out: list[str] = []
+    for value in candidates:
+        if isinstance(value, str) and value and value not in out:
+            out.append(value)
+    out.sort(key=len, reverse=True)
+    return tuple(out)
+
+
+def _redact_known(text: str, counts: dict[str, int], values: tuple[str, ...]) -> str:
+    for value in values:
+        occurrences = text.count(value)
+        if occurrences:
+            counts["SECRET"] = counts.get("SECRET", 0) + occurrences
+            text = text.replace(value, "[SECRET]")
+    return text
+
+
 _NOT_LABEL = re.compile(r"[^A-Za-z0-9]+")
 
 
@@ -182,32 +228,98 @@ def _redact_extra(
     return text
 
 
-def redact(text: str, extra: dict[str, re.Pattern] | None = None) -> Redaction:
+_PLACEHOLDER_TOKEN = re.compile(
+    r"\{\{\s*secret:\s*[A-Za-z0-9][A-Za-z0-9_.-]*\s*\}\}", re.IGNORECASE
+)
+
+
+def redact(
+    text: str,
+    extra: dict[str, re.Pattern] | None = None,
+    secrets: object | None = None,
+) -> Redaction:
     """Redact identifiers from ``text`` and report what was removed.
 
     ``extra`` maps a label to a compiled pattern; matches become
-    ``[LABEL]`` with the label upper-cased from the key.
+    ``[LABEL]`` with the label upper-cased from the key. ``secrets`` may be a
+    vault (anything with ``values()``) or an iterable of literal secret values;
+    every occurrence is replaced with ``[SECRET]``. ``{{secret:name}}`` handles
+    are preserved: they are references, not secret assignments.
     """
     if not isinstance(text, str):
         raise TypeError("text must be a string")
     counts: dict[str, int] = {}
+    held: list[str] = []
+
+    def _hold(match: re.Match) -> str:
+        held.append(match.group(0))
+        return f"\x00SAVVY_SECRET_HANDLE_{len(held) - 1}\x00"
+
+    text = _PLACEHOLDER_TOKEN.sub(_hold, text)
     for stage in _STAGES:
         text = stage(text, counts)
     if extra:
         text = _redact_extra(text, counts, extra)
+    values = known_secret_values(secrets)
+    if values:
+        text = _redact_known(text, counts, values)
+    for index, original in enumerate(held):
+        text = text.replace(f"\x00SAVVY_SECRET_HANDLE_{index}\x00", original)
     return Redaction(text=text, counts=counts)
 
 
-def redact_for_model(text: str, extra: dict[str, re.Pattern] | None = None) -> str:
+def redact_for_model(
+    text: str,
+    extra: dict[str, re.Pattern] | None = None,
+    secrets: object | None = None,
+) -> str:
     """Redacted text only: what may be sent to a model or stored."""
-    return redact(text, extra).text
+    return redact(text, extra, secrets).text
 
 
-def redact_for_receipt(payload: str) -> str:
+def redact_for_receipt(payload: str, secrets: object | None = None) -> str:
     """Redacted text only: what may be written into a receipt payload."""
-    return redact(payload).text
+    return redact(payload, secrets=secrets).text
 
 
-def contains_sensitive(text: str) -> bool:
+def contains_sensitive(text: str, secrets: object | None = None) -> bool:
     """True when :func:`redact` would remove anything from ``text``."""
-    return redact(text).total > 0
+    return redact(text, secrets=secrets).total > 0
+
+
+def redact_payload(
+    value: object,
+    secrets: object | None = None,
+    extra: dict[str, re.Pattern] | None = None,
+    _depth: int = 0,
+) -> object:
+    """Recursively redact string keys and values in a JSON-like structure.
+
+    Dicts, lists and tuples are copied; strings are redacted with
+    :func:`redact_for_model`; other scalars pass through unchanged. Walk depth
+    is bounded so a hostile cyclic structure cannot recurse forever.
+    """
+    if _depth > 32:
+        return "[TRUNCATED]"
+    if isinstance(value, str):
+        return redact_for_model(value, extra=extra, secrets=secrets)
+    if isinstance(value, dict):
+        out = {}
+        for key, item in value.items():
+            safe_key = redact_for_model(key, extra=extra, secrets=secrets) if isinstance(key, str) else key
+            out[safe_key] = redact_payload(item, secrets, extra, _depth + 1)
+        return out
+    if isinstance(value, list):
+        return [redact_payload(item, secrets, extra, _depth + 1) for item in value]
+    if isinstance(value, tuple):
+        return tuple(redact_payload(item, secrets, extra, _depth + 1) for item in value)
+    return value
+
+
+def redact_metadata(
+    metadata: object,
+    secrets: object | None = None,
+    extra: dict[str, re.Pattern] | None = None,
+) -> object:
+    """Alias for :func:`redact_payload` for screenshot/log metadata fixtures."""
+    return redact_payload(metadata, secrets=secrets, extra=extra)

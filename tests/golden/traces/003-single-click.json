@@ -1,0 +1,37 @@
+{
+  "clock_ticks": [
+    0,
+    10
+  ],
+  "executor_script": [
+    {
+      "result": "ok"
+    }
+  ],
+  "expected": {
+    "failed_at": null,
+    "ok": true,
+    "receipt_hashes": [
+      "4c57a47b8a0521e032b8e5f3b3866718dd4aca40ced8b5fe94496a21b10eec7a"
+    ],
+    "receipt_sha256": "32f4bc16b622afaa37ccb2dc11873166849a2193bd33fe10b57cac74be66b907",
+    "result_sha256": "c74b7ebab991dda62f2f97e65454f9ab8770873db4956bd401eabda4c1d6d7b8",
+    "steps": 1,
+    "succeeded": 1
+  },
+  "seed": 42,
+  "trace_id": "003-single-click",
+  "verifier_script": [
+    true
+  ],
+  "workflow": {
+    "steps": [
+      {
+        "kind": "click",
+        "target": "OK",
+        "text": ""
+      }
+    ],
+    "version": 1
+  }
+}

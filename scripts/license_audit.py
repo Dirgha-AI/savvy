@@ -92,6 +92,7 @@ DEFAULT_LICENSE_TABLE: dict[str, str] = {
     "livekit-agents": "Apache-2.0",
     "pipecat-ai": "BSD-2-Clause",
     "playwright": "Apache-2.0",
+    "cryptography": "Apache-2.0",
     "pytest": "MIT",
 }
 
