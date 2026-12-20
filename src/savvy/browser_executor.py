@@ -39,6 +39,8 @@ from .browser_a11y import (
     snapshot_contains,
 )
 from .browser_device import Approval
+from .egress import EgressDecision, EgressGuard
+from .egress_navigation import NavigationEgress
 from .gate import Action, ActuationMode, GateDecision, classify, mode_allows
 from .receipts import ReceiptLog, timing_payload
 
@@ -321,7 +323,8 @@ class BrowserExecutor:
                  receipts: ReceiptLog | None = None,
                  mode: ActuationMode = ActuationMode.DRY_RUN,
                  approval: Approval | None = None,
-                 snapshot_artifacts: bool = True) -> None:
+                 snapshot_artifacts: bool = True,
+                 egress: EgressGuard | None = None) -> None:
         self.transport = transport
         if artifacts is None:
             artifacts = ArtifactStore(tempfile.mkdtemp(prefix="savvy-browser-artifacts-"))
@@ -332,6 +335,10 @@ class BrowserExecutor:
         self.mode = ActuationMode(mode)
         self.approval = approval
         self.snapshot_artifacts = bool(snapshot_artifacts)
+        # Per-session egress policy. ``None`` keeps the pre-guard behaviour
+        # exactly: no resolution, no allowlist, nothing refused.
+        self.egress = egress
+        self._navigation = NavigationEgress(egress) if egress is not None else None
         self.planned: list[tuple[str, dict]] = []
         self.history: list[BrowserExecOutcome] = []
         self._elements: list[dict] = []
@@ -355,7 +362,19 @@ class BrowserExecutor:
             return self._finish("blocked", str(raw_kind), reason=str(exc),
                                 receipt_reason="invalid_step", step=step)
         gate_action = _gate_action(kind, clean)
-        _risk, decision, gate_reason = classify(gate_action)
+        # The guard also inspects URL-shaped text a click/type carries; a
+        # refused host becomes a hard block, an unlisted one an approval.
+        _risk, decision, gate_reason = classify(gate_action, egress=self.egress)
+        if kind == "navigate" and self._navigation is not None:
+            # The navigate URL lives in the step, not in the gate action, so it
+            # is decided here: the same rules, but named for the human.
+            verdict = self._navigation.check(str(clean.get("url", "")))
+            if verdict.decision is EgressDecision.BLOCKED:
+                return self._finish("blocked", kind, reason=verdict.block_reason(),
+                                    receipt_reason="egress_blocked", step=clean)
+            if verdict.decision is EgressDecision.APPROVAL_REQUIRED:
+                decision = GateDecision.CONFIRM
+                gate_reason = verdict.approval_reason()
         if decision is GateDecision.BLOCK:
             return self._finish("blocked", kind, reason=gate_reason,
                                 receipt_reason="gate_blocked", step=clean)
@@ -384,6 +403,15 @@ class BrowserExecutor:
         if self.transport is None:
             return self._finish("error", kind, reason="no browser transport configured",
                                 receipt_reason="no_transport", step=clean)
+        if kind == "navigate" and self._navigation is not None:
+            # Re-check at dispatch time: a hostname can resolve differently
+            # between the gate decision and this call (DNS rebinding window).
+            verdict = self._navigation.check(str(clean.get("url", "")))
+            if verdict.decision is EgressDecision.BLOCKED:
+                # Only a hard block re-blocks here; an unlisted host was already
+                # approved for this step and must not be re-asked.
+                return self._finish("blocked", kind, reason=verdict.block_reason(),
+                                    receipt_reason="egress_blocked", step=clean)
 
         started = time.perf_counter()
         try:
@@ -399,6 +427,17 @@ class BrowserExecutor:
                 receipt_reason="transport_error", step=clean,
                 dispatch=time.perf_counter() - started)
         dispatch = time.perf_counter() - started
+        if kind == "navigate" and self._navigation is not None:
+            # The transport followed hops the caller never chose. A refused hop
+            # ends the session here: no follow-up step may act on that page.
+            blocked = self._navigation.check_result(
+                str(clean.get("url", "")), dispatched.get("result"))
+            if blocked is not None:
+                return self._finish(
+                    "blocked", kind, reason=blocked.block_reason(),
+                    receipt_reason="egress_redirect_blocked",
+                    calls=tuple(dispatched.get("calls", ())),
+                    step=clean, dispatch=dispatch)
         return self._finish(
             "executed", kind, reason="dispatched",
             result=dispatched.get("result"),

@@ -36,7 +36,7 @@ import tempfile
 import time
 import urllib.parse
 import urllib.request
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from .browser_a11y import flatten_ax_nodes
 
@@ -72,6 +72,9 @@ _CHROME_HINT = (
     "start Chrome with remote debugging, e.g. "
     '"chrome --remote-debugging-port=9222 --user-data-dir=<temp dir>"'
 )
+
+if TYPE_CHECKING:  # pragma: no cover - import cycle guard
+    from .egress import EgressGuard
 
 
 class CdpError(RuntimeError):
@@ -630,7 +633,9 @@ class CdpTransport:
     """``Transport`` over CDP: DOM snapshot, a11y fast path and page actions."""
 
     def __init__(self, host: str = "127.0.0.1", port: int = 9222,
-                 target_url: str | None = None, timeout: float = 10.0) -> None:
+                 target_url: str | None = None, timeout: float = 10.0,
+                 egress: "EgressGuard | None" = None) -> None:
+        self.egress = egress
         self.host = host
         self.port = int(port)
         self.target_url = target_url
@@ -879,6 +884,10 @@ class CdpTransport:
                 "navigate",
                 f"unsupported URL scheme {scheme!r}; use http, https, about or data",
             )
+        if self.egress is not None:
+            # Defence in depth for callers that reach the transport directly:
+            # a refused host never becomes a Page.navigate.
+            self.egress.enforce(url)
         result = self.send_cdp("Page.navigate", {"url": url})
         if isinstance(result, dict) and result.get("errorText"):
             raise CdpError("navigate", str(result.get("errorText")))

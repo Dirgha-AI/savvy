@@ -19,6 +19,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   host as a hard `BLOCK` and an unlisted host as `CONFIRM` naming the exact
   host; `SafeModeGate`/`SafeModeSession` accept the same guard. Tests:
   `tests/test_egress.py`.
+- Egress guard wired into browser navigation (`savvy.egress_navigation`):
+  `BrowserExecutor(egress=...)` treats a refused host as a hard `BLOCK` (the
+  transport is never called), an unlisted host as `CONFIRM` naming the exact
+  host, re-checks at dispatch time to close the DNS-rebinding window, and
+  re-validates every redirect hop the transport reports (explicit hop lists,
+  relative `Location`, or a final URL that differs from the request). `None`
+  keeps the previous executor behaviour exactly. `CdpTransport` and
+  `ExtensionBridge` accept the same per-session guard and refuse a blocked URL
+  before anything leaves the process. Tests: `tests/test_egress_navigation.py`.
 - Opt-in real OS input adapters behind `savvy.input_adapters` (`savvy.os_input`):
   Windows `SendInput` via ctypes, macOS `CGEvent` (requires Accessibility trust,
   which is probed), Linux argv-only `ydotool`/`xdotool`. Each adapter declares
