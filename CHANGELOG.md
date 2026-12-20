@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Offline voice loop (`savvy.voice_offline`): wake word -> VAD -> streaming STT ->
+  action -> TTS read-back behind injectable adapters, with an
+  `idle`/`listening`/`thinking`/`speaking`/`interrupted` state machine, an injected
+  clock, p50 first-partial latency tracking, barge-in that stops playback and cancels
+  in-flight work, a stdlib energy VAD, lazy on-device adapter loading, zero network
+  access, and honest unavailable errors when a backend is missing.
 - Benchmark harness (`savvy.benchmark`): JSONL/JSON task packs with a strict
   loader/validator, deterministic browser/phone/desktop fixture executors, selector-free
   plan replay with conformance checks, per-task hash-chained receipts, a JSON and human
