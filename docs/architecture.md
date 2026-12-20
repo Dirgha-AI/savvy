@@ -16,10 +16,10 @@ failed transport, an unverified point or a missing configuration stops the step
 instead of degrading it, and credentials are never part of model-visible state.
 
 Paths below are relative to the repository root. Sibling documents:
-[quickstart](quickstart.md), [plugs](plugs.md), [devices](devices.md),
-[browser](browser.md), [receipts](receipts.md), [overlay](overlay.md),
-[identity and read-back](identity-and-readback.md), [testing](testing.md),
-[packaging](packaging.md), [prior art](prior-art.md).
+[quickstart](quickstart.md), [plugs](plugs.md), [a11y](a11y.md),
+[devices](devices.md), [browser](browser.md), [receipts](receipts.md),
+[overlay](overlay.md), [identity and read-back](identity-and-readback.md),
+[testing](testing.md), [packaging](packaging.md), [prior art](prior-art.md).
 
 ## Repository layout
 
@@ -64,6 +64,7 @@ Paths below are relative to the repository root. Sibling documents:
 | Desktop executor | - | `src/savvy/desktop.py` | Injectable `DesktopExecutor` plug (capabilities, observe/locate/act, readback hook), honest optional-dependency probes for Windows UIA, macOS AX, Linux AT-SPI and pyautogui, deterministic fake backend, gated `DesktopRunner` with receipts and dry-run/live diff. | Unavailable backends report a reason and raise; dry-run and live runs produce the same action sequence and differ only in dispatch. |
 | Verifier / identity / read-back | `rust/src/verify.rs` | `src/savvy/click_verify.py`, `src/savvy/gui_actor_verify.py`, `src/savvy/identity_gate.py`, `src/savvy/readback.py` | Pre-action check that a grounded point is the intended control: geometric verifier, model-verifier seam, composite; GUI-Actor-style click guard fails closed for mutating clicks; before-click identity gate compares planned window/element context with fresh evidence; write read-back polls post-dispatch state with injected clock/sleeper. | Fails closed when no verifier accepts, when evidence is stale/wrong-window/missing/disabled/changed/moved/ambiguous, or when read-back mismatches/times out/errors; verdicts are pure functions of their inputs and evidence is hash-only. |
 | Perception / locate | `rust/src/perception.rs` | `src/savvy/perception.py`, `src/savvy/locate.py`, `src/savvy/observe.py` | Changed-region frame diffing with own-surface exclusion; fusion of accessibility, DOM and pixel channels into one numbered element table; one observation pass with window identity, frame SHA-256, monotonic seq and capture clock that also runs the judge on element, OCR, page and tool text. | Only changed, non-excluded blocks are candidates to leave the device; fusion is deterministic, so the same rows always produce the same refs. |
+| A11y adapters | - | `src/savvy/a11y.py`, `src/savvy/a11y_conformance.py` | Cross-platform AT-SPI, UIA, AX and AccessKit-style JSON adapters over injected JSON/text transports; canonical observe-only tree with stable refs/ids, roles, names, states, actions and bounded size; gate-first proposals; shared conformance runner. | No platform library is bundled or imported; absent/error/malformed backends return an honest unavailable tree; adapters never actuate. |
 | Drivers | - | `src/savvy/drivers/`, `src/savvy/browser_a11y.py`, `src/savvy/browser_dom.py`, `src/savvy/browser_cdp.py`, `src/savvy/browser_extension.py`, `src/savvy/browser_device.py`, `src/savvy/browser_executor.py` | OS, browser and phone backends over injected transports: Windows UIA, macOS AX, Linux AT-SPI, DOM snapshot, accessibility-tree fast path, CDP transport with page actions and optional bounded Chromium launch, extension bridge, WebDriverAgent HTTP, Android ADB, PowerShell screen capture; gate-first browser executor with artifacts and selector-free replay. | Fail closed: errors become `[]` plus `last_error` or a typed error, never a partial result; perception drivers never click or type on their own; browser actions are gated and dry-run by default. |
 | Voice | `rust/src/voice.rs` | `src/savvy/voice.py`, `src/savvy/voice_backends.py`, `src/savvy/voice_local.py`, `src/savvy/voice_sherpa.py`, `src/savvy/voice_loop.py`, `src/savvy/voice_offline.py`, `src/savvy/voice_realtime.py`, `src/savvy/audio_win.py`, `src/savvy/dictation.py`, `src/savvy/code_dictation.py` | Backend registry with licence metadata; lazy on-device STT/TTS/wake backends; dependency-injected STT -> decider -> planner -> TTS loop with barge-in; offline wake -> VAD -> streaming STT -> read-back loop with a state machine and latency tracking; duplex provider records; Windows microphone capture; dictation sinks; code-aware formatting, edit commands with undo/redo and a push-to-talk latency budget. | Nothing heavy is imported at module load; a missing runtime raises an error naming the extra, a raising backend never advances the session, and the code formatter fails closed on an unclosed quote or an empty case marker. |
 | Memory | - | `src/savvy/memory.py` | Tenant-scoped notes that survive the session and compaction. | Notes are scoped by task id and sensitive text is refused, not stored redacted; exports carry notes only, never media. |
@@ -309,9 +310,9 @@ and a sanitized `cli-hub` command builder. It maps and renders; it executes noth
 
 | Channel | Perception | Actuation | Status |
 |---|---|---|---|
-| Windows desktop | `drivers/uia.py` (read-only UIA tree via PowerShell), `drivers/screen_win.py` (PowerShell capture, changed regions) | `desktop.py` `WindowsUiaExecutor` (optional `pywinauto` probe) behind `DesktopExecutor`; `Actuator` + injected executor for scripted steps | Adapter and fake backend tested; live VM acceptance pending |
-| macOS desktop | `drivers/ax.py` (AX dump parser and `FakeAxTransport`), live JXA smoke in `scripts/ax_smoke.py` | `desktop.py` `MacosAxExecutor` (optional `pyobjc` probe) behind `DesktopExecutor` | Adapter and fake backend tested; live VM acceptance pending |
-| Linux desktop | `drivers/atspi.py` (AT-SPI dump parser and `FakeAtspiTransport`), live smoke in `scripts/atspi_smoke.py` + GTK fixture | `desktop.py` `LinuxAtspiExecutor` (AT-SPI probe) behind `DesktopExecutor`; `PyAutoGuiExecutor` pixel fallback | Adapter and fake backend tested; headless acceptance script and CI job exist |
+| Windows desktop | `drivers/uia.py` (read-only UIA tree via PowerShell), `drivers/screen_win.py` (PowerShell capture, changed regions); `a11y.UiaAdapter` (UIA-shaped JSON over injected transport) | `desktop.py` `WindowsUiaExecutor` (optional `pywinauto` probe) behind `DesktopExecutor`; `Actuator` + injected executor for scripted steps | Adapter and fake backend tested; live VM acceptance pending |
+| macOS desktop | `drivers/ax.py` (AX dump parser and `FakeAxTransport`), live JXA smoke in `scripts/ax_smoke.py`; `a11y.AxAdapter` (AXUIElement-shaped JSON over injected transport) | `desktop.py` `MacosAxExecutor` (optional `pyobjc` probe) behind `DesktopExecutor` | Adapter and fake backend tested; live VM acceptance pending |
+| Linux desktop | `drivers/atspi.py` (AT-SPI dump parser and `FakeAtspiTransport`), live smoke in `scripts/atspi_smoke.py` + GTK fixture; `a11y.AtspiAdapter` (D-Bus JSON/text fixture transport) | `desktop.py` `LinuxAtspiExecutor` (AT-SPI probe) behind `DesktopExecutor`; `PyAutoGuiExecutor` pixel fallback | Adapter and fake backend tested; headless acceptance script and CI job exist |
 | Android phone | `drivers/android.py` (`AndroidDriver` over injected `AdbRunner`) | `phone_executor.py` (`AndroidPhoneExecutor`, `phone/android-adb`); `AdbExecutor` in Rust | Gate-first plug with dry-run default, hash-only receipts, hashed artifacts and fixture tasks; emulator run pending |
 | iOS phone | `drivers/wda.py` (`WdaClient` over injected `HttpTransport`) | `phone_executor.py` (`WdaPhoneExecutor`, `phone/ios-wda`) | Gate-first plug with dry-run default, hash-only receipts, hashed artifacts and fixture tasks; live WDA session pending |
 | Browser | `browser_dom.py` (`DomDriver`), `browser_cdp.py` (`CdpTransport` + a11y snapshot/actions), `browser_a11y.py` (numbered table), `browser_extension.py` (`ExtensionBridge`) | `browser_device.py` (`BrowserDevice`), `browser_executor.py` (`BrowserExecutor` + selector-free replay) | DOM driver, stdlib CDP transport with a11y fast path, gate-first executor, hashed artifacts, selector-free replay and optional extension bridge in-tree |
@@ -412,9 +413,9 @@ asserted: each table row points at a receipt in `modal/receipts/` or `datasets/`
 - **Rust tests:** `cargo test --manifest-path rust/Cargo.toml`; clippy runs in CI with
   `-D warnings`.
 - **CI workflows:** `ci.yml` (Rust test + release build, Python on Ubuntu/Windows/macOS,
-  clippy + secret scan, release dry-run), `acceptance-linux.yml` (headless AT-SPI with
-  Xvfb and a GTK fixture), `acceptance-macos.yml` (live AX against TextEdit) and
-  `publish-pypi.yml` (build sdist + wheel, twine check, publish via PyPI trusted
+  clippy + secret scan + license scan, release dry-run), `acceptance-linux.yml` (headless
+  AT-SPI with Xvfb and a GTK fixture), `acceptance-macos.yml` (live AX against TextEdit)
+  and `publish-pypi.yml` (build sdist + wheel, twine check, publish via PyPI trusted
   publishing).
 - **Windows release build:** `scripts/build_release.ps1` produces the release binary,
   its `.sha256` and the `doctor` log under `dist/`.
@@ -443,6 +444,7 @@ asserted: each table row points at a receipt in `modal/receipts/` or `datasets/`
 | Verifier fails closed on unverified points; cross-core parity | `rust/src/verify.rs`, `rust/tests/verify_crosscore.rs`, `tests/test_verify_layer.py`, `tests/test_gui_actor_verify.py` |
 | Perception excludes own surface; fusion is deterministic | `rust/src/perception.rs`, `tests/test_locate.py`, `tests/test_screen_win.py` |
 | Drivers never raise and never click on their own | `tests/test_uia.py`, `tests/test_drivers_ax.py`, `tests/test_drivers_atspi.py`, `tests/test_browser_dom.py`, `tests/test_browser_cdp.py`, `tests/test_browser_extension.py`, `tests/test_wda.py`, `tests/test_android.py` |
+| A11y adapters normalize, look up, fail honest, stay bounded/observe-only; license scan clean | `tests/test_a11y_adapters.py`, `src/savvy/a11y_conformance.py`, `tests/test_license_scan.py`, `scripts/license_scan.py` |
 | Voice backends are lazy and the loop fails closed | `tests/test_voice_backends.py`, `tests/test_voice_local.py`, `tests/test_voice_loop.py`, `tests/test_voice_offline.py`, `tests/test_voice_sherpa.py`, `tests/test_voice_realtime.py` |
 | Memory is tenant-scoped and refuses sensitive text | `tests/test_memory.py` |
 | Skills load strictly one at a time, leniently in bulk | `tests/test_skills.py`, `tests/test_skill_conformance.py` |

@@ -163,6 +163,30 @@ def _cli_hub_executor(*args, **kwargs):
     return CliHubExecutor(*args, **kwargs)
 
 
+def _a11y_atspi(*args, **kwargs):
+    from .a11y import AtspiAdapter
+
+    return AtspiAdapter(*args, **kwargs)
+
+
+def _a11y_uia(*args, **kwargs):
+    from .a11y import UiaAdapter
+
+    return UiaAdapter(*args, **kwargs)
+
+
+def _a11y_ax(*args, **kwargs):
+    from .a11y import AxAdapter
+
+    return AxAdapter(*args, **kwargs)
+
+
+def _a11y_accesskit(*args, **kwargs):
+    from .a11y import AccessKitAdapter
+
+    return AccessKitAdapter(*args, **kwargs)
+
+
 def _vault_memory(*args, **kwargs):
     from .vault import InMemoryVault
 
@@ -173,6 +197,8 @@ def _vault_file_encrypted(*args, **kwargs):
     from .vault import EncryptedFileVault
 
     return EncryptedFileVault(*args, **kwargs)
+
+
 def _desktop_fake(*args, **kwargs):
     from .desktop import FakeDesktopExecutor
 
@@ -247,26 +273,30 @@ def _noca_plug(service: str):
 
 #: ``(kind, name, lazy factory)`` for the built-ins that exist today.
 _BUILTINS = (
-    ("decider", "rules", _rules_decider),
-    ("judge", "deterministic", _deterministic_judge),
-    ("stt", "faster-whisper", _faster_whisper_stt),
-    ("tts", "phonon-31m", _phonon_tts),
-    ("driver", "uia", _uia_driver),
-    ("exec", "cli-hub", _cli_hub_executor),
-    ("noca", "computer", _noca_plug("computer")),
-    ("noca", "browser", _noca_plug("browser")),
-    ("noca", "terminal", _noca_plug("terminal")),
+    ("a11y", "accesskit", _a11y_accesskit),
+    ("a11y", "atspi", _a11y_atspi),
+    ("a11y", "ax", _a11y_ax),
+    ("a11y", "uia", _a11y_uia),
     ("browser-executor", "cdp", _browser_cdp_executor),
-    ("phone", "android-adb", _phone_adb),
-    ("phone", "ios-wda", _phone_wda),
-    ("vault", "memory", _vault_memory),
-    ("vault", "file-encrypted", _vault_file_encrypted),
+    ("decider", "rules", _rules_decider),
     ("desktop", "auto", _desktop_auto),
     ("desktop", "fake", _desktop_fake),
     ("desktop", "linux-atspi", _desktop_linux_atspi),
     ("desktop", "macos-ax", _desktop_macos_ax),
     ("desktop", "pyautogui", _desktop_pyautogui),
     ("desktop", "windows-uia", _desktop_windows_uia),
+    ("driver", "uia", _uia_driver),
+    ("exec", "cli-hub", _cli_hub_executor),
+    ("judge", "deterministic", _deterministic_judge),
+    ("noca", "browser", _noca_plug("browser")),
+    ("noca", "computer", _noca_plug("computer")),
+    ("noca", "terminal", _noca_plug("terminal")),
+    ("phone", "android-adb", _phone_adb),
+    ("phone", "ios-wda", _phone_wda),
+    ("stt", "faster-whisper", _faster_whisper_stt),
+    ("tts", "phonon-31m", _phonon_tts),
+    ("vault", "file-encrypted", _vault_file_encrypted),
+    ("vault", "memory", _vault_memory),
 )
 
 

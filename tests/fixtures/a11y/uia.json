@@ -1,0 +1,70 @@
+{
+  "app": "Documents",
+  "root": {
+    "ControlType": "ControlType.Window",
+    "Name": "Documents",
+    "BoundingRectangle": {"x": 0, "y": 0, "width": 800, "height": 600},
+    "IsEnabled": true,
+    "IsOffscreen": false,
+    "actions": ["Focus"],
+    "children": [
+      {
+        "ControlType": "ControlType.Button",
+        "Name": "Save",
+        "BoundingRectangle": {"x": 10, "y": 10, "width": 80, "height": 24},
+        "IsEnabled": true,
+        "IsOffscreen": false,
+        "actions": ["Invoke"]
+      },
+      {
+        "ControlType": "ControlType.Edit",
+        "Name": "Search",
+        "Value": "report",
+        "BoundingRectangle": {"x": 100, "y": 10, "width": 200, "height": 24},
+        "IsEnabled": true,
+        "IsOffscreen": false,
+        "actions": ["Focus", "SetValue"]
+      },
+      {
+        "ControlType": "ControlType.Text",
+        "Name": "Status",
+        "BoundingRectangle": {"x": 100, "y": 40, "width": 200, "height": 20},
+        "IsEnabled": true,
+        "IsOffscreen": false,
+        "actions": []
+      },
+      {
+        "ControlType": "ControlType.Hyperlink",
+        "Name": "Docs",
+        "BoundingRectangle": {"x": 10, "y": 40, "width": 80, "height": 20},
+        "IsEnabled": true,
+        "IsOffscreen": false,
+        "actions": ["Invoke"]
+      },
+      {
+        "ControlType": "ControlType.CheckBox",
+        "Name": "Remember",
+        "BoundingRectangle": {"x": 10, "y": 70, "width": 20, "height": 20},
+        "IsEnabled": true,
+        "IsOffscreen": false,
+        "actions": ["Toggle"]
+      },
+      {
+        "ControlType": "ControlType.Button",
+        "Name": "Disabled",
+        "BoundingRectangle": {"x": 10, "y": 100, "width": 80, "height": 24},
+        "IsEnabled": false,
+        "IsOffscreen": false,
+        "actions": ["Invoke"]
+      },
+      {
+        "ControlType": "ControlType.Text",
+        "Name": "Hidden",
+        "BoundingRectangle": {"x": 10, "y": 130, "width": 80, "height": 20},
+        "IsEnabled": true,
+        "IsOffscreen": true,
+        "actions": []
+      }
+    ]
+  }
+}

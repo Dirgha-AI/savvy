@@ -1,0 +1,64 @@
+{
+  "app": "Documents",
+  "window": "Documents",
+  "AXRole": "AXWindow",
+  "AXTitle": "Documents",
+  "AXEnabled": true,
+  "AXPosition": {"x": 0, "y": 0},
+  "AXSize": {"width": 800, "height": 600},
+  "AXActions": ["AXFocus"],
+  "AXChildren": [
+    {
+      "AXRole": "AXButton",
+      "AXTitle": "Save",
+      "AXEnabled": true,
+      "frame": {"x": 10, "y": 10, "width": 80, "height": 24},
+      "AXActions": ["AXPress"]
+    },
+    {
+      "AXRole": "AXTextField",
+      "AXTitle": "Search",
+      "AXValue": "report",
+      "AXEnabled": true,
+      "AXPosition": {"x": 100, "y": 10},
+      "AXSize": {"width": 200, "height": 24},
+      "AXActions": ["AXFocus", "AXSetValue"]
+    },
+    {
+      "AXRole": "AXStaticText",
+      "AXTitle": "Status",
+      "AXEnabled": true,
+      "frame": {"x": 100, "y": 40, "width": 200, "height": 20},
+      "AXActions": []
+    },
+    {
+      "AXRole": "AXLink",
+      "AXTitle": "Docs",
+      "AXEnabled": true,
+      "frame": {"x": 10, "y": 40, "width": 80, "height": 20},
+      "AXActions": ["AXPress"]
+    },
+    {
+      "AXRole": "AXCheckBox",
+      "AXTitle": "Remember",
+      "AXEnabled": true,
+      "frame": {"x": 10, "y": 70, "width": 20, "height": 20},
+      "AXActions": ["AXToggle"]
+    },
+    {
+      "AXRole": "AXButton",
+      "AXTitle": "Disabled",
+      "AXEnabled": false,
+      "frame": {"x": 10, "y": 100, "width": 80, "height": 24},
+      "AXActions": ["AXPress"]
+    },
+    {
+      "AXRole": "AXStaticText",
+      "AXTitle": "Hidden",
+      "AXEnabled": true,
+      "AXHidden": true,
+      "frame": {"x": 10, "y": 130, "width": 80, "height": 20},
+      "AXActions": []
+    }
+  ]
+}

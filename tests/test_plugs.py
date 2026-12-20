@@ -30,6 +30,7 @@ LAZY_MODULES = (
     "transformers",
     "savvy.voice_local",
     "savvy.drivers.uia",
+    "savvy.a11y",
     "savvy.exec_cli",
     "savvy.noca_plug",
     "savvy.noca_controllers",
@@ -181,6 +182,7 @@ class DefaultRegistryTests(unittest.TestCase):
         reg = default_registry()
         self.assertIsInstance(reg, PlugRegistry)
         self.assertEqual(reg.describe(), {
+            "a11y": ["accesskit", "atspi", "ax", "uia"],
             "browser-executor": ["cdp"],
             "decider": ["rules"],
             "judge": ["deterministic"],
@@ -203,6 +205,13 @@ class DefaultRegistryTests(unittest.TestCase):
 
     def test_create_rules_decider(self):
         self.assertIsInstance(default_registry().create("decider", "rules"), RulesDecider)
+
+    def test_create_a11y_adapter_without_transport_is_honest_unavailable(self):
+        adapter = default_registry().create("a11y", "accesskit")
+        tree = adapter.snapshot()
+        self.assertFalse(tree.available)
+        self.assertIn("no transport", tree.reason)
+        self.assertIsNone(tree.root)
 
     def test_create_browser_cdp_executor_is_dry_run_by_default(self):
         from savvy.browser_executor import BrowserExecutor
