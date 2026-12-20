@@ -80,6 +80,11 @@ tree.
 | `verifier` | `savvy.click_verify.Verifier` (`verify(point, element) -> Verdict`) | `GeometryVerifier`; `ModelVerifier`; `CompositeVerifier` | `src/savvy/click_verify.py` |
 | `executor` | `savvy.actuator.DeviceExecutor` (`run(command) -> str`) | none in-tree - `Actuator` dispatches to it | `src/savvy/actuator.py` |
 | `probe` | `savvy.envrisk.StateProbe` (`state() -> State`) | none in-tree - a sandbox implements it | `src/savvy/envrisk.py` |
+| `signer` | `savvy.receipt_v1.ReceiptSigner` (`public_key`, `key_id`, `sign(message) -> bytes`) | `Ed25519Signer` (stdlib reference; uses optional `receipts-ed25519` extra when installed) | `src/savvy/receipt_v1.py` |
+| `anchor` | `savvy.anchor.AnchorHook` (`anchor(head: AnchorHead) -> AnchorProof`) | `NullAnchor`, `FileAnchor`, `CallbackAnchor` | `src/savvy/anchor.py` |
+| `clock` | `savvy.clock.Clock` (`now_ms() -> int`, `monotonic_ns() -> int`) | `SystemClock`, `FakeClock` | `src/savvy/clock.py` |
+| `rng` | `savvy.clock.Rng` (`randbytes(n) -> bytes`) | `SystemRng`, `SeededRng` | `src/savvy/clock.py` |
+| `sleeper` | `savvy.clock.Sleeper` (`sleep_ms(n) -> None`) | `SystemSleeper`, `FakeSleeper` | `src/savvy/clock.py` |
 
 There is a second, injection-only route: `savvy.api.Savvy` takes plugs directly
 as constructor arguments (`decider`, `observer`, `planner`, `actuator_executor`,

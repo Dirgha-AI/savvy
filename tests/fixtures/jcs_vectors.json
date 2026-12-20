@@ -1,0 +1,126 @@
+{
+  "key_order": [
+    {
+      "canonical": "{\"a\":2,\"b\":1,\"c\":{\"y\":[3,2,1],\"z\":1}}",
+      "description": "ASCII keys sorted",
+      "value": {
+        "a": 2,
+        "b": 1,
+        "c": {
+          "y": [
+            3,
+            2,
+            1
+          ],
+          "z": 1
+        }
+      }
+    },
+    {
+      "canonical": "{\"a\":4,\"😀\":1,\"\":2,\"￿\":3}",
+      "description": "UTF-16 code unit order: emoji (surrogate D83D) sorts before U+E000",
+      "value": {
+        "a": 4,
+        "": 2,
+        "￿": 3,
+        "😀": 1
+      }
+    },
+    {
+      "canonical": "{\"s\":\"café\\n\\t\\\"q\\\"\\\\/\\u0001\"}",
+      "description": "minimal escaping keeps non-ASCII UTF-8 and escapes controls",
+      "value": {
+        "s": "café\n\t\"q\"\\/\u0001"
+      }
+    }
+  ],
+  "numbers_array": {
+    "canonical": "{\"numbers\":[333333333.3333333,1e+30,4.5,0.002,1e-27]}",
+    "value": {
+      "numbers": [
+        333333333.3333333,
+        1e+30,
+        4.5,
+        0.002,
+        1e-27
+      ]
+    }
+  },
+  "reject": [
+    {
+      "description": "NaN",
+      "json": "NaN"
+    },
+    {
+      "description": "Infinity",
+      "json": "Infinity"
+    }
+  ],
+  "rfc8785": [
+    {
+      "canonical": "0",
+      "description": "RFC 8785 section 3.2.2.3 number formatting",
+      "value": 0
+    },
+    {
+      "canonical": "0",
+      "description": "RFC 8785 section 3.2.2.3 number formatting",
+      "value": -0.0
+    },
+    {
+      "canonical": "1",
+      "description": "RFC 8785 section 3.2.2.3 number formatting",
+      "value": 1.0
+    },
+    {
+      "canonical": "-1",
+      "description": "RFC 8785 section 3.2.2.3 number formatting",
+      "value": -1.0
+    },
+    {
+      "canonical": "1e-7",
+      "description": "RFC 8785 section 3.2.2.3 number formatting",
+      "value": 1e-07
+    },
+    {
+      "canonical": "0.000001",
+      "description": "RFC 8785 section 3.2.2.3 number formatting",
+      "value": 1e-06
+    },
+    {
+      "canonical": "100000000000000000000",
+      "description": "RFC 8785 section 3.2.2.3 number formatting",
+      "value": 1e+20
+    },
+    {
+      "canonical": "1e+21",
+      "description": "RFC 8785 section 3.2.2.3 number formatting",
+      "value": 1e+21
+    },
+    {
+      "canonical": "1e+30",
+      "description": "RFC 8785 section 3.2.2.3 number formatting",
+      "value": 1e+30
+    },
+    {
+      "canonical": "333333333.3333333",
+      "description": "RFC 8785 section 3.2.2.3 number formatting",
+      "value": 333333333.3333333
+    },
+    {
+      "canonical": "4.5",
+      "description": "RFC 8785 section 3.2.2.3 number formatting",
+      "value": 4.5
+    },
+    {
+      "canonical": "0.002",
+      "description": "RFC 8785 section 3.2.2.3 number formatting",
+      "value": 0.002
+    },
+    {
+      "canonical": "1e-27",
+      "description": "RFC 8785 section 3.2.2.3 number formatting",
+      "value": 1e-27
+    }
+  ]
+}
