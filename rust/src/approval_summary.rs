@@ -164,12 +164,10 @@ pub fn secret_like(text: &str) -> bool {
 }
 
 fn starts(chars: &[char], at: usize, prefix: &str) -> bool {
-    let mut i = at;
-    for wanted in prefix.chars() {
+    for (i, wanted) in (at..).zip(prefix.chars()) {
         if chars.get(i) != Some(&wanted) {
             return false;
         }
-        i += 1;
     }
     true
 }

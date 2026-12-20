@@ -33,6 +33,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Partial 11, Missing 1 (CU-49, live VM/device checks).
 
 ### Fixed
+- Rust clippy gate (`-D warnings`) is green again: `starts()` in
+  `rust/src/approval_summary.rs` used an explicit loop counter (now
+  `(at..).zip(prefix.chars())`), and `ApprovalSession::new` in
+  `rust/src/mcp_session.rs` used `!(ttl_s > 0.0)` (now `ttl_s.is_nan() ||
+  ttl_s <= 0.0`, preserving fail-closed NaN rejection while allowing positive
+  values). No behaviour change; `cargo clippy --manifest-path rust/Cargo.toml
+  -- -D warnings` and `cargo test --manifest-path rust/Cargo.toml` pass.
 - Browser executor tests no longer turn CPU contention into a transport
   timeout: `ExecutorTests.make` built `CdpTransport` with a 0.3 s socket
   timeout, so under load `test_live_gate_block_approval_and_mode_fail_closed`
