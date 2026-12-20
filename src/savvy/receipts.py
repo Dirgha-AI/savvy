@@ -11,6 +11,8 @@ import hashlib
 import json
 from pathlib import Path
 
+from .privacy import known_secret_values
+
 _FORBIDDEN_KEYS = ("screenshot", "audio", "password", "secret", "api_key", "token", "credential")
 _MAX_DEPTH = 8
 _MAX_NODES = 10_000
@@ -96,7 +98,29 @@ def _contains_forbidden(obj, path: str = "") -> str | None:
     return walk(obj, path, 0)
 
 
-def _check_payload(payload: dict) -> None:
+def _contains_secret_value(obj, values: tuple[str, ...]) -> bool:
+    """True when any string key/value contains a known secret value."""
+    if not values:
+        return False
+    stack = [obj]
+    visited = 0
+    while stack and visited < _MAX_NODES:
+        node = stack.pop()
+        visited += 1
+        if isinstance(node, str):
+            if any(value in node for value in values):
+                return True
+        elif isinstance(node, dict):
+            for key, value in node.items():
+                if isinstance(key, str) and any(secret in key for secret in values):
+                    return True
+                stack.append(value)
+        elif isinstance(node, (list, tuple)):
+            stack.extend(node)
+    return False
+
+
+def _check_payload(payload: dict, secrets: object | None = None) -> None:
     for key in payload:  # fast path: exact top-level message, unchanged semantics
         low = key.lower()
         if any(bad in low for bad in _FORBIDDEN_KEYS):
@@ -104,14 +128,18 @@ def _check_payload(payload: dict) -> None:
     hit = _contains_forbidden(payload)
     if hit is not None:
         raise ValueError(f"receipt payload key {hit!r} forbidden (no media/secrets in receipts)")
+    values = known_secret_values(secrets)
+    if _contains_secret_value(payload, values):
+        raise ValueError("receipt payload value forbidden (no media/secrets in receipts)")
 
 
 class ReceiptLog:
-    def __init__(self, path: str | Path) -> None:
+    def __init__(self, path: str | Path, secrets: object | None = None) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._seq = 0
         self._prev = "GENESIS"
+        self._secrets = secrets
         if self.path.exists():
             for line in self.path.read_text(encoding="utf-8").splitlines():
                 if line.strip():
@@ -119,8 +147,12 @@ class ReceiptLog:
                     self._seq = int(rec["seq"]) + 1
                     self._prev = rec["hash"]
 
+    def bind_secrets(self, secrets: object | None) -> None:
+        """Attach a vault or secret iterable for value-level payload rejection."""
+        self._secrets = secrets
+
     def append(self, kind: str, payload: dict) -> dict:
-        _check_payload(payload)
+        _check_payload(payload, self._secrets)
         rec = {"seq": self._seq, "prev": self._prev, "kind": kind, "payload": payload}
         rec["hash"] = _hash(rec)
         with self.path.open("a", encoding="utf-8") as fh:
@@ -170,7 +202,15 @@ def compile_workflow(events: list[dict]) -> dict:
     steps, dropped = [], 0
     for ev in events:
         if ev.get("executed") is True and ev.get("verified") is True:
-            steps.append({"kind": ev.get("kind", ""), "text": ev.get("text", ""), "target": ev.get("target", "")})
+            step = {"kind": ev.get("kind", ""), "text": ev.get("text", ""), "target": ev.get("target", "")}
+            # Explicit approval and S4 evidence flags survive compilation only
+            # when the recorded event carries them; replay never invents them.
+            if ev.get("approved") is True:
+                step["approved"] = True
+            for flag in ("identity_ok", "readback_ok"):
+                if isinstance(ev.get(flag), bool):
+                    step[flag] = ev[flag]
+            steps.append(step)
         else:
             dropped += 1
     return {"version": 1, "steps": steps, "dropped_unverified": dropped}

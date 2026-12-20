@@ -47,8 +47,9 @@ registry.describe()         # {'stt': ['word-count']}
 registry.unregister("stt", "word-count")               # True if it existed
 
 default_registry()  # decider/rules, stt/faster-whisper, tts/phonon-31m,
-                    # driver/uia, exec/cli-hub, phone/android-adb,
-                    # phone/ios-wda - all lazy
+                    # driver/uia, exec/cli-hub, phone/android-adb, phone/ios-wda,
+                    # browser-executor/cdp, vault/memory, vault/file-encrypted,
+                    # desktop/* - all lazy
 register_entry_points(registry)  # add installed savvy.plug.<kind> entry points
 ```
 
@@ -67,6 +68,7 @@ tree.
 | `tts` (loop) | `savvy.voice_loop.TTS` (`synthesize(text) -> bytes`) | `NullTTS` | `src/savvy/voice_loop.py` |
 | `wake` | no Protocol yet (duck-typed `detect(pcm16) -> bool`) | `voice_local.OpenWakeWord` | `src/savvy/voice_local.py` |
 | `decider` | `savvy.decider.OneTokenDecider` (`decide(question, options) -> (str, float)`) | `decider.RulesDecider` via `decider/rules`; `decider_remote.RemoteDecider` | `src/savvy/decider.py` |
+| `judge` | `savvy.judge.ModelHook` (optional `__call__(text) -> mapping`) and `InjectionJudge.judge(...)` | `judge/deterministic` -> `judge.InjectionJudge` (offline rules; hook optional) | `src/savvy/judge.py` |
 | `decider-transport` | `savvy.decider_remote.DeciderTransport` (`complete(messages, model, max_tokens) -> str`) | `UrllibDeciderTransport` | `src/savvy/decider_remote.py` |
 | `planner` | `savvy.planner.Transport` (`stream(messages, model)`) | `UrllibSSETransport` | `src/savvy/planner.py` |
 | `planner` (loop) | `savvy.voice_loop.Planner` (`plan(intent) -> str`) | `NullPlanner` | `src/savvy/voice_loop.py` |
@@ -77,11 +79,21 @@ tree.
 | `exec` (terminal) | `savvy.exec_terminal.Runner` (`run(argv, timeout_s, env)`) | `SubprocessRunner` | `src/savvy/exec_terminal.py` |
 | `gate` | `savvy.exec_terminal.Gate` (`classify(action)`) | `savvy.gate.classify` (function - wrap it) | `src/savvy/exec_terminal.py` |
 | `mcp` | `savvy.mcp_client.Transport` (`send(line) -> str`) | `StdioTransport` | `src/savvy/mcp_client.py` |
-| `browser` | `savvy.browser_dom.Transport` (`call(method, params) -> dict`) | `FakeTransport`; `PlaywrightTransport` | `src/savvy/browser_dom.py` |
+| `browser` | `savvy.browser_dom.Transport` (`call(method, params) -> dict`) | `FakeTransport`; `PlaywrightTransport`; `CdpTransport` | `src/savvy/browser_dom.py` |
+| `browser-executor` | `savvy.browser_executor.BrowserExecutor` (`act(step) -> BrowserExecOutcome`, `replay(plan) -> BrowserReplayResult`) | `browser-executor/cdp` -> `BrowserExecutor` over `CdpTransport` | `src/savvy/browser_executor.py` |
 | `verifier` | `savvy.click_verify.Verifier` (`verify(point, element) -> Verdict`) | `GeometryVerifier`; `ModelVerifier`; `CompositeVerifier` | `src/savvy/click_verify.py` |
+| `identity` | `savvy.identity_gate.ContextProvider` (`snapshot(timeout_ms=500) -> FreshEvidence`) | `ObservationContextProvider` (observer + window probe) | `src/savvy/identity_gate.py` |
+| `readback` | `savvy.readback.ReadBackProbe` (`capture(action, element) -> ReadBackSnapshot`) | `WriteReadBack` (polling engine over a probe) | `src/savvy/readback.py` |
 | `executor` | `savvy.actuator.DeviceExecutor` (`run(command) -> str`) | none in-tree - `Actuator` dispatches to it | `src/savvy/actuator.py` |
 | `phone` | `savvy.phone_executor` (`act(action, approval) -> PhoneOutcome`) | `phone/android-adb` -> `AndroidPhoneExecutor`; `phone/ios-wda` -> `WdaPhoneExecutor` | `src/savvy/phone_executor.py` |
+| `vault` | `savvy.vault.SecretVault` (`names()`, `resolve(name, scope=, action=) -> str`) | `vault/memory` -> `InMemoryVault`; `vault/file-encrypted` -> `EncryptedFileVault` | `src/savvy/vault.py` |
+| `desktop` | `savvy.desktop.DesktopExecutor` (`capabilities()`, `observe()`, `locate()`, `act()`, `readback()`) | `desktop/fake` -> `FakeDesktopExecutor`; `desktop/auto` -> `AutoDesktopExecutor`; `desktop/windows-uia` -> `WindowsUiaExecutor`; `desktop/macos-ax` -> `MacosAxExecutor`; `desktop/linux-atspi` -> `LinuxAtspiExecutor`; `desktop/pyautogui` -> `PyAutoGuiExecutor` | `src/savvy/desktop.py` |
 | `probe` | `savvy.envrisk.StateProbe` (`state() -> State`) | none in-tree - a sandbox implements it | `src/savvy/envrisk.py` |
+| `signer` | `savvy.receipt_v1.ReceiptSigner` (`public_key`, `key_id`, `sign(message) -> bytes`) | `Ed25519Signer` (stdlib reference; uses optional `receipts-ed25519` extra when installed) | `src/savvy/receipt_v1.py` |
+| `anchor` | `savvy.anchor.AnchorHook` (`anchor(head: AnchorHead) -> AnchorProof`) | `NullAnchor`, `FileAnchor`, `CallbackAnchor` | `src/savvy/anchor.py` |
+| `clock` | `savvy.clock.Clock` (`now_ms() -> int`, `monotonic_ns() -> int`) | `SystemClock`, `FakeClock` | `src/savvy/clock.py` |
+| `rng` | `savvy.clock.Rng` (`randbytes(n) -> bytes`) | `SystemRng`, `SeededRng` | `src/savvy/clock.py` |
+| `sleeper` | `savvy.clock.Sleeper` (`sleep_ms(n) -> None`) | `SystemSleeper`, `FakeSleeper` | `src/savvy/clock.py` |
 
 The `phone/android-adb` and `phone/ios-wda` factories take the transport as
 their first argument (`AdbRunner` / `HttpTransport`), plus optional `serial`,
@@ -90,12 +102,55 @@ transport they build the lazy defaults (`SubprocessAdbRunner`, `UrllibTransport`
 which stay inert until a live action dispatches. Dry-run is the default mode.
 
 There is a second, injection-only route: `savvy.api.Savvy` takes plugs directly
-as constructor arguments (`decider`, `observer`, `planner`, `actuator_executor`,
-`verifier`, `memory`, `skills`, `approval`, alongside `config` and `receipts`).
-`None` means "not wired", `component_names()` lists what is wired, and the
-methods that need an absent plug fail closed instead of guessing. Use the
-registry when a product selects implementations by name at runtime; pass
+as constructor arguments (`decider`, `judge`, `observer`, `planner`, `actuator_executor`,
+`verifier`, `memory`, `skills`, `approval`, `vault`, `identity_gate`,
+`context_provider`, `readback`, `clock`, `sleeper`, alongside `config` and
+`receipts`). `None` means "not wired", `component_names()` lists what is wired,
+and the methods that need an absent plug fail closed instead of guessing. Use
+the registry when a product selects implementations by name at runtime; pass
 arguments when it builds the object graph itself.
+
+Live writes fail closed unless an identity gate and a read-back probe are
+wired: see [identity-and-readback.md](identity-and-readback.md).
+
+## Secret vault plug
+
+Plans, prompts, logs and receipts carry secret **handles** such as
+`{{secret:bank_password}}`, never values. A vault plug stores the value with
+the domain/app/target/action scope where it may be used; `Actuator.act`
+resolves handles only at the actuator boundary, after the gate, mode and
+verifier allow the step. An unknown or malformed handle, a missing vault, or a
+scope mismatch blocks the step and writes a receipt without the value.
+
+```python
+from savvy.actuator import Actuator
+from savvy.gate import Action, ActuationMode
+from savvy.vault import InMemoryVault, SecretScope
+
+vault = InMemoryVault()
+vault.put("bank_password", "value-from-your-secret-store",
+          domains=("bank.example",), apps=("browser",),
+          targets=("login-password",), actions=("type",))
+
+actuator = Actuator(receipts, mode=ActuationMode.DRIVE,
+                    executor=executor, vault=vault)
+outcome = actuator.act(
+    Action(kind="type", text="{{secret:bank_password}}"),
+    None, None,
+    scope=SecretScope(domain="bank.example", app="browser",
+                      target="login-password"),
+)
+```
+
+`InMemoryVault` is process-local. `EncryptedFileVault(path, passphrase)` is an
+optional file-backed plug using stdlib PBKDF2/HMAC-SHA256 primitives for
+at-rest protection; it is not a substitute for an OS keychain. A third-party
+vault only needs `names()` and `resolve(name, *, scope=None, action="")`;
+redaction helpers (`privacy.known_secret_values`) use `values()` when present. Register a
+custom vault under the `vault` kind (`registry.register("vault", "my-store",
+MyVault)`) or pass it to `Savvy(..., vault=...)`. `tests/test_vault.py` is the
+reference for scoped typing, fail-closed unknown handles and redaction
+fixtures.
 
 ## Worked example
 
@@ -188,6 +243,49 @@ judgment  plan_stale     False calibrated p=0.500 in abstain band; fall back to 
 fail      "no plug 'missing' for kind 'stt'; available: word-count"
 ```
 
+## Desktop executor plug (S1)
+
+`src/savvy/desktop.py` defines the `desktop` plug contract: `capabilities()`
+returns honest `DesktopCapabilities` (availability, reason, accessibility,
+input, read-back and supported actions); `observe()` returns element rows;
+`locate(query, role)` returns a `locate.Element` or `None`; `act(action)`
+dispatches one `DesktopAction` (`click`, `type`, `key`, `scroll`, `drag`,
+`wait`, `observe`, `locate`, `readback`); and `readback(action)` returns a
+`ReadbackResult`, with an injectable `readback_hook(action, executor)` override.
+
+Backends are accessibility-first and optional-dependency-free at import:
+
+- `desktop/windows-uia` probes `pywinauto` on Windows;
+- `desktop/macos-ax` probes `pyobjc` `ApplicationServices` on macOS;
+- `desktop/linux-atspi` probes a display plus `pyatspi`/`gi` Atspi on Linux;
+- `desktop/pyautogui` probes `pyautogui` as a pixel fallback (and a display on
+  Linux);
+- `desktop/auto` selects the first available backend for the host and reports
+  every reason when none is available;
+- `desktop/fake` is deterministic, OS-free and used by the test suite.
+
+A wrong platform, missing library or missing graphical display yields
+`available=False` with a reason; methods fail closed with `DesktopUnavailable`
+rather than silently falling back. `DesktopRunner` composes the gate, mode,
+receipts and the **dry-run invariant**: a dry-run run and a live run of the
+same `DesktopTask` produce the same canonical action sequence (`diff_dry_live`
+reports `same_actions` and `dispatch_only`); only dispatch and the receipt
+status differ. The 15-task fixture suite in `tests/fixtures/desktop_tasks.json`
+runs against the fake backend in both modes and verifies the hash-chained
+receipts. Live acceptance on Windows/macOS/Linux VMs remains pending.
+
+```python
+from savvy.desktop import DesktopRunner, FakeDesktopExecutor, load_tasks
+from savvy.receipts import ReceiptLog
+
+executor = FakeDesktopExecutor()
+receipts = ReceiptLog("receipts.jsonl")
+task = load_tasks("tests/fixtures/desktop_tasks.json")[0]
+dry = DesktopRunner(executor, receipts, "dry-run").run_task(task)
+live = DesktopRunner(FakeDesktopExecutor(), receipts, "live").run_task(task)
+assert dry.actions == live.actions and not dry.dispatched and live.dispatched
+```
+
 ## Packaging a third-party plug
 
 Ship the implementation in your own distribution and declare entry points in
@@ -248,6 +346,9 @@ Rules:
   absent from `sys.modules` (`LAZY_MODULES` and
   `test_importing_plugs_does_not_import_heavy_modules` in
   `tests/test_plugs.py`).
+- **Scan serialized outputs for secrets.** Vault tests assert the secret value
+  is absent from prompt messages, receipts, error reasons, logs and screenshot
+  metadata, and present only in the executor call (`tests/test_vault.py`).
 - **Exercise the registry itself** for slug validation, `replace`, `unregister`,
   entry-point discovery and the thread-safety smoke - `tests/test_plugs.py` is
   the template.

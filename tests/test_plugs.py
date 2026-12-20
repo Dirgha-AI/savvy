@@ -32,6 +32,9 @@ LAZY_MODULES = (
     "savvy.drivers.uia",
     "savvy.exec_cli",
     "savvy.phone_executor",
+    "savvy.browser_cdp",
+    "savvy.browser_executor",
+    "savvy.desktop",
 )
 
 
@@ -176,12 +179,17 @@ class DefaultRegistryTests(unittest.TestCase):
         reg = default_registry()
         self.assertIsInstance(reg, PlugRegistry)
         self.assertEqual(reg.describe(), {
+            "browser-executor": ["cdp"],
             "decider": ["rules"],
+            "judge": ["deterministic"],
+            "desktop": ["auto", "fake", "linux-atspi", "macos-ax", "pyautogui",
+                        "windows-uia"],
             "driver": ["uia"],
             "exec": ["cli-hub"],
             "phone": ["android-adb", "ios-wda"],
             "stt": ["faster-whisper"],
             "tts": ["phonon-31m"],
+            "vault": ["file-encrypted", "memory"],
         })
 
     def test_default_registry_is_fresh_each_call(self):
@@ -192,6 +200,25 @@ class DefaultRegistryTests(unittest.TestCase):
 
     def test_create_rules_decider(self):
         self.assertIsInstance(default_registry().create("decider", "rules"), RulesDecider)
+
+    def test_create_browser_cdp_executor_is_dry_run_by_default(self):
+        from savvy.browser_executor import BrowserExecutor
+
+        executor = default_registry().create("browser-executor", "cdp")
+        self.addCleanup(executor.close)
+        self.assertIsInstance(executor, BrowserExecutor)
+        self.assertEqual(executor.mode.value, "dry-run")
+        self.assertIsNotNone(executor.transport)
+
+    def test_create_deterministic_judge(self):
+        from savvy.judge import InjectionJudge
+
+        self.assertIsInstance(default_registry().create("judge", "deterministic"),
+                              InjectionJudge)
+
+    def test_create_desktop_fake(self):
+        executor = default_registry().create("desktop", "fake")
+        self.assertTrue(executor.capabilities().available)
 
     def test_heavy_plugs_raise_with_hint_when_runtime_missing(self):
         # Simulate absence: never import the real runtime just to assert the error.

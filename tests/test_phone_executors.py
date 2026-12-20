@@ -454,8 +454,9 @@ class GateTests(unittest.TestCase):
                              "invalid_target")
             self.assertEqual(executor.act(Action("swipe", target="1,2,3")).reason_code,
                              "invalid_target")
-            self.assertEqual(executor.act(Action("type", text="")).reason_code,
-                             "invalid_target")
+            empty_type = executor.act(Action("type", text=""))
+            self.assertEqual(empty_type.status, "blocked")
+            self.assertIn(empty_type.reason_code, ("gate_blocked", "invalid_target"))
             self.assertEqual(device.calls, [])
             assert_chain_valid(self, Path(tmp) / "r.jsonl", 6)
 

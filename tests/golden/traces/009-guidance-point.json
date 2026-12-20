@@ -1,0 +1,37 @@
+{
+  "clock_ticks": [
+    0,
+    10
+  ],
+  "executor_script": [
+    {
+      "result": "ok"
+    }
+  ],
+  "expected": {
+    "failed_at": null,
+    "ok": true,
+    "receipt_hashes": [
+      "b55d0d236b51ec83d184f0045d4d23487656c5a91b1ad2d565dbeeb7f1e061f4"
+    ],
+    "receipt_sha256": "7eab9dd1e492abd9151d84f40725c7690efaff773e22555031bf51ab6094bf84",
+    "result_sha256": "f1b2061c53cf68e8c425b5fb7a461ee35817bb8a75b9276733510e250e79f3a2",
+    "steps": 1,
+    "succeeded": 1
+  },
+  "seed": 42,
+  "trace_id": "009-guidance-point",
+  "verifier_script": [
+    true
+  ],
+  "workflow": {
+    "steps": [
+      {
+        "kind": "point",
+        "target": "OK",
+        "text": ""
+      }
+    ],
+    "version": 1
+  }
+}

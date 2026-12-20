@@ -1,0 +1,37 @@
+{
+  "clock_ticks": [
+    0,
+    10
+  ],
+  "executor_script": [
+    {
+      "error": "device offline"
+    }
+  ],
+  "expected": {
+    "failed_at": 0,
+    "ok": false,
+    "receipt_hashes": [
+      "07248c192d6d0bc890a0b70bb6b01c23aac67fb43683685dd928a81b4cbf779c"
+    ],
+    "receipt_sha256": "61bce6301b981cce67d8daebef4452277434029cecec5086d151812e99416e03",
+    "result_sha256": "4d4000432f1df7ce4beb81ad807e7fa4c54cdb203e64e57e03b612c677c76722",
+    "steps": 1,
+    "succeeded": 0
+  },
+  "seed": 42,
+  "trace_id": "030-executor-error-step0",
+  "verifier_script": [
+    true
+  ],
+  "workflow": {
+    "steps": [
+      {
+        "kind": "click",
+        "target": "OK",
+        "text": ""
+      }
+    ],
+    "version": 1
+  }
+}

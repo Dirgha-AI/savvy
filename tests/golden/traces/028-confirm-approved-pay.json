@@ -1,0 +1,38 @@
+{
+  "clock_ticks": [
+    0,
+    10
+  ],
+  "executor_script": [
+    {
+      "result": "ok"
+    }
+  ],
+  "expected": {
+    "failed_at": null,
+    "ok": true,
+    "receipt_hashes": [
+      "b2e20d9505095b84e2e51ec71844cb215b4a6f627dc09f021678b2f243d1ef3d"
+    ],
+    "receipt_sha256": "6f6b6434004c4647aa60a8c2b9fa9ed7ed4d23ef28643cdf14a4d850ae7d0451",
+    "result_sha256": "8bb61bfae75b2bb1d9e4aa26c10d3a7ba0760b33d72cdf5995cedbd19ce6f163",
+    "steps": 1,
+    "succeeded": 1
+  },
+  "seed": 42,
+  "trace_id": "028-confirm-approved-pay",
+  "verifier_script": [
+    true
+  ],
+  "workflow": {
+    "steps": [
+      {
+        "approved": true,
+        "kind": "api",
+        "target": "",
+        "text": "pay invoice"
+      }
+    ],
+    "version": 1
+  }
+}

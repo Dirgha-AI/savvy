@@ -1,0 +1,27 @@
+{
+  "clock_ticks": [
+    0
+  ],
+  "description": "empty workflow writes zero receipts",
+  "executor_script": [
+    {
+      "result": "ok"
+    }
+  ],
+  "expected": {
+    "failed_at": null,
+    "ok": true,
+    "receipt_hashes": [],
+    "receipt_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "result_sha256": "1964787d0f028d99ec6fd6496952595f7acdc9387e8f634493505cac95ecfe56",
+    "steps": 0,
+    "succeeded": 0
+  },
+  "seed": 42,
+  "trace_id": "001-empty",
+  "verifier_script": [],
+  "workflow": {
+    "steps": [],
+    "version": 1
+  }
+}

@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+
+## [Unreleased] - 2026-12-19
+
+### Added
+
+- Browser executor plug (`savvy.browser_executor.BrowserExecutor`, registered as
+  `browser-executor/cdp`): gate-first `navigate`, `click`, `type`, `select`, `upload`,
+  `scroll`, `screenshot` and `snapshot` over an injectable CDP transport; dry-run is the
+  default and every step appends a hash-only `browser` receipt.
+- Accessibility-tree fast path (`savvy.browser_a11y`): `Accessibility.getFullAXTree`
+  flattened into a numbered element table with deterministic `a11y-*` ids; selector-free
+  target resolution fails closed on missing, disabled or ambiguous targets.
+- Content-addressed artifacts for a11y snapshots and screenshots (SHA-256 + path) with
+  selector-free `BrowserReplay`; 20-task web fixture suite replays against a loopback fake
+  CDP server (login, forms, search, list, upload, settings, checkout, logout, filters).
+- `CdpTransport` page actions (`a11y_snapshot`, `navigate`, `select`, `upload`, `scroll`,
+  `screenshot`) and optional `launch_chromium()` with bounded readiness wait, process
+  cleanup and temporary-profile removal; typed timeout errors name the failed call.
+
 ## [Unreleased]
 
 ### Added
@@ -17,6 +36,123 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   observe, tap, swipe, type, keyevent, screenshot and app launch.
 - `AndroidDriver` adds `tap_pixels`, `keyevent` and validated `launch`; `WdaClient` adds
   `tap_point`, validated `launch_app` and `parse_source_elements`.
+
+- Deterministic prompt-injection and bot-block/captcha judge (`savvy.judge`) with fixed
+  reason codes, bounded redacted excerpts, an optional model hook that cannot clear
+  deterministic flags, and a `judge/deterministic` plug registration.
+- Judge flags and signals on `Observation`, `ActOutcome`, `Savvy.status()`, and additive
+  receipt payload fields for `judge`, `observe` and `actuation` records, plus
+  `Savvy.judge` for ad-hoc page/tool text and schema validation for the new fields.
+- Injection/bot-block/benign corpus fixture and tests covering detection, false
+  positives, determinism, redaction and receipt wiring.
+
+- Secret vault indirection (`savvy.vault`): stdlib-only `SecretVault` protocol with
+  in-memory (`vault/memory`) and encrypted-file (`vault/file-encrypted`) plugs;
+  `{{secret:name}}` handles in plans and prompts are resolved only at the actuator
+  boundary with domain/app/target/action scope, and unknown, malformed or out-of-scope
+  handles fail closed without leaking the value.
+- Known-secret redaction helpers (`privacy.known_secret_values`, `redact_payload`,
+  `redact_metadata`) applied to planner prompts, decider input, receipts, error reasons
+  and `Observation` screenshot metadata; `ReceiptLog` can bind a vault and reject payload
+  values containing known secrets.
+
+- Gate hardening (S8): exhaustive read/write/spend/destructive action
+  classification; unknown, malformed and unparseable JSON actions fail closed
+  with named `fail-closed:` reasons (`classify_json`); unicode NFKC/confusable
+  normalization; hard blocks for obfuscated destructive shell/API commands,
+  command injection, path traversal, secret values, secret-file access and
+  exfiltration; and a `DomainGuard` for browser/network targets (allow/deny
+  domain patterns, IP literals including decimal/hex/octal/IPv6, unsafe
+  schemes, userinfo, non-ASCII/percent-encoded hosts and internal hostnames).
+- 146-case red-team corpus (`tests/fixtures/gate_redteam.jsonl`) across eight
+  adversarial categories with deterministic output and zero bypass, plus unit
+  tests in `tests/test_gate_hardening.py` and `tests/test_gate_redteam.py`.
+- Gate/security documentation in `docs/gate.md`, `SECURITY.md`,
+  `docs/architecture.md` and `docs/browser.md`.
+
+- Before-click identity gate (`savvy.identity_gate`): compares a planned
+  window/element context against fresh evidence through an injectable
+  `ContextProvider`, failing closed with fixed reason codes for unavailable
+  evidence, stale/future/backwards evidence, wrong window, missing/disabled/
+  changed/moved/ambiguous targets, plus `ObservationContextProvider`.
+- Mandatory write read-back (`savvy.readback`): polls an injectable
+  `ReadBackProbe` with an injected clock/sleeper for `value_equals`,
+  `state_changed` or `target_present`, bounded by attempts/timeout, with
+  hash-only evidence that never stores raw typed text.
+- `Observation` records window identity, monotonic sequence, frame SHA-256 and
+  capture clock; `Element` carries optional `stable_id` and `value`.
+- Actuator live writes require a planned identity context and a read-back
+  probe; new statuses `identity_failed`/`readback_failed` and receipt fields
+  `identity_ok`, `identity_reason`, `readback_ok`, `readback_reason`,
+  `readback_attempts`, `readback_evidence_sha256`. Dry-run/guide make no probe
+  calls. `Savvy` facade wires the new plugs; docs in
+  `docs/identity-and-readback.md` and `docs/plugs.md`.
+
+### Fixed
+
+- Rust: clippy-clean under `-D warnings` (redundant field names, needless borrow, manual char
+  comparisons, complex callback types named via aliases, `as_chunks` in SHA-256, `is_none_or`,
+  `while let` in the MCP stdio loop, doc-continuation indent); no behavior change.
+### Added
+
+- Offline voice loop (`savvy.voice_offline`): wake word -> VAD -> streaming STT ->
+  action -> TTS read-back behind injectable adapters, with an
+  `idle`/`listening`/`thinking`/`speaking`/`interrupted` state machine, an injected
+  clock, p50 first-partial latency tracking, barge-in that stops playback and cancels
+  in-flight work, a stdlib energy VAD, lazy on-device adapter loading, zero network
+  access, and honest unavailable errors when a backend is missing.
+- Benchmark harness (`savvy.benchmark`): JSONL/JSON task packs with a strict
+  loader/validator, deterministic browser/phone/desktop fixture executors, selector-free
+  plan replay with conformance checks, per-task hash-chained receipts, a JSON and human
+  score report, and a baseline regression gate that exits non-zero on a score drop or task
+  regression. Ships a clean-room 50-task fixture pack (`tests/fixtures/bench/`) wired into
+  CI, with a guide in `docs/benchmark-harness.md`.
+- Desktop executor plug (`savvy.desktop`): `DesktopExecutor` contract
+  (`capabilities`, `observe`, `locate`, `act`, `readback` hook) with honest
+  optional-dependency probes for Windows UIA (`pywinauto`), macOS AX
+  (`pyobjc`), Linux AT-SPI and a `pyautogui` fallback; missing libraries or a
+  missing display report `available=False` with a reason. Includes
+  `AutoDesktopExecutor`, deterministic `FakeDesktopExecutor`, `DesktopRunner`
+  with hash-chained step/task receipts and the dry-run/live action-sequence
+  invariant (`diff_dry_live`), plus a 15-task fixture suite covering click,
+  type, key, scroll, drag, wait, observe, locate and read-back. Registered as
+  `desktop/*` built-ins in the plug registry.
+- Stdlib-only local overlay/HUD (`savvy.overlay`): loopback-only HTML/canvas server (rejects
+  non-loopback bind hosts) showing session status, current step, action-highlight bounds and an
+  accessible approval prompt (ARIA dialog/status roles, labels, tabindex, A/D/Escape shortcuts,
+  focus trap with deny-focused safe default, reduced-motion support).
+- Pluggable pending-approval store (`ApprovalStore` / `InMemoryApprovalStore`) with approve/deny
+  state transitions; decisions append `overlay.approval` receipts with timestamp, step and
+  decision (injected input can never approve).
+- Observation capture exclusion for overlay windows (`OverlayWindow`, `Observer(exclude_windows=...)`):
+  overlay pixels are masked from frames, skipped by changed-region diffing, removed from the fused
+  element table, and listed in observation metadata.
+- Docs: `docs/overlay.md`, architecture/quickstart/README overlay notes and tests.
+- Signed receipt v1 (`savvy.receipt_v1`): RFC 8785 canonical JSON (`savvy.jcs`),
+  per-record Ed25519 signatures (`savvy.ed25519`, stdlib RFC 8032 reference with
+  frozen vectors and optional `receipts-ed25519` extra), versioned schema
+  `schema/receipt-v1.schema.json`, offline `verify_v1` with tamper/duplicate-key/
+  legacy-downgrade rejection, and resumable `ReceiptLogV1`.
+- Injectable anchor hook (`savvy.anchor`): `AnchorHead`/`AnchorProof`/`AnchorHook`
+  with `NullAnchor`, `FileAnchor`, `CallbackAnchor`, `verify_anchor` and
+  `anchor_every` cadence; no network calls in core.
+- Deterministic replay engine: injectable `Clock`/`Rng`/`Sleeper` seams
+  (`savvy.clock`), integer `dispatch_ms`/`clock_ms` payloads, stable `trace_id`/
+  `workflow_sha256`, `CONFIRM` fail-closed unless explicitly approved,
+  `ReplayResult.to_dict()`/`receipt_hashes`/`receipt_sha256`/`rng_draws`.
+- Golden replay corpus (`savvy.golden`, 50 pinned traces under
+  `tests/golden/traces/`) with byte-identical repeat-run and drift-detection tests.
+
+### Changed
+
+- `ReplayEngine` defaults to `FakeClock(0)` + `SeededRng(0)` for deterministic
+  replay; live actuation keeps `SystemClock`. v0 `ReceiptLog`/`verify` contracts
+  remain unchanged and replay receipts work with signed v1 chains too.
+
+### Notes
+
+- Rust parity for receipt v1 (JCS/Ed25519/signed chain) and full Rust replay
+  remain follow-up work; v0 cross-core receipt verification is unchanged.
 
 ## [0.2.0] - 2026-12-19
 
