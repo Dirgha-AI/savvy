@@ -27,6 +27,14 @@ PYTHONPATH=src python -m unittest tests.test_savvy -v
 PYTHONPATH=src python -m unittest tests.test_parity -v
 ```
 
+Gate hardening and the red-team corpus:
+
+```bash
+PYTHONPATH=src python3 tests/test_gate_hardening.py
+PYTHONPATH=src python3 tests/test_gate_redteam.py
+PYTHONPATH=src python3 tests/test_adversarial_gate.py
+```
+
 **Rust suite:**
 
 ```bash

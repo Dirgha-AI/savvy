@@ -12,7 +12,10 @@ from .clock import Clock, ClockError, FakeClock, FakeSleeper, SeededRng, SystemC
 from .config import ConfigError, SavvyConfig, redacted_repr
 from .devices import DeviceKind, DeviceOutcome, MacroStep, PhoneAction, cli_hub_command, route_macro
 from .decider import Judgment, ModelCalibration, OneTokenDecider, RulesDecider, calibrate, judged
-from .gate import Action, ActuationMode, GateDecision, Risk, classify, is_credential_text, mode_allows
+from .gate import (
+    Action, ActuationMode, DomainGuard, GateDecision, Risk, classify, classify_json,
+    is_credential_text, mode_allows,
+)
 from .grammar import LineParser, ParsedCommand, parse_line
 from .identity_gate import (
     ElementKey, FreshEvidence, IdentityGate, IdentityVerdict,
@@ -49,6 +52,7 @@ __all__ = [
     "DeciderRef",
     "DeviceKind",
     "DeviceOutcome",
+    "DomainGuard",
     "Ed25519Signer",
     "Ed25519Verifier",
     "ElementKey",
@@ -101,6 +105,7 @@ __all__ = [
     "canonical_jcs",
     "changed_regions",
     "classify",
+    "classify_json",
     "cli_hub_command",
     "compile_workflow",
     "is_credential_text",

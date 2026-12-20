@@ -65,9 +65,20 @@ you can read.
    governed gateway, which holds it. Configuration never represents the key in
    `repr`, and the CLI prints a redacted configuration.
 2. **The policy gate sits below the model and fails closed.** The model
-   proposes; the gate disposes. Hard rules block outright, credential text is
-   never typed, and a live side effect runs only when the gate returns literal
-   `True`. An unknown mode is denied, not defaulted.
+   proposes; the gate disposes. Every action kind is classified exhaustively as
+   read/write/spend/destructive; unknown kinds, malformed action fields and
+   unparseable JSON actions fail closed with a named `fail-closed:` reason.
+   Text is normalized (NFKC, invisible format characters stripped, common
+   homoglyphs folded) before hard rules run. Hard rules block destructive shell
+   commands and APIs, command substitution/injection, path traversal, secret
+   values, secret-file access/exfiltration and credential text before typing.
+   Browser/network targets pass a domain guard that blocks IP literals
+   (including decimal/hex/octal forms), unsafe schemes, userinfo, non-ASCII and
+   percent-encoded hosts, internal names, and deny-listed or non-allowlisted
+   domains. A live side effect runs only when the gate returns literal `True`.
+   An unknown mode is denied, not defaulted. The gate is application-level
+   policy, not a sandbox; callers re-check redirects and keep OS/network
+   isolation in the deployment.
 3. **Dry-run is the default.** `mode` defaults to `dry-run`, nothing is
    dispatched in that mode, and the MCP stdio surface executes nothing at all:
    every `tools/call` reply is a dry-run answer.
@@ -100,7 +111,7 @@ you can read.
    methods that need them; importing Savvy starts no microphone, camera or
    network client.
 
-Evidence: [`docs/architecture.md`](docs/architecture.md) (gate custody and trust boundaries), `src/savvy/config.py`, `src/savvy/gate.py`, `src/savvy/session.py`, `src/savvy/approval.py`, `src/savvy/actuator.py`, `src/savvy/receipts.py`, `src/savvy/privacy.py`, `rust/src/gate.rs`, `rust/src/receipts.rs`, `rust/src/approval.rs`, `rust/src/devices.rs`, `rust/src/executor.rs`, `rust/src/main.rs`, `rust/src/mcp_tools.rs`, `rust/tests/security.rs`, `tests/integration/mcp_contract.py`, `tests/test_privacy.py`, `pyproject.toml`.
+Evidence: [`docs/architecture.md`](docs/architecture.md) (gate custody and trust boundaries), [`docs/gate.md`](docs/gate.md) (risk classes, domain guard, red-team corpus), `src/savvy/config.py`, `src/savvy/gate.py`, `src/savvy/session.py`, `src/savvy/approval.py`, `src/savvy/actuator.py`, `src/savvy/receipts.py`, `src/savvy/privacy.py`, `rust/src/gate.rs`, `rust/src/receipts.rs`, `rust/src/approval.rs`, `rust/src/devices.rs`, `rust/src/executor.rs`, `rust/src/main.rs`, `rust/src/mcp_tools.rs`, `rust/tests/security.rs`, `tests/integration/mcp_contract.py`, `tests/test_privacy.py`, `tests/test_gate_hardening.py`, `tests/test_gate_redteam.py`, `tests/fixtures/gate_redteam.jsonl`, `pyproject.toml`.
 
 ## Known limitations
 
@@ -109,7 +120,10 @@ Evidence: [`docs/architecture.md`](docs/architecture.md) (gate custody and trust
   element, not a guarantee that the intended effect occurred. Prefer DOM,
   accessibility or scripted channels, and keep a human in the loop for
   consequential actions.
-- **Sandboxing is the deployment's job.** Savvy is a library, not a sandbox. In
+- **Sandboxing is the deployment's job.** Savvy is a library, not a sandbox.
+  The domain guard is lexical policy over action text/targets: it does not
+  resolve DNS, follow redirects or enforce egress, so callers must re-check
+  redirect targets and keep OS/network isolation in the deployment. In
   particular, conformance runs task-directory code with most of the parent
   environment inherited. If you need that to be a boundary, put an OS sandbox
   around it; without one it is not a security boundary.
