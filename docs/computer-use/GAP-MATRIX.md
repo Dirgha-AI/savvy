@@ -10,10 +10,10 @@ Totals (50 rows):
 
 | Status | Before this branch | After this branch |
 |---|---|---|
-| Real | 17 | 31 |
-| Partial | 15 | 13 |
+| Real | 17 | 38 |
+| Partial | 15 | 11 |
 | Mock-only | 0 | 0 |
-| Missing | 18 | 6 |
+| Missing | 18 | 1 |
 
 | ID | Capability | Before | After | Evidence (files / tests) | Notes |
 |---|---|---|---|---|---|
@@ -29,7 +29,7 @@ Totals (50 rows):
 | CU-10 | Evidence-gated completion | Missing | Real | `evidence.py`; `tests/test_evidence.py` | Complete only with eligible cited evidence; else `unverified` |
 | CU-11 | Post-action grounded verification + retry/abort | Missing | Real | `post_action.py`; `tests/test_post_action.py` | Expectations over before/after snapshots; bounded retry/abort |
 | CU-12 | Pre-action click/point verification | Real | Real | `click_verify.py`; `tests/test_verify_layer.py` | Geometry/model/composite verifiers |
-| CU-13 | Instruction-match click verifier | Partial | Partial | `gui_actor_verify.py`; `tests/test_gui_actor_verify.py` | Model scorer injectable; no bundled model |
+| CU-13 | Instruction-match click verifier | Partial | Real | `gui_actor_verify.py`, `instruction_match.py`; `tests/test_gui_actor_verify.py`, `tests/test_instruction_match.py` | Deterministic lexical default (label/instruction overlap, ambiguity and better-match refusals, composes with `guarded_click`); model scorer still injectable |
 | CU-14 | Perception fusion (element table) | Real | Real | `locate.py`; `tests/test_locate.py` | A11y + DOM + pixel channels |
 | CU-15 | Observation pipeline | Real | Real | `observe.py`; `tests/test_observe.py` | Frame, changed blocks, fused elements |
 | CU-16 | Frame diff + own-surface exclusion | Real | Real | `perception.py`; `tests/test_patterns.py` | Overlay exclusion contract |
@@ -60,13 +60,13 @@ Totals (50 rows):
 | CU-41 | Local/offline mode (no cloud model required) | Partial | Partial | `decider.py`, `config.py`, `api.py`; `tests/test_savvy.py`, `tests/test_api.py` | Offline rules decider + dry-run default + stdlib core; no explicit local-model router profile |
 | CU-42 | Overlay/HUD + pre-action indicator | Partial | Partial | `shell/overlay.html`; `tests/test_patterns.py` | Render-only canvas; not wired live |
 | CU-43 | Voice loop + offline optional backends | Partial | Partial | `voice_loop.py`, `voice_backends.py`, `voice_local.py`, `voice_sherpa.py`; `tests/test_voice_*.py` | Injected loop + lazy extras; weights not bundled |
-| CU-44 | Domain guard (URL allow/prohibit, scheme checks) | Missing | Missing | - | Remaining |
-| CU-45 | Secret vault indirection (placeholders resolved at dispatch) | Missing | Missing | `privacy.py` covers redaction only | Remaining |
-| CU-46 | Ed25519 receipt signing + anchor hook | Missing | Missing | `receipts.py` is hash-chained only | Remaining |
-| CU-47 | Injection / bot-block judge signals | Missing | Missing | - | Remaining |
-| CU-48 | Benchmark harness (task packs + score regression) | Partial | Partial | `conformance.py`, `envrisk.py`; `tests/test_conformance.py`, `tests/test_envrisk.py` | No OSWorld-style task pack yet |
+| CU-44 | Domain guard (URL allow/prohibit, scheme checks) | Missing | Real | `egress.py`, `egress_navigation.py`; `tests/test_egress.py`, `tests/test_egress_navigation.py` | Session-level guard: resolves before deciding, re-validates every redirect hop, typed refusals |
+| CU-45 | Secret vault indirection (placeholders resolved at dispatch) | Missing | Real | `vault.py`; `tests/test_vault.py` | `{{secret:handle}}` in plans/prompts; value resolved at the actuator boundary only when scope matches |
+| CU-46 | Ed25519 receipt signing + anchor hook | Missing | Real | `receipt_v1.py`, `ed25519.py`, `anchor.py`; `tests/test_ed25519.py`, `tests/test_anchor.py`, `tests/test_egress_receipts_e2e.py` | RFC 8785 canonical bytes, per-record Ed25519 signature, chain-head anchor hook (no sockets in core) |
+| CU-47 | Injection / bot-block judge signals | Missing | Real | `judge.py`; `tests/test_judge.py`, `tests/test_judge_agreement.py` | Fixed reason codes, bounded confidence, redacted excerpt; scans page/OCR/a11y/tool text |
+| CU-48 | Benchmark harness (task packs + score regression) | Partial | Real | `benchmark.py`, `conformance.py`, `envrisk.py`; `tests/test_benchmark.py`, `tests/test_conformance.py`, `tests/test_envrisk.py` | Versioned packs, deterministic fixture replay, baseline regression gate wired into CI; no live-device pack (see CU-49) |
 | CU-49 | Live VM/device end-to-end verification | Missing | Missing | Fixtures only (`tests/fixtures/noca/`) | Remaining: live controller VM, real desktop/browser/phone |
-| CU-50 | Multi-target parallel sessions | Missing | Missing | - | Remaining |
+| CU-50 | Multi-target parallel sessions | Missing | Real | `multi_session.py`; `tests/test_multi_session.py` | Registered targets, all-or-nothing plan validation, bounded concurrency refused above the bound, per-session budget, target-isolated failures, one receipt per session (no instruction text) |
 
 ## New in this branch (summary)
 
@@ -77,11 +77,16 @@ Totals (50 rows):
 - Discovery/interfaces: unified tool registry, cross-platform input adapters.
 - Replay/redaction: deterministic plan from `traj.jsonl` with screenshot refs;
   redaction extended to task store, WAL and screenshot metadata.
+- Safety/trust: egress domain guard, secret vault indirection, signed receipt v1
+  with an anchor hook, injection/bot-block judge signals, deterministic
+  instruction-match verifier, multi-target parallel sessions, benchmark packs
+  with a CI regression gate.
 
 ## Honest remaining gaps
 
-Live VM/device checks (CU-49), real OS input backends behind
-`input_adapters` (CU-19), live browser/extension runs (CU-21..23), MCP live
-tools + approval prompts (CU-40), explicit local-model profile (CU-41),
-domain guard (CU-44), secret vault (CU-45), signed receipts (CU-46), judge
-signals (CU-47), benchmark packs (CU-48), multi-target sessions (CU-50).
+Live VM/device checks (CU-49) remain the one Missing row: every other row is
+implemented and exercised by deterministic tests, but no CI job drives a real
+VM, desktop, browser or handset. Live-but-unverified rows stay Partial: real OS
+input backends behind `input_adapters` (CU-19), live browser/extension runs
+(CU-21..23), MCP live execution (CU-40), the explicit local-model profile
+(CU-41), the overlay wired live (CU-42), voice weights not bundled (CU-43).
