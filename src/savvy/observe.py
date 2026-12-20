@@ -20,6 +20,7 @@ import hashlib
 from dataclasses import dataclass
 
 from .identity_gate import WindowIdentity
+from .judge import InjectionJudge, empty_signals, receipt_fields
 from .locate import Element, fuse, pixel_candidate, to_element_table
 from .perception import Rect, changed_regions
 from .privacy import known_secret_values, redact_for_model, redact_payload
@@ -166,6 +167,9 @@ class Observation:
     ``excluded`` and ``excluded_windows`` record the overlay/DLP regions and
     window ids that were masked out of the frame and element table, so a
     receipt or audit can prove the overlay never entered the observation.
+
+    ``judge`` holds the deterministic injection/bot-block signals for this
+    pass (``None`` only on hand-built observations before judging).
     """
 
     frame: bytes | None
@@ -180,6 +184,14 @@ class Observation:
     captured_at_ms: int = 0
     excluded: tuple[Rect, ...] = ()
     excluded_windows: tuple[str, ...] = ()
+    judge: dict | None = None
+
+    @property
+    def flagged(self) -> bool:
+        """True when either judge flag is set on this observation."""
+        signals = self.judge or {}
+        return bool(signals.get("prompt_injection_detected")
+                    or signals.get("bot_block_or_captcha_detected"))
 
     def summary(self, max_elements: int = 10,
                 secrets: object | None = None) -> str:
@@ -264,7 +276,8 @@ class Observer:
 
     def __init__(self, capture=None, uia=None, dom=None,
                  width: int = DEFAULT_WIDTH, height: int = DEFAULT_HEIGHT,
-                 exclude=(), exclude_windows=(), clock=None, window_probe=None):
+                 exclude=(), exclude_windows=(), clock=None, window_probe=None,
+                 ocr=None, judge=None):
         self.width = int(width)
         self.height = int(height)
         windows = _windows(exclude_windows)
@@ -276,16 +289,23 @@ class Observer:
         self._clock = clock if clock is not None else SystemClock()
         self._window_probe = window_probe
         self._seq = 0
+        self._ocr_fn = ocr
+        self.judge = judge if judge is not None else InjectionJudge()
         self.last_frame: bytes | None = None
         self.last_observation: Observation | None = None
 
     def observe(self, use_uia: bool = True, use_dom: bool = False,
                 use_pixel: bool = False,
-                point: tuple[int, int] | None = None) -> Observation:
+                point: tuple[int, int] | None = None,
+                page_text: str = "", ocr_text: str = "",
+                tool_outputs=()) -> Observation:
         """Run one pass; a failing source is recorded, never raised.
 
         ``use_pixel`` needs a ``point``: a bare flag has no coordinates to
-        click, so without a point the pixel channel is skipped.
+        click, so without a point the pixel channel is skipped. The optional
+        ``ocr`` channel and the supplied page/OCR/tool text feed the judge
+        alongside the fused element names; judge failures fall back to benign
+        empty signals and are recorded in ``error``.
         """
         errors: list[str] = []
 
@@ -333,6 +353,18 @@ class Observer:
             except Exception as exc:
                 errors.append(_error("pixel", exc))
 
+        ocr_value = ocr_text
+        if self._ocr_fn is not None:
+            try:
+                raw_ocr = self._ocr_fn()
+                if isinstance(raw_ocr, str):
+                    ocr_value = f"{ocr_text}\n{raw_ocr}" if ocr_text else raw_ocr
+                else:
+                    ocr_value = ocr_text
+                    tool_outputs = (tool_outputs, raw_ocr)
+            except Exception as exc:
+                errors.append(_error("ocr", exc))
+
         elements: list[Element] = []
         if tables:
             try:
@@ -366,6 +398,16 @@ class Observer:
                                   captured_at_ms=captured_at_ms,
                                   excluded=self.exclude,
                                   excluded_windows=self.excluded_windows)
+        try:
+            signals = self.judge.judge(observation=observation,
+                                       page_text=page_text,
+                                       ocr_text=ocr_value,
+                                       tool_outputs=tool_outputs)
+            observation.judge = receipt_fields(signals)
+        except Exception as exc:  # fail closed: a judge plug never takes the pass down
+            errors.append(_error("judge", exc))
+            observation.judge = empty_signals()
+        observation.error = "; ".join(errors) or None
         self.last_observation = observation
         return observation
 

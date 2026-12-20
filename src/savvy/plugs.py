@@ -145,6 +145,12 @@ def _phonon_tts(*args, **kwargs):
     return PhononTTS(*args, **kwargs)
 
 
+def _deterministic_judge(*args, **kwargs):
+    from .judge import InjectionJudge
+
+    return InjectionJudge(*args, **kwargs)
+
+
 def _uia_driver(*args, **kwargs):
     from .drivers.uia import UiaDriver
 
@@ -206,6 +212,7 @@ def _desktop_pyautogui(*args, **kwargs):
 #: ``(kind, name, lazy factory)`` for the built-ins that exist today.
 _BUILTINS = (
     ("decider", "rules", _rules_decider),
+    ("judge", "deterministic", _deterministic_judge),
     ("stt", "faster-whisper", _faster_whisper_stt),
     ("tts", "phonon-31m", _phonon_tts),
     ("driver", "uia", _uia_driver),

@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Deterministic prompt-injection and bot-block/captcha judge (`savvy.judge`) with fixed
+  reason codes, bounded redacted excerpts, an optional model hook that cannot clear
+  deterministic flags, and a `judge/deterministic` plug registration.
+- Judge flags and signals on `Observation`, `ActOutcome`, `Savvy.status()`, and additive
+  receipt payload fields for `judge`, `observe` and `actuation` records, plus
+  `Savvy.judge` for ad-hoc page/tool text and schema validation for the new fields.
+- Injection/bot-block/benign corpus fixture and tests covering detection, false
+  positives, determinism, redaction and receipt wiring.
+
 - Secret vault indirection (`savvy.vault`): stdlib-only `SecretVault` protocol with
   in-memory (`vault/memory`) and encrypted-file (`vault/file-encrypted`) plugs;
   `{{secret:name}}` handles in plans and prompts are resolved only at the actuator

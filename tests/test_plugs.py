@@ -177,6 +177,7 @@ class DefaultRegistryTests(unittest.TestCase):
         self.assertIsInstance(reg, PlugRegistry)
         self.assertEqual(reg.describe(), {
             "decider": ["rules"],
+            "judge": ["deterministic"],
             "desktop": ["auto", "fake", "linux-atspi", "macos-ax", "pyautogui",
                         "windows-uia"],
             "driver": ["uia"],
@@ -194,6 +195,12 @@ class DefaultRegistryTests(unittest.TestCase):
 
     def test_create_rules_decider(self):
         self.assertIsInstance(default_registry().create("decider", "rules"), RulesDecider)
+
+    def test_create_deterministic_judge(self):
+        from savvy.judge import InjectionJudge
+
+        self.assertIsInstance(default_registry().create("judge", "deterministic"),
+                              InjectionJudge)
 
     def test_create_desktop_fake(self):
         executor = default_registry().create("desktop", "fake")

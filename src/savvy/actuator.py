@@ -44,6 +44,7 @@ from .gate import Action, ActuationMode, GateDecision, Risk, classify, mode_allo
 from .identity_gate import (
     ContextProvider, IdentityGate, IdentityVerdict, TargetContext,
 )
+from .judge import empty_signals, receipt_fields
 from .locate import Element
 from .privacy import known_secret_values, redact_for_model
 from .readback import (
@@ -90,6 +91,7 @@ class ActOutcome:
     reason: str = ""
     identity: IdentityVerdict | None = None
     readback: ReadBackResult | None = None
+    judge: dict | None = None
 
 
 class DeviceExecutor(Protocol):
@@ -156,16 +158,19 @@ class Actuator:
             height: int = 2400, approved: bool = False,
             scope: SecretScope | dict[str, str] | None = None,
             planned_context: TargetContext | None = None,
-            readback_spec: ReadBackSpec | None = None) -> ActOutcome:
+            readback_spec: ReadBackSpec | None = None,
+            judge: dict | None = None) -> ActOutcome:
+        signals = receipt_fields(judge)
         risk, decision, gate_reason = classify(action)
         if decision is GateDecision.BLOCK:
-            return self._finish("blocked", action, reason=gate_reason)
+            return self._finish("blocked", action, reason=gate_reason, judge=signals)
         if decision is GateDecision.CONFIRM and not approved:
             return self._finish("needs_approval", action,
-                                reason=f"{gate_reason}; pass approved=True")
+                                reason=f"{gate_reason}; pass approved=True", judge=signals)
         if not mode_allows(self.mode, action):
             return self._finish("blocked", action,
-                                reason=f"mode {self.mode.value} forbids {action.kind}")
+                                reason=f"mode {self.mode.value} forbids {action.kind}",
+                                judge=signals)
 
         is_live = (self.mode in _LIVE_MODES
                    and action.kind not in _GUIDANCE_KINDS)
@@ -187,7 +192,8 @@ class Actuator:
             if not verdict.ok:
                 return self._finish("verify_failed", action, verdict=verdict,
                                     identity=identity,
-                                    reason=f"target not verified: {verdict.reason}")
+                                    reason=f"target not verified: {verdict.reason}",
+                                    judge=signals)
 
         known = known_secret_values(self.vault)
         resolved_text = action.text
@@ -226,7 +232,7 @@ class Actuator:
         if self.mode not in _LIVE_MODES or action.kind in _GUIDANCE_KINDS:
             return self._finish("dry_run", action, verdict=verdict, command=command,
                                 reason=f"{self.mode.value}: nothing dispatched",
-                                scrub_values=scrub_values)
+                                scrub_values=scrub_values, judge=signals)
         before_snapshot = None
         if is_write:
             if self.readback is None:
@@ -254,7 +260,8 @@ class Actuator:
         if self.executor is None:
             self._finish("blocked", action, verdict=verdict, identity=identity,
                          command=command,
-                         reason="live actuation requires an executor")
+                         reason="live actuation requires an executor",
+                         judge=signals)
             raise ActuationDenied("live actuation requires an executor")
 
         started = time.perf_counter()
@@ -267,7 +274,7 @@ class Actuator:
                                 reason=f"executor error: {exc}",
                                 receipt_reason="executor error",
                                 dispatch=dispatch,
-                                scrub_values=scrub_values)
+                                scrub_values=scrub_values, judge=signals)
         dispatch = time.perf_counter() - started
 
         readback_result: ReadBackResult | None = None
@@ -283,11 +290,12 @@ class Actuator:
                             f"{readback_result.detail}"),
                     receipt_reason=(
                         f"readback_failed:{readback_result.reason_code}"),
-                    dispatch=dispatch, scrub_values=scrub_values)
+                    dispatch=dispatch, scrub_values=scrub_values, judge=signals)
         return self._finish("executed", action, verdict=verdict,
                             identity=identity, readback=readback_result,
                             command=command, reason="dispatched",
-                            dispatch=dispatch, scrub_values=scrub_values)
+                            dispatch=dispatch, scrub_values=scrub_values,
+                            judge=signals)
 
     # -- internals ---------------------------------------------------------
 
@@ -321,12 +329,14 @@ class Actuator:
                 command: str = "",
                 reason: str = "", receipt_reason: str | None = None,
                 dispatch: float = 0.0,
-                scrub_values: tuple[str, ...] = ()) -> ActOutcome:
+                scrub_values: tuple[str, ...] = (),
+                judge: dict | None = None) -> ActOutcome:
         """Append the receipt, record history and build the outcome.
 
         The receipt carries hashes and fixed fields only: action text,
         targets and raw exception messages never enter it. Known secret values
         are scrubbed from both the outcome reason and the receipt reason.
+        Judge flags are additive fields with a redacted, bounded excerpt.
         """
         known = known_secret_values(self.vault) + tuple(
             value for value in scrub_values if isinstance(value, str) and value
@@ -335,6 +345,7 @@ class Actuator:
         safe_receipt_reason = redact_for_model(
             reason if receipt_reason is None else receipt_reason, secrets=known
         )
+        signals = receipt_fields(judge) if judge is not None else empty_signals()
         payload = {
             **timing_payload(observe=0.0, inference=0.0, dispatch=dispatch),
             "status": status,
@@ -351,11 +362,12 @@ class Actuator:
             "readback_evidence_sha256": (readback.evidence_sha256
                                          if readback is not None else ""),
             "reason": safe_receipt_reason,
+            **signals,
         }
         record = self.receipts.append("actuation", payload)
         outcome = ActOutcome(status=status, action=action, verdict=verdict,
                              command=command, receipt_hash=record["hash"],
                              reason=safe_reason, identity=identity,
-                             readback=readback)
+                             readback=readback, judge=signals)
         self.history.append(outcome)
         return outcome

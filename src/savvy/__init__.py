@@ -21,6 +21,7 @@ from .identity_gate import (
     ElementKey, FreshEvidence, IdentityGate, IdentityVerdict,
     ObservationContextProvider, TargetContext, WindowIdentity,
 )
+from .judge import InjectionJudge, JudgeSignals, collect_text, empty_signals, judge, receipt_fields
 from .perception import Rect, changed_regions
 from .providers import DeciderRef, ProviderRef, parse_decider, parse_provider
 from .readback import (
@@ -78,6 +79,8 @@ __all__ = [
     "IdentityVerdict",
     "IllegalTransition",
     "InMemoryVault",
+    "InjectionJudge",
+    "JudgeSignals",
     "Judgment",
     "LineParser",
     "MacroStep",
@@ -127,15 +130,19 @@ __all__ = [
     "classify",
     "classify_json",
     "cli_hub_command",
+    "collect_text",
     "compile_workflow",
+    "empty_signals",
     "has_placeholder",
     "is_credential_text",
+    "judge",
     "judged",
     "key_id_for",
     "mode_allows",
     "parse_decider",
     "parse_line",
     "parse_provider",
+    "receipt_fields",
     "redacted_repr",
     "resolve_text",
     "route_macro",

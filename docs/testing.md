@@ -98,6 +98,7 @@ alone before treating a failure as a regression.
 |---|---|
 | Plug registry, new plug kind | `tests/test_plugs.py` (slug validation, duplicate, `replace`, entry points, laziness); protocol-specific test with a fake |
 | Gate rule, risk class, mode allowlist, credential detection | `tests/test_adversarial_gate.py`, `tests/test_exec_terminal.py`, `tests/test_e2e_dryrun.py`; mirror in `rust/src/gate.rs` and `rust/tests/security.rs` / `fuzz.rs` when core parity applies |
+| Judge injection/bot-block signals or corpus cases | `tests/test_judge.py`, `tests/fixtures/injection-corpus.jsonl`, `tests/test_api.py`, `tests/test_actuator.py`, `tests/test_observe.py`; keep the adversarial detection rate >=90% and benign false positives low |
 | Grammar verb, alias or normalization | `tests/fixtures/parity.tsv` (consumed by `tests/test_parity.py` and `rust/tests/parity.rs`), `tests/test_planner.py`, inline tests in `rust/src/grammar.rs` |
 | Receipt fields, payload filter, hashing, schema | `tests/test_savvy.py` (`ReceiptTests`), `tests/test_receipts_nested.py`, `tests/test_receipt_schema.py`, `tests/test_receipts_crosscore.py` (pinned Rust fixture in `tests/fixtures/rust-receipt.jsonl`), `schema/receipt.schema.json`, `rust/src/receipts.rs`; regenerate the fixture with the ignored Rust `write_fixture` test if hashing changes |
 | Receipt v1 (JCS, Ed25519, anchors) | `tests/test_jcs.py`, `tests/test_ed25519.py`, `tests/test_receipt_v1.py`, `tests/test_anchor.py`, `tests/fixtures/{jcs,ed25519,receipt_v1}_vectors.json`, `schema/receipt-v1.schema.json` |
