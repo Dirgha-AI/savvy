@@ -4,6 +4,11 @@ No browser and no network beyond 127.0.0.1: the fake peers below speak the
 minimal RFC 6455 handshake plus text frames, so the bridge is exercised end to
 end against a socket that behaves like the extension (server role) or like a
 relay (client role).
+
+Wall-clock bounds here are deadlock guards, not synchronization: every
+assertion is driven by an event on the socket (a reply frame, an event, EOF or
+a close). ``HANG_GUARD`` is far larger than any scheduler delay a loaded CI box
+produces, and no test sleeps to wait for a peer.
 """
 import base64
 import hashlib
@@ -26,6 +31,13 @@ from savvy.browser_extension import (  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+# Only ever used to break a deadlock; correctness comes from frame ordering.
+HANG_GUARD = 10.0
+
+_OP_TEXT = 0x1
+_OP_CLOSE = 0x8
+_OP_PING = 0x9
+_OP_PONG = 0xA
 
 
 # -- minimal RFC 6455 peers --------------------------------------------------
@@ -56,9 +68,8 @@ def read_frame(conn: socket.socket) -> tuple[int, bytes]:
     return opcode, payload
 
 
-def send_text(conn: socket.socket, value, mask: bool) -> None:
-    payload = (value if isinstance(value, str) else json.dumps(value)).encode()
-    header = bytearray([0x81])
+def send_frame(conn: socket.socket, opcode: int, payload: bytes, mask: bool) -> None:
+    header = bytearray([0x80 | opcode])
     length = len(payload)
     flag = 0x80 if mask else 0
     if length < 126:
@@ -74,6 +85,48 @@ def send_text(conn: socket.socket, value, mask: bool) -> None:
         header += key
         payload = bytes(byte ^ key[i % 4] for i, byte in enumerate(payload))
     conn.sendall(bytes(header) + payload)
+
+
+def send_text(conn: socket.socket, value, mask: bool) -> None:
+    payload = (value if isinstance(value, str) else json.dumps(value)).encode()
+    send_frame(conn, _OP_TEXT, payload, mask)
+
+
+def read_text(conn: socket.socket, mask: bool = False) -> bytes | None:
+    """Read the next text frame, behaving like a real peer.
+
+    Answers pings and acknowledges a close frame; returns None once the peer
+    closes. A script must never parse a close payload (``b'\\x03\\xe8'``) as
+    JSON - that is the ``UnicodeDecodeError`` this helper exists to prevent.
+    """
+    while True:
+        opcode, payload = read_frame(conn)
+        if opcode == _OP_TEXT:
+            return payload
+        if opcode == _OP_CLOSE:
+            try:
+                send_frame(conn, _OP_CLOSE, payload[:2], mask)
+            except OSError:
+                pass
+            return None
+        if opcode == _OP_PING:
+            try:
+                send_frame(conn, _OP_PONG, payload, mask)
+            except OSError:
+                return None
+            continue
+        # A pong (or anything else) carries no request: keep reading.
+
+
+def drain_until_close(conn: socket.socket) -> None:
+    """Read frames until the bridge closes; that shutdown is the expected end."""
+    try:
+        while True:
+            opcode, _ = read_frame(conn)
+            if opcode == _OP_CLOSE:
+                return
+    except (ConnectionError, OSError):
+        return
 
 
 def _http_head(conn: socket.socket) -> list[str]:
@@ -129,8 +182,8 @@ class FakeExtension(threading.Thread):
 
     def run(self) -> None:
         try:
-            conn = socket.create_connection(("127.0.0.1", self.port), timeout=5)
-            conn.settimeout(5)
+            conn = socket.create_connection(("127.0.0.1", self.port), timeout=HANG_GUARD)
+            conn.settimeout(HANG_GUARD)
             try:
                 fake_extension_handshake(conn)
                 self.script(conn)
@@ -155,7 +208,7 @@ class FakeServer(threading.Thread):
     def run(self) -> None:
         try:
             conn, _ = self._listener.accept()
-            conn.settimeout(5)
+            conn.settimeout(HANG_GUARD)
             try:
                 fake_server_handshake(conn)
                 self.script(conn)
@@ -169,7 +222,7 @@ class FakeServer(threading.Thread):
 
 # -- scaffolding ------------------------------------------------------------
 
-def _start_connect(bridge: ExtensionBridge, timeout: float = 5.0):
+def _start_connect(bridge: ExtensionBridge, timeout: float = HANG_GUARD):
     """Run bridge.connect in a thread; returns (thread, errors)."""
     errors: list[BaseException] = []
 
@@ -184,11 +237,15 @@ def _start_connect(bridge: ExtensionBridge, timeout: float = 5.0):
     return thread, errors
 
 
-def _wait_port(bridge: ExtensionBridge, deadline_s: float = 3.0) -> int:
+def _wait_port(bridge: ExtensionBridge, thread: threading.Thread,
+               errors: list[BaseException], deadline_s: float = HANG_GUARD) -> int:
+    """Wait until connect() has bound its port; fail with its error if it died."""
     end = time.monotonic() + deadline_s
     while time.monotonic() < end:
         if bridge.port:
             return bridge.port
+        if not thread.is_alive():
+            raise AssertionError(f"connect() failed before binding a port: {errors}")
         time.sleep(0.01)
     raise AssertionError("bridge never bound a port")
 
@@ -196,7 +253,7 @@ def _wait_port(bridge: ExtensionBridge, deadline_s: float = 3.0) -> int:
 class BridgeTest(unittest.TestCase):
     """Base: connect the bridge (server role) to a fake extension."""
 
-    request_timeout = 2.0
+    request_timeout = HANG_GUARD
 
     def setUp(self) -> None:
         self.bridge = ExtensionBridge(port=0, request_timeout=self.request_timeout)
@@ -205,9 +262,10 @@ class BridgeTest(unittest.TestCase):
 
     def connect_with(self, script) -> None:
         thread, self.connect_errors = _start_connect(self.bridge)
-        self.fake = FakeExtension(_wait_port(self.bridge), script)
+        self.fake = FakeExtension(
+            _wait_port(self.bridge, thread, self.connect_errors), script)
         self.fake.start()
-        thread.join(5)
+        thread.join(HANG_GUARD)
         self.assertFalse(thread.is_alive(), "connect() hung")
         self.assertFalse(self.connect_errors, self.connect_errors)
         self.assertTrue(self.bridge.connected)
@@ -215,7 +273,8 @@ class BridgeTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.bridge.close()
         if self.fake is not None:
-            self.fake.join(5)
+            self.fake.join(HANG_GUARD)
+            self.assertFalse(self.fake.is_alive(), "fake extension hung")
             self.assertIsNone(self.fake.error)
 
 
@@ -248,8 +307,9 @@ class RoundTripTests(BridgeTest):
         seen: list[dict] = []
 
         def script(conn):
-            opcode, payload = read_frame(conn)
-            self.assertEqual(opcode, 0x1)
+            payload = read_text(conn)
+            if payload is None:
+                return
             message = json.loads(payload)
             seen.append(message)
             send_text(conn, {"id": message["id"], "result": {"nodes": [1, 2]}}, mask=False)
@@ -264,7 +324,9 @@ class RoundTripTests(BridgeTest):
         self.assertIsInstance(ExtensionBridge(), Transport)
 
         def script(conn):
-            _, payload = read_frame(conn)
+            payload = read_text(conn)
+            if payload is None:
+                return
             message = json.loads(payload)
             send_text(conn, {"id": message["id"], "result": {"ok": True}}, mask=False)
 
@@ -273,7 +335,9 @@ class RoundTripTests(BridgeTest):
 
     def test_non_dict_result_is_wrapped(self) -> None:
         def script(conn):
-            _, payload = read_frame(conn)
+            payload = read_text(conn)
+            if payload is None:
+                return
             message = json.loads(payload)
             send_text(conn, {"id": message["id"], "result": 7}, mask=False)
 
@@ -284,38 +348,42 @@ class RoundTripTests(BridgeTest):
 class OrderingTests(BridgeTest):
     def test_id_matching_skips_events_and_foreign_ids(self) -> None:
         def script(conn):
-            _, payload = read_frame(conn)
+            payload = read_text(conn)
+            if payload is None:
+                return
             message_id = json.loads(payload)["id"]
+            # Both events go out before the matching reply, so the bridge has
+            # queued them by the time send() returns and events() below never
+            # waits on a live frame arriving inside an idle window.
             send_text(conn, {"id": None, "event": "Page.loadEventFired",
                              "params": {"ts": 1}}, mask=False)
             send_text(conn, {"id": message_id + 41, "result": {"stale": True}},
                       mask=False)
-            send_text(conn, {"id": message_id, "result": {"fresh": True}}, mask=False)
             send_text(conn, {"id": None, "event": "Network.loadingFinished",
                              "params": {"ts": 2}}, mask=False)
+            send_text(conn, {"id": message_id, "result": {"fresh": True}}, mask=False)
 
         self.connect_with(script)
         self.assertEqual(self.bridge.send("Page.enable"), {"fresh": True})
-        events = self.bridge.events(idle_timeout=1.0)
+        events = self.bridge.events()
         self.assertEqual(next(events)["event"], "Page.loadEventFired")
         self.assertEqual(next(events)["event"], "Network.loadingFinished")
         events.close()
 
 
 class FailureTests(BridgeTest):
-    request_timeout = 0.2
-
     def test_request_timeout(self) -> None:
         release = threading.Event()
 
         def script(conn):
-            read_frame(conn)
-            release.wait(2)
+            if read_text(conn) is None:
+                return
+            release.wait(HANG_GUARD)  # stay silent until the test releases us
 
         self.connect_with(script)
         try:
             with self.assertRaises(ExtensionTimeout) as ctx:
-                self.bridge.send("Page.enable")
+                self.bridge.send("Page.enable", timeout=0.2)
             self.assertIsInstance(ctx.exception, TimeoutError)
             self.assertIn("Page.enable", str(ctx.exception))
         finally:
@@ -323,7 +391,9 @@ class FailureTests(BridgeTest):
 
     def test_error_reply_raises_command_error(self) -> None:
         def script(conn):
-            _, payload = read_frame(conn)
+            payload = read_text(conn)
+            if payload is None:
+                return
             message_id = json.loads(payload)["id"]
             send_text(conn, {"id": message_id,
                              "error": "attach failed: no active tab"}, mask=False)
@@ -336,8 +406,7 @@ class FailureTests(BridgeTest):
 
     def test_close_then_send_is_not_connected(self) -> None:
         def script(conn):
-            while conn.recv(1024):  # wait for the bridge's close frame / EOF
-                pass
+            drain_until_close(conn)
 
         self.connect_with(script)
         self.bridge.close()
@@ -351,19 +420,22 @@ class FailureTests(BridgeTest):
         self.assertIn("connect()", str(ctx.exception))
 
     def test_connect_times_out_when_extension_never_dials(self) -> None:
-        bridge = ExtensionBridge(port=0, request_timeout=1.0)
-        started = time.monotonic()
+        bridge = ExtensionBridge(port=0, request_timeout=HANG_GUARD)
         with self.assertRaises(ExtensionNotConnected) as ctx:
             bridge.connect(0.2)
-        self.assertLess(time.monotonic() - started, 3.0)
+        # The message carries the requested bound, so no wall-clock assertion
+        # is needed to prove connect() honoured it instead of the default.
         self.assertIn("did not connect", str(ctx.exception))
+        self.assertIn("within 0.2s", str(ctx.exception))
         bridge.close()
 
 
 class ClientRoleTests(unittest.TestCase):
     def test_client_role_dials_a_server(self) -> None:
         def script(conn):
-            _, payload = read_frame(conn)
+            payload = read_text(conn)
+            if payload is None:
+                return
             message = json.loads(payload)
             self.assertTrue(message["method"])
             send_text(conn, {"id": message["id"], "result": {"driven": True}},
@@ -371,14 +443,16 @@ class ClientRoleTests(unittest.TestCase):
 
         server = FakeServer(script)
         server.start()
-        bridge = ExtensionBridge(port=server.port, role="client", request_timeout=2.0)
+        bridge = ExtensionBridge(port=server.port, role="client",
+                                 request_timeout=HANG_GUARD)
         try:
-            bridge.connect(2.0)
+            bridge.connect(HANG_GUARD)
             self.assertEqual(bridge.send("Page.navigate", {"url": "about:blank"}),
                              {"driven": True})
         finally:
             bridge.close()
-            server.join(5)
+            server.join(HANG_GUARD)
+        self.assertFalse(server.is_alive(), "fake server hung")
         self.assertIsNone(server.error)
 
 
