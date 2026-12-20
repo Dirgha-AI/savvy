@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - 2026-12-20
 
+### Added
+- Multi-target parallel sessions (`savvy.multi_session`): registered targets
+  with fixed kinds, all-or-nothing plan validation before any dispatch, bounded
+  concurrency that is refused above the bound instead of queued, per-session
+  step and deadline budgets, per-target failure isolation, and one hash-chained
+  receipt per session carrying target id, status, step count and a fixed reason
+  code - never the instruction text. A receipt-append failure halts the
+  supervisor rather than letting a run continue unrecorded.
+  Closes CU-50 in `docs/computer-use/GAP-MATRIX.md`; tests in
+  `tests/test_multi_session.py` (16).
+- Deterministic instruction-match verifier (`savvy.instruction_match`): a
+  stdlib lexical scorer over fused element labels so a click can be verified
+  with no model at all. Fail-closed on a missing element, a blank label, or an
+  instruction without content words; refuses an ambiguous field (near-tied
+  labels), a better match elsewhere, and a score below the threshold; composes
+  with `guarded_click`. Tests in `tests/test_instruction_match.py` (10).
+  Closes CU-13.
+
+### Docs
+- `docs/computer-use/GAP-MATRIX.md` reconciled with `main`: CU-44 (egress
+  domain guard), CU-45 (secret vault), CU-46 (signed receipts + anchor),
+  CU-47 (judge signals) and CU-48 (benchmark packs + CI regression gate) had
+  shipped but were still listed as Missing/Partial. Totals now Real 38,
+  Partial 11, Missing 1 (CU-49, live VM/device checks).
+
 ### Fixed
 - Remaining Windows CI failures in the Python matrix. `ServerTests`
   (`tests/test_task_http.py`) and `HttpCliTests` (`tests/test_task_cli.py`)
