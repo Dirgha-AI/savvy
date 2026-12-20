@@ -41,7 +41,7 @@ Paths below are relative to the repository root. Sibling documents:
 | `shell/` | Render-only overlay canvas (`overlay.html`) |
 | `notebooks/` | Kaggle decider notebook |
 | `tools/` | Standalone annotation page |
-| `paper/` | Grounding paper draft and `paper/evidence/` artifacts |
+| `paper/` | Grounding paper, figures and submission sources |
 | `docs/` | Guides listed in the [README](../README.md) |
 | `.github/workflows/` | CI, acceptance and PyPI publishing workflows |
 

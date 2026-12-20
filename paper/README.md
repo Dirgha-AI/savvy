@@ -17,16 +17,7 @@ The manuscript reports receipted GUI-grounding harness experiments on ScreenSpot
 - `savvy-paper.html` - **review copy regenerated directly from the finalized `savvy-paper.md`** via `scripts/build_paper.mjs` (Node.js zero-dep Markdown→HTML renderer with safe HTML escaping and `paper.css`). Includes links to `main.tex`, `savvy-paper.md`, `ARXIV-CHECKLIST.md`, and the stats audit script (`scripts/paper-stats.mjs`).
 - `savvy-paper.pdf` - **compiled from the current `main.tex` with Tectonic 0.17 (18 pages)**, 19 Dec 2026.
 - `paper.css` - print stylesheet for the review copies.
-- `evidence/` - evidence documents and statistics JSON copied from the project record:
-  - `P1-PHASE1-RESULTS-2026-12-18.md`
-  - `P1-SCREENSPOT-SCORING-FIX-2026-12-18.md`
-  - `P1-SPLIT-IDENTITY-2026-12-18.md`
-  - `P1-METADATA-FACTS-2026-12-18.md`
-  - `P1-STATS-ERROR-TAXONOMY-2026-12-18.md`
-  - `p1-stats-2026-12-18.json`, `p1-stats-phase1-2026-12-18.json`
-- `AUDIT-PROMPT.md` - ready-to-paste independent AI-audit prompt.
-- `AUDIT-PACKET.md` - self-contained audit packet: intro, audit prompt, full manuscript, claim/receipt map, and limitations/open items.
-- `AUDIT-GEMINI.md` - audit prompt plus the full manuscript only (for AI Studio upload).
+- Internal audit packets and evidence notes (`AUDIT-*.md`, `evidence/`) are kept in the private working copy and are not published in this repository.
 
 Raw evaluation receipts are in `modal/receipts/`; the historical benchmark log is `modal/PHASE0-SMOKE.md`; the benchmark summary is `docs/benchmarks.md`.
 

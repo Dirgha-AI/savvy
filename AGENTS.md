@@ -39,7 +39,7 @@ executor.
 | `shell/` | Render-only overlay canvas (`overlay.html`) and README |
 | `notebooks/` | Kaggle decider notebook |
 | `tools/` | Standalone annotation page (`annotate.html`) |
-| `paper/` | Paper draft, review copies and `paper/evidence/` |
+| `paper/` | Paper, review copies and submission sources |
 | `.github/workflows/` | `ci.yml`, `acceptance-linux.yml`, `acceptance-macos.yml`, `publish-pypi.yml` |
 | `pyproject.toml` | Python packaging metadata, extras and console script |
 | `rust/Cargo.toml` | Rust crate metadata; `[dependencies]` must stay empty |
@@ -184,8 +184,8 @@ executor.
   `envrisk.py` (scripted dry run; real VM sandbox is a stub).
 - **Datasets:** `datasets/risk-v0/` (weak-label smoke data, predictions, metrics, dataset
   card), `datasets/risk-v1-pilot/` (pilot plan/schema/queue).
-- **Paper:** `paper/savvy-paper.md`, `paper/README.md`, `paper/evidence/` (P1 evidence
-  files copied from research). Do not edit `paper/` unless the task says so.
+- **Paper:** `paper/savvy-paper.md`, `paper/README.md`, `paper/main.tex`. Do not edit
+  `paper/` unless the task says so.
 
 ## 4. Commands
 

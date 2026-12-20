@@ -20,7 +20,7 @@ Every measured result in this project, in one place. Compiled 2026-12-17 from re
 
 ## 2. Grounding: ScreenSpot (original test split, n=1,272)
 
-Dataset as recorded in the receipts: `bevaya/ScreenSpot` test split. **Split identity (checked 2026-12-18):** `bevaya/ScreenSpot` reproduces the original ScreenSpot annotations (`benwiesel/ScreenSpot`: 1,272/1,272 instruction+bbox match) and overlaps the corrected `OS-Copilot/ScreenSpot-v2` test split on only 830/1,272 exact pairs (65.25%; 442 differ, 144 v2-only images). These numbers are therefore reported as **ScreenSpot (original test split)**, not ScreenSpot-v2 (sources: [P1 split identity](../paper/evidence/P1-SPLIT-IDENTITY-2026-12-18.md), `scripts/check_screenspot_split.py`). One-shot grounding, generic
+Dataset as recorded in the receipts: `bevaya/ScreenSpot` test split. **Split identity (checked 2026-12-18):** `bevaya/ScreenSpot` reproduces the original ScreenSpot annotations (`benwiesel/ScreenSpot`: 1,272/1,272 instruction+bbox match) and overlaps the corrected `OS-Copilot/ScreenSpot-v2` test split on only 830/1,272 exact pairs (65.25%; 442 differ, 144 v2-only images). These numbers are therefore reported as **ScreenSpot (original test split)**, not ScreenSpot-v2 (sources: P1 split identity, `scripts/check_screenspot_split.py`). One-shot grounding, generic
 JSON prompt, single image per sample. Re-scored offline with one identical string-aware parser
 (`scripts/rescore_screenspot.py`) for all three models. GPU rates used for the cost column: L4 $0.742/h, L40S $1.991/h (source: `scripts/bench_table.py`, Modal list pricing 2026-12-16).
 
@@ -34,7 +34,7 @@ JSON prompt, single image per sample. Re-scored offline with one identical strin
 re-score defaulted to `mode="xywh"` and inflated these values (old strict: 0.6423 / 0.1918 /
 0.1580). The table above uses corrected xyxy scoring; paired strict tests: Qwen−Fara +43.47 pp
 [40.33, 46.62] p=2.23e-118; Qwen−UI-TARS +58.25 pp [55.42, 60.93] p=2.87e-211; Fara−UI-TARS
-+14.78 pp [12.58, 16.98] p=8.73e-39. Details: [P1 ScreenSpot scoring fix](../paper/evidence/P1-SCREENSPOT-SCORING-FIX-2026-12-18.md).
++14.78 pp [12.58, 16.98] p=8.73e-39. Details: P1 ScreenSpot scoring fix.
 
 **Harness caveat.** These are harness numbers, not verdicts on the models: the prompt is generic
 ("reply with ONLY a JSON object `{x, y}` in normalized coordinates") while Fara and UI-TARS expect
@@ -49,11 +49,11 @@ the picture under corrected xyxy scoring: Fara1.5-9B reaches **0.8876** strict (
 ~$1.29) vs 0.1895 generic (**+69.8 pts**); UI-TARS-1.5-7B reaches **0.0755** (282 parse
 failures under a 256-token cap; 0.6833 GPU-h, ~$1.36) vs 0.0417 generic (+3.4 pts). The generic-prompt numbers
 for these two are harness artifacts, not model verdicts. Sources: `modal/receipts/phase1-fara15-9b-screenspot-native-2026-12-18.json`,
-`phase1-ui-tars-15-7b-screenspot-native-2026-12-18.json`; see [P1 Phase 1 results](../paper/evidence/P1-PHASE1-RESULTS-2026-12-18.md).
+`phase1-ui-tars-15-7b-screenspot-native-2026-12-18.json`; see P1 Phase 1 results.
 
 Qwen3-VL-4B per-group xyxy accuracy (corrected, worst first): android/icon 0.385, ios/icon
 0.430, android/text 0.520, macos/icon 0.526 ... macos/text 0.823, gitlab/text 0.846, shop/text
-0.915 (source: rows re-scored under xyxy; see [P1 ScreenSpot scoring fix](../paper/evidence/P1-SCREENSPOT-SCORING-FIX-2026-12-18.md)).
+0.915 (source: rows re-scored under xyxy; see P1 ScreenSpot scoring fix).
 Mobile icon/text grounding is the weak spot; desktop text grounding is strong.
 
 Total Phase-0 spend recorded in the source: ≈$2.30 of $72.50 at the three-model stage
@@ -86,7 +86,7 @@ geometry in `scripts/sspro_bbox_check.py`).
   base 4 MP full 0.3871–0.4356, adapter 4 MP full 0.4662–0.5155, base 4 MP subset 0.3683–0.4877,
   base 8 MP subset 0.3870–0.5069, adapter 4 MP subset 0.4511–0.5717, adapter 8 MP subset
   0.4549–0.5755. Paired McNemar + 10,000-resample paired bootstrap CIs are in
-  [P1 statistics and error taxonomy](../paper/evidence/P1-STATS-ERROR-TAXONOMY-2026-12-18.md) (ScreenSpot three-model pairs; adapter 8 MP vs
+  P1 statistics and error taxonomy (ScreenSpot three-model pairs; adapter 8 MP vs
   4 MP subset +0.38 pts, CI −3.08 to +3.85, exact p = 1.0). Paired tests for the ScreenSpot-Pro
   base comparisons await a re-run because the old result filename collided across resolutions and
   overwrote the base row files (fixed: names now include `mp`, adapter tag and a stamp).
@@ -117,7 +117,7 @@ geometry in `scripts/sspro_bbox_check.py`).
 ### 3b. Phase 1 (18 Dec 2026): native prompt, 8 MP full set, second model
 
 All receipts committed under `modal/receipts/phase1-*.json`; full table and spend in
-[P1 Phase 1 results](../paper/evidence/P1-PHASE1-RESULTS-2026-12-18.md).
+P1 Phase 1 results.
 
 | Run | n | xyxy | xywh | Parse fail | GPU-h | Cost | Receipt |
 |---|---:|---:|---:|---:|---:|---:|---|
@@ -140,7 +140,7 @@ All receipts committed under `modal/receipts/phase1-*.json`; full table and spen
   0.1962 → 0.2346 from 4→8 MP on the 260 subset.
 - **Not completed (Modal workspace disabled mid-run):** 4 MP matched-prompt adapter training
   aborted at step 129/150 with no checkpoint; base 4 MP rerun never started. Spend ≈ $9.7 of the
-  ~$12 cap. Details: [P1 Phase 1 results](../paper/evidence/P1-PHASE1-RESULTS-2026-12-18.md).
+  ~$12 cap. Details: P1 Phase 1 results.
 
 ## 4. Decider: risk-v0
 
