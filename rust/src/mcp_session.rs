@@ -112,7 +112,9 @@ pub struct ApprovalSession {
 impl ApprovalSession {
     /// Fail closed: a non-positive ttl would mean "never expires".
     pub fn new(ttl_s: f64) -> Result<Self, String> {
-        if !(ttl_s > 0.0) {
+        // Explicit partial_cmp keeps the fail-closed rule for NaN: anything that
+        // is not strictly greater than zero (negative, zero, NaN) is rejected.
+        if ttl_s.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
             return Err("approval ttl must be positive".into());
         }
         Ok(Self { ttl_s, tickets: Vec::new(), events: Vec::new() })
