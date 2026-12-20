@@ -77,9 +77,12 @@ def send_text(conn: socket.socket, value, mask: bool) -> None:
 
 
 def _http_head(conn: socket.socket) -> list[str]:
+    # Read byte by byte: a chunked recv can swallow the first WebSocket frame
+    # if the peer sends it right after the handshake response, and those bytes
+    # cannot be pushed back into the socket.
     data = b""
     while b"\r\n\r\n" not in data:
-        chunk = conn.recv(4096)
+        chunk = conn.recv(1)
         if not chunk:
             raise ConnectionError("peer closed during handshake")
         data += chunk
