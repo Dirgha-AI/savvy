@@ -1,0 +1,55 @@
+{
+  "clock_ticks": [
+    0
+  ],
+  "executor_script": [
+    {
+      "result": "ok"
+    }
+  ],
+  "expected": {
+    "failed_at": null,
+    "ok": true,
+    "receipt_hashes": [],
+    "receipt_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "result_sha256": "231b2efa7bfa90a1c40ee56321009bcb9a8b77c030d38766d089403b36c7ae5b",
+    "steps": 0,
+    "succeeded": 0
+  },
+  "max_steps": 0,
+  "seed": 42,
+  "trace_id": "017-max-steps-zero",
+  "verifier_script": [
+    true
+  ],
+  "workflow": {
+    "steps": [
+      {
+        "kind": "click",
+        "target": "t0",
+        "text": ""
+      },
+      {
+        "kind": "click",
+        "target": "t1",
+        "text": ""
+      },
+      {
+        "kind": "click",
+        "target": "t2",
+        "text": ""
+      },
+      {
+        "kind": "click",
+        "target": "t3",
+        "text": ""
+      },
+      {
+        "kind": "click",
+        "target": "t4",
+        "text": ""
+      }
+    ],
+    "version": 1
+  }
+}

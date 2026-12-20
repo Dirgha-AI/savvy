@@ -69,10 +69,14 @@ def main(argv: list[str] | None = None) -> int:
 
         serve_stdio()
         return 0
+    if args[0] == "noca":
+        from .noca_cli import main as noca_main
+
+        return noca_main(args[1:])
     if args[0] in ("-h", "--help", "help"):
-        print("usage: savvy [doctor [--fix] [--json] | demo [--out DIR] [--quiet] | mcp]")
+        print("usage: savvy [doctor [--fix] [--json] | demo [--out DIR] [--quiet] | mcp] | noca ...")
         return 0
-    print(f"unknown command: {args[0]} (available: doctor, demo, mcp)")
+    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca)")
     return 2
 
 

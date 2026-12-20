@@ -1,0 +1,347 @@
+{
+  "version": 1,
+  "description": "Before-click identity gate vectors: planned target context + fresh evidence -> expected ok/reason_code. Shared by the Python and Rust cores.",
+  "vectors": [
+    {
+      "name": "happy_stable_id",
+      "planned": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "element": {"role": "Button", "name": "Save", "stable_id": "save-btn", "bounds": [10, 10, 100, 40], "source": "uia"},
+        "frame_sha256": "frame-a",
+        "observation_seq": 2,
+        "captured_at_ms": 1000
+      },
+      "fresh": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "elements": [
+          {"ref": 7, "source": "uia", "role": "Button", "name": "Save", "bounds": [12, 11, 100, 40], "enabled": true, "score": 1.0, "stable_id": "save-btn", "value": ""}
+        ],
+        "frame_sha256": "frame-b",
+        "observation_seq": 3,
+        "captured_at_ms": 1100
+      },
+      "expected": {"ok": true, "reason_code": "ok"}
+    },
+    {
+      "name": "happy_role_name_iou",
+      "planned": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "element": {"role": "button", "name": "save", "stable_id": "", "bounds": [10, 10, 100, 40], "source": "uia"},
+        "frame_sha256": "frame-a",
+        "observation_seq": 2,
+        "captured_at_ms": 1000
+      },
+      "fresh": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "elements": [
+          {"ref": 4, "source": "uia", "role": "Button", "name": "  SAVE ", "bounds": [12, 12, 100, 40], "enabled": true, "score": 1.0, "stable_id": "", "value": ""}
+        ],
+        "frame_sha256": "frame-b",
+        "observation_seq": 3,
+        "captured_at_ms": 1050
+      },
+      "expected": {"ok": true, "reason_code": "ok"}
+    },
+    {
+      "name": "stale_age",
+      "planned": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "element": {"role": "Button", "name": "Save", "stable_id": "save-btn", "bounds": [10, 10, 100, 40], "source": "uia"},
+        "frame_sha256": "frame-a",
+        "observation_seq": 2,
+        "captured_at_ms": 1000
+      },
+      "fresh": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "elements": [
+          {"ref": 7, "source": "uia", "role": "Button", "name": "Save", "bounds": [10, 10, 100, 40], "enabled": true, "score": 1.0, "stable_id": "save-btn", "value": ""}
+        ],
+        "frame_sha256": "frame-b",
+        "observation_seq": 3,
+        "captured_at_ms": 1800
+      },
+      "expected": {"ok": false, "reason_code": "stale_evidence"}
+    },
+    {
+      "name": "stale_seq_regression",
+      "planned": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "element": {"role": "Button", "name": "Save", "stable_id": "save-btn", "bounds": [10, 10, 100, 40], "source": "uia"},
+        "frame_sha256": "frame-a",
+        "observation_seq": 5,
+        "captured_at_ms": 1000
+      },
+      "fresh": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "elements": [
+          {"ref": 7, "source": "uia", "role": "Button", "name": "Save", "bounds": [10, 10, 100, 40], "enabled": true, "score": 1.0, "stable_id": "save-btn", "value": ""}
+        ],
+        "frame_sha256": "frame-b",
+        "observation_seq": 4,
+        "captured_at_ms": 1050
+      },
+      "expected": {"ok": false, "reason_code": "stale_evidence"}
+    },
+    {
+      "name": "stale_backwards_clock",
+      "planned": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "element": {"role": "Button", "name": "Save", "stable_id": "save-btn", "bounds": [10, 10, 100, 40], "source": "uia"},
+        "frame_sha256": "frame-a",
+        "observation_seq": 2,
+        "captured_at_ms": 1000
+      },
+      "fresh": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "elements": [
+          {"ref": 7, "source": "uia", "role": "Button", "name": "Save", "bounds": [10, 10, 100, 40], "enabled": true, "score": 1.0, "stable_id": "save-btn", "value": ""}
+        ],
+        "frame_sha256": "frame-b",
+        "observation_seq": 3,
+        "captured_at_ms": 900
+      },
+      "expected": {"ok": false, "reason_code": "stale_evidence"}
+    },
+    {
+      "name": "wrong_window_pid",
+      "planned": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "element": {"role": "Button", "name": "Save", "stable_id": "save-btn", "bounds": [10, 10, 100, 40], "source": "uia"},
+        "frame_sha256": "frame-a",
+        "observation_seq": 2,
+        "captured_at_ms": 1000
+      },
+      "fresh": {
+        "window": {"app_id": "notepad", "pid": 43, "window_id": "win-1", "origin": "desktop"},
+        "elements": [
+          {"ref": 7, "source": "uia", "role": "Button", "name": "Save", "bounds": [10, 10, 100, 40], "enabled": true, "score": 1.0, "stable_id": "save-btn", "value": ""}
+        ],
+        "frame_sha256": "frame-b",
+        "observation_seq": 3,
+        "captured_at_ms": 1050
+      },
+      "expected": {"ok": false, "reason_code": "wrong_window"}
+    },
+    {
+      "name": "wrong_window_app",
+      "planned": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "element": {"role": "Button", "name": "Save", "stable_id": "save-btn", "bounds": [10, 10, 100, 40], "source": "uia"},
+        "frame_sha256": "frame-a",
+        "observation_seq": 2,
+        "captured_at_ms": 1000
+      },
+      "fresh": {
+        "window": {"app_id": "other-app", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "elements": [
+          {"ref": 7, "source": "uia", "role": "Button", "name": "Save", "bounds": [10, 10, 100, 40], "enabled": true, "score": 1.0, "stable_id": "save-btn", "value": ""}
+        ],
+        "frame_sha256": "frame-b",
+        "observation_seq": 3,
+        "captured_at_ms": 1050
+      },
+      "expected": {"ok": false, "reason_code": "wrong_window"}
+    },
+    {
+      "name": "wrong_window_id",
+      "planned": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "element": {"role": "Button", "name": "Save", "stable_id": "save-btn", "bounds": [10, 10, 100, 40], "source": "uia"},
+        "frame_sha256": "frame-a",
+        "observation_seq": 2,
+        "captured_at_ms": 1000
+      },
+      "fresh": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-2", "origin": "desktop"},
+        "elements": [
+          {"ref": 7, "source": "uia", "role": "Button", "name": "Save", "bounds": [10, 10, 100, 40], "enabled": true, "score": 1.0, "stable_id": "save-btn", "value": ""}
+        ],
+        "frame_sha256": "frame-b",
+        "observation_seq": 3,
+        "captured_at_ms": 1050
+      },
+      "expected": {"ok": false, "reason_code": "wrong_window"}
+    },
+    {
+      "name": "wrong_window_origin",
+      "planned": {
+        "window": {"app_id": "browser", "pid": 42, "window_id": "tab-1", "origin": "https://bank.example"},
+        "element": {"role": "Button", "name": "Save", "stable_id": "save-btn", "bounds": [10, 10, 100, 40], "source": "dom"},
+        "frame_sha256": "frame-a",
+        "observation_seq": 2,
+        "captured_at_ms": 1000
+      },
+      "fresh": {
+        "window": {"app_id": "browser", "pid": 42, "window_id": "tab-1", "origin": "https://evil.example"},
+        "elements": [
+          {"ref": 7, "source": "dom", "role": "Button", "name": "Save", "bounds": [10, 10, 100, 40], "enabled": true, "score": 1.0, "stable_id": "save-btn", "value": ""}
+        ],
+        "frame_sha256": "frame-b",
+        "observation_seq": 3,
+        "captured_at_ms": 1050
+      },
+      "expected": {"ok": false, "reason_code": "wrong_window"}
+    },
+    {
+      "name": "wrong_window_missing",
+      "planned": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "element": {"role": "Button", "name": "Save", "stable_id": "save-btn", "bounds": [10, 10, 100, 40], "source": "uia"},
+        "frame_sha256": "frame-a",
+        "observation_seq": 2,
+        "captured_at_ms": 1000
+      },
+      "fresh": {
+        "window": null,
+        "elements": [
+          {"ref": 7, "source": "uia", "role": "Button", "name": "Save", "bounds": [10, 10, 100, 40], "enabled": true, "score": 1.0, "stable_id": "save-btn", "value": ""}
+        ],
+        "frame_sha256": "frame-b",
+        "observation_seq": 3,
+        "captured_at_ms": 1050
+      },
+      "expected": {"ok": false, "reason_code": "wrong_window"}
+    },
+    {
+      "name": "target_missing",
+      "planned": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "element": {"role": "Button", "name": "Save", "stable_id": "save-btn", "bounds": [10, 10, 100, 40], "source": "uia"},
+        "frame_sha256": "frame-a",
+        "observation_seq": 2,
+        "captured_at_ms": 1000
+      },
+      "fresh": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "elements": [
+          {"ref": 8, "source": "uia", "role": "Button", "name": "Cancel", "bounds": [300, 300, 100, 40], "enabled": true, "score": 1.0, "stable_id": "cancel-btn", "value": ""}
+        ],
+        "frame_sha256": "frame-b",
+        "observation_seq": 3,
+        "captured_at_ms": 1050
+      },
+      "expected": {"ok": false, "reason_code": "target_missing"}
+    },
+    {
+      "name": "target_disabled",
+      "planned": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "element": {"role": "Button", "name": "Save", "stable_id": "save-btn", "bounds": [10, 10, 100, 40], "source": "uia"},
+        "frame_sha256": "frame-a",
+        "observation_seq": 2,
+        "captured_at_ms": 1000
+      },
+      "fresh": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "elements": [
+          {"ref": 7, "source": "uia", "role": "Button", "name": "Save", "bounds": [10, 10, 100, 40], "enabled": false, "score": 1.0, "stable_id": "save-btn", "value": ""}
+        ],
+        "frame_sha256": "frame-b",
+        "observation_seq": 3,
+        "captured_at_ms": 1050
+      },
+      "expected": {"ok": false, "reason_code": "target_disabled"}
+    },
+    {
+      "name": "target_changed_stable_id",
+      "planned": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "element": {"role": "Button", "name": "Save", "stable_id": "save-btn", "bounds": [10, 10, 100, 40], "source": "uia"},
+        "frame_sha256": "frame-a",
+        "observation_seq": 2,
+        "captured_at_ms": 1000
+      },
+      "fresh": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "elements": [
+          {"ref": 7, "source": "uia", "role": "Button", "name": "Save", "bounds": [10, 10, 100, 40], "enabled": true, "score": 1.0, "stable_id": "other-btn", "value": ""}
+        ],
+        "frame_sha256": "frame-b",
+        "observation_seq": 3,
+        "captured_at_ms": 1050
+      },
+      "expected": {"ok": false, "reason_code": "target_changed"}
+    },
+    {
+      "name": "target_changed_swap_same_bounds",
+      "planned": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "element": {"role": "Button", "name": "Save", "stable_id": "", "bounds": [10, 10, 100, 40], "source": "uia"},
+        "frame_sha256": "frame-a",
+        "observation_seq": 2,
+        "captured_at_ms": 1000
+      },
+      "fresh": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "elements": [
+          {"ref": 7, "source": "uia", "role": "Button", "name": "Delete", "bounds": [10, 10, 100, 40], "enabled": true, "score": 1.0, "stable_id": "", "value": ""}
+        ],
+        "frame_sha256": "frame-b",
+        "observation_seq": 3,
+        "captured_at_ms": 1050
+      },
+      "expected": {"ok": false, "reason_code": "target_changed"}
+    },
+    {
+      "name": "target_moved_far",
+      "planned": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "element": {"role": "Button", "name": "Save", "stable_id": "save-btn", "bounds": [10, 10, 100, 40], "source": "uia"},
+        "frame_sha256": "frame-a",
+        "observation_seq": 2,
+        "captured_at_ms": 1000
+      },
+      "fresh": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "elements": [
+          {"ref": 7, "source": "uia", "role": "Button", "name": "Save", "bounds": [200, 200, 100, 40], "enabled": true, "score": 1.0, "stable_id": "save-btn", "value": ""}
+        ],
+        "frame_sha256": "frame-b",
+        "observation_seq": 3,
+        "captured_at_ms": 1050
+      },
+      "expected": {"ok": false, "reason_code": "target_moved"}
+    },
+    {
+      "name": "target_moved_small_drift",
+      "planned": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "element": {"role": "Button", "name": "Save", "stable_id": "", "bounds": [10, 10, 100, 40], "source": "uia"},
+        "frame_sha256": "frame-a",
+        "observation_seq": 2,
+        "captured_at_ms": 1000
+      },
+      "fresh": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "elements": [
+          {"ref": 7, "source": "uia", "role": "Button", "name": "Save", "bounds": [10, 20, 100, 40], "enabled": true, "score": 1.0, "stable_id": "", "value": ""}
+        ],
+        "frame_sha256": "frame-b",
+        "observation_seq": 3,
+        "captured_at_ms": 1050
+      },
+      "expected": {"ok": false, "reason_code": "target_moved"}
+    },
+    {
+      "name": "ambiguous_duplicate_target",
+      "planned": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "element": {"role": "Button", "name": "Save", "stable_id": "save-btn", "bounds": [10, 10, 100, 40], "source": "uia"},
+        "frame_sha256": "frame-a",
+        "observation_seq": 2,
+        "captured_at_ms": 1000
+      },
+      "fresh": {
+        "window": {"app_id": "notepad", "pid": 42, "window_id": "win-1", "origin": "desktop"},
+        "elements": [
+          {"ref": 7, "source": "uia", "role": "Button", "name": "Save", "bounds": [10, 10, 100, 40], "enabled": true, "score": 1.0, "stable_id": "save-btn", "value": ""},
+          {"ref": 9, "source": "uia", "role": "Button", "name": "Save", "bounds": [11, 11, 100, 40], "enabled": true, "score": 1.0, "stable_id": "save-btn", "value": ""}
+        ],
+        "frame_sha256": "frame-b",
+        "observation_seq": 3,
+        "captured_at_ms": 1050
+      },
+      "expected": {"ok": false, "reason_code": "ambiguous_target"}
+    }
+  ]
+}

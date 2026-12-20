@@ -54,7 +54,9 @@ WEAK_COPYLEFT_LICENSES = {
 }
 ALLOWED_WEAK_LINKAGES = {"external-dbus-boundary", "external-process-boundary"}
 
-# Optional runtime modules imported lazily by existing voice/UI plugs.
+# Optional runtime modules imported lazily by existing voice/UI plugs and the
+# desktop/browser executors. Weak-copyleft entries (LGPL) are permitted only at
+# an explicit external D-Bus/process boundary, matching ``a11y.ADAPTER_BACKENDS``.
 OPTIONAL_MODULE_LICENSES: dict[str, str] = {
     "faster_whisper": "MIT",
     "openwakeword": "Apache-2.0",
@@ -67,6 +69,14 @@ OPTIONAL_MODULE_LICENSES: dict[str, str] = {
     "livekit": "Apache-2.0",
     "pipecat": "BSD-2-Clause",
     "pytest": "MIT",
+    # Desktop executor optional backends (lazy, honest-unavailable probes).
+    "cryptography": "Apache-2.0",
+    "pywinauto": "BSD-3-Clause",
+    "pyautogui": "BSD-3-Clause",
+    "ApplicationServices": "Proprietary-OS-API",
+    "Quartz": "Proprietary-OS-API",
+    "pyatspi": "LGPL-2.1-only",
+    "gi": "LGPL-2.1-only",
 }
 
 # Known optional dependency distributions (normalized lowercase hyphenated).
@@ -79,10 +89,11 @@ KNOWN_OPTIONAL_PACKAGES: dict[str, str] = {
     "pipecat-ai": "BSD-2-Clause",
     "playwright": "Apache-2.0",
     "pytest": "MIT",
+    "cryptography": "Apache-2.0",
 }
 
 BANNED_MODULES = frozenset({
-    "pyatom", "atomac", "pyatspi", "gi", "dbus", "semgrep", "trufflehog",
+    "pyatom", "atomac", "dbus", "semgrep", "trufflehog",
     "piper1_gpl", "codeql",
 })
 BANNED_PACKAGES = frozenset({

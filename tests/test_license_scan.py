@@ -115,8 +115,8 @@ class LicenseScanTests(unittest.TestCase):
         for module, needle in (
             ("pyatom", "banned import"),
             ("atomac", "banned import"),
-            ("gi", "banned import"),
-            ("pyatspi", "banned import"),
+            ("dbus", "banned import"),
+            ("codeql", "banned import"),
             ("piper1_gpl", "banned import"),
             ("requests", "unapproved third-party import"),
         ):

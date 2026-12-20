@@ -1,0 +1,8 @@
+{
+  "task": "demo task",
+  "status": "success",
+  "events": 5,
+  "service_token": "super-secret-token-123",
+  "model": "demo-model",
+  "duration_s": 1.25
+}

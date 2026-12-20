@@ -25,15 +25,18 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import re
 import struct
 import urllib.error
 import urllib.request
+import xml.etree.ElementTree as ET
 from typing import Protocol, runtime_checkable
 
 DEFAULT_BASE_URL = "http://localhost:8100"
 DEFAULT_TIMEOUT_S = 10.0
 NORMALIZED_MAX = 1000
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+_BUNDLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)+$")
 
 
 class WdaError(RuntimeError):
@@ -112,6 +115,43 @@ def _png_size(data: bytes) -> tuple[int, int]:
         raise ValueError("not a PNG")
     width, height = struct.unpack(">II", data[16:24])
     return int(width), int(height)
+
+
+def parse_source_elements(xml: str) -> list[dict]:
+    """Flatten WDA page source XML into ref-addressable logical-point elements.
+
+    Nodes without numeric x/y/width/height are skipped, as are nodes marked
+    ``visible="false"``. Bounds are ``[x, y, width, height]`` in logical points
+    (the same space WDA gestures use), matching the Android element schema.
+    """
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError as exc:
+        raise WdaError("GET", "source", None, f"malformed page source XML: {exc}") from exc
+    out: list[dict] = []
+    for node in root.iter():
+        if str(node.get("visible", "true")).strip().lower() == "false":
+            continue
+        try:
+            x = int(node.get("x", ""))
+            y = int(node.get("y", ""))
+            width = int(node.get("width", ""))
+            height = int(node.get("height", ""))
+        except ValueError:
+            continue
+        if width <= 0 or height <= 0:
+            continue
+        raw_type = node.get("type") or node.tag
+        role = raw_type[len("XCUIElementType"):] if raw_type.startswith("XCUIElementType") else raw_type
+        name = (node.get("label") or node.get("name") or node.get("value") or "")
+        out.append({
+            "ref": len(out) + 1,
+            "role": role,
+            "name": name,
+            "bounds": [x, y, width, height],
+            "enabled": str(node.get("enabled", "true")).strip().lower() == "true",
+        })
+    return out
 
 
 class WdaClient:
@@ -232,6 +272,13 @@ class WdaClient:
             "y": self._to_points(ry, height),
         })
 
+    def tap_point(self, x: int, y: int) -> None:
+        """Tap absolute logical points (for element bounds centers)."""
+        for label, value in (("x", x), ("y", y)):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError(f"{label} must be a non-negative integer, got {value!r}")
+        self._action("POST", self._session_path("wda/tap/0"), {"x": x, "y": y})
+
     def swipe(self, rx1: int, ry1: int, rx2: int, ry2: int,
               duration_ms: int = 300) -> None:
         width, height = self.window_size()
@@ -247,6 +294,13 @@ class WdaClient:
     def type_text(self, text: str) -> None:
         self._action("POST", self._session_path("wda/keys"),
                      {"value": [str(text)]})
+
+    def launch_app(self, bundle_id: str) -> None:
+        """Launch an installed app by bare bundle id (validated)."""
+        if not isinstance(bundle_id, str) or not _BUNDLE_RE.match(bundle_id):
+            raise ValueError(f"unsafe bundle id {bundle_id!r}")
+        self._action("POST", self._session_path("wda/apps/launch"),
+                     {"bundleId": bundle_id})
 
     def home(self) -> None:
         """Press the home button. WDA 10+ has no /wda/homescreen route."""

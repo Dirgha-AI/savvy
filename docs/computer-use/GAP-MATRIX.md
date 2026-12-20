@@ -1,0 +1,87 @@
+# Savvy computer-use gap matrix (v2 branch)
+
+Status vocabulary: **Real** = implemented code exercised by deterministic tests
+(live-VM/live-device verification is its own row); **Partial** = real code but
+missing a real backend or live check, or interface/fixture-tested only;
+**Mock-only** = test double only; **Missing** = not implemented. No capability
+is marked Real on the strength of a mock alone.
+
+Totals (50 rows):
+
+| Status | Before this branch | After this branch |
+|---|---|---|
+| Real | 17 | 31 |
+| Partial | 15 | 13 |
+| Mock-only | 0 | 0 |
+| Missing | 18 | 6 |
+
+| ID | Capability | Before | After | Evidence (files / tests) | Notes |
+|---|---|---|---|---|---|
+| CU-01 | Intent -> plan (streamed planner + line grammar) | Real | Real | `planner.py`, `grammar.py`, `providers.py`; `tests/test_planner.py`, `tests/test_parity.py` | Injected transport; SSE adapter stdlib only |
+| CU-02 | Safety gate (hard rules, risk classes, confirm, credential block) | Real | Real | `gate.py`; `tests/test_adversarial_gate.py`, `tests/test_actuator.py` | Model proposes, gate disposes |
+| CU-03 | Safe-mode confirmations for destructive actions | Missing | Real | `safe_mode.py`; `tests/test_safe_mode.py` | Host token required; injected/timeout/default deny; receipts |
+| CU-04 | Out-of-band approval tokens + hardened prompt | Real | Real | `approval.py`; `tests/test_approval.py` | Exact-action hash, expiry, single-use nonce |
+| CU-05 | Declarative policy manifests | Real | Real | `policy_manifest.py`; `tests/test_policy_manifest.py` | Default deny, digest check |
+| CU-06 | Session state machine + governed worker | Real | Real | `session.py`; `tests/test_savvy.py` | Enum-only state; gate must return literal True |
+| CU-07 | Hash-chained receipts | Real | Real | `receipts.py`, `receipt_schema.py`; `tests/test_receipts_*.py` | Forbidden-key rejection at append |
+| CU-08 | Deterministic workflow replay | Real | Real | `replay.py`; `tests/test_replay.py` | Zero model calls; stop on first failure |
+| CU-09 | Reconciliation WAL (resume without blind replay) | Missing | Real | `wal.py`; `tests/test_wal.py` | `in_flight` before dispatch; probe resolves applied/not_applied/unknown; duplicate submit refused |
+| CU-10 | Evidence-gated completion | Missing | Real | `evidence.py`; `tests/test_evidence.py` | Complete only with eligible cited evidence; else `unverified` |
+| CU-11 | Post-action grounded verification + retry/abort | Missing | Real | `post_action.py`; `tests/test_post_action.py` | Expectations over before/after snapshots; bounded retry/abort |
+| CU-12 | Pre-action click/point verification | Real | Real | `click_verify.py`; `tests/test_verify_layer.py` | Geometry/model/composite verifiers |
+| CU-13 | Instruction-match click verifier | Partial | Partial | `gui_actor_verify.py`; `tests/test_gui_actor_verify.py` | Model scorer injectable; no bundled model |
+| CU-14 | Perception fusion (element table) | Real | Real | `locate.py`; `tests/test_locate.py` | A11y + DOM + pixel channels |
+| CU-15 | Observation pipeline | Real | Real | `observe.py`; `tests/test_observe.py` | Frame, changed blocks, fused elements |
+| CU-16 | Frame diff + own-surface exclusion | Real | Real | `perception.py`; `tests/test_patterns.py` | Overlay exclusion contract |
+| CU-17 | Desktop a11y perception drivers (UIA/AX/AT-SPI) | Partial | Partial | `drivers/uia.py`, `drivers/ax.py`, `drivers/atspi.py`; `tests/test_uia.py`, `tests/test_drivers_ax.py`, `tests/test_drivers_atspi.py` | Fixture-tested dumps; real OS not exercised in CI |
+| CU-18 | Windows screen capture driver | Partial | Partial | `drivers/screen_win.py`; `tests/test_screen_win.py` | PowerShell 5.1 path; not run on Windows CI here |
+| CU-19 | Cross-platform input adapters behind interfaces | Missing | Partial | `input_adapters.py`; `tests/test_input_adapters.py` | Interface + recording fake + injected-backend adapter; no OS backend shipped |
+| CU-20 | Phone drivers (Android ADB, iOS WDA) | Partial | Partial | `drivers/android.py`, `drivers/wda.py`, `phone_session.py`; `tests/test_android.py`, `tests/test_wda.py`, `tests/test_devices.py` | Fixture-tested; no live device check |
+| CU-21 | Browser CDP transport | Partial | Partial | `browser_cdp.py`; `tests/test_browser_cdp.py` | Stdlib WebSocket/CDP; loopback tests, no live browser check |
+| CU-22 | Browser DOM driver/device | Partial | Partial | `browser_dom.py`, `browser_device.py`; `tests/test_browser_dom.py`, `tests/test_browser_device.py` | Pluggable transport; fixture-tested |
+| CU-23 | Browser extension bridge (MV3) | Partial | Partial | `browser_extension.py`, `extension/`; `tests/test_browser_extension.py` | Handshake tested; live Chrome not exercised |
+| CU-24 | Terminal executor | Real | Real | `exec_terminal.py`; `tests/test_exec_terminal.py` | Injectable runner; gate + bounded timeout |
+| CU-25 | CLI-hub executor | Real | Real | `exec_cli.py`; `tests/test_exec_cli.py` | Generated CLI as a plug |
+| CU-26 | Unified browser+desktop+terminal tool registry + capability discovery | Missing | Real | `tool_registry.py`; `tests/test_tool_registry.py` | Honest `available` reflects bound handler; NOCA v2 catalog export |
+| CU-27 | Code-mode sandboxed scripted-action runtime | Missing | Real | `code_mode.py`; `tests/test_code_mode.py` | AST subset, no eval/exec/import/attribute, budgets, gate hook |
+| CU-28 | Session replay from `traj.jsonl` (actions + screenshot refs) | Missing | Real | `noca_trace.py` (`compile_replay_plan`); `tests/test_noca_tasks.py` | Deterministic action list, `model_calls: 0`, screenshot SHA refs |
+| CU-29 | Secret redaction in traces, task store, WAL and screenshot metadata | Partial | Real | `noca_trace.py`, `noca_tasks.py`, `wal.py`, `noca_transport.py`, `privacy.py`; `tests/test_noca_trace.py`, `tests/test_noca_tasks.py`, `tests/test_wal.py`, `tests/test_privacy.py` | Key redaction + privacy scrub + truncation; response bodies never stored; credential headers dropped |
+| CU-30 | NOCA route allowlist v2 (exact + `{param}` templates) | Real | Real | `noca_controllers.py`, `noca_state.py`; `tests/test_noca_controllers.py`, `tests/test_noca_lite.py` | Templates accept 1-128 of `[A-Za-z0-9_.:-]`; bad path `invalid_path`, unlisted `unknown_route` |
+| CU-31 | NOCA observation-bound `state_id` freshness | Partial | Real | `noca_state.py`, `noca_lite.py`, `noca_adapter.py`; `tests/test_noca_lite.py`, `tests/test_noca_adapter.py` | Epoch per view; stale/never-issued refused `stale_state_id` |
+| CU-32 | NOCA Lite session lifecycle (one session, force, status, terminate) | Missing | Real | `noca_lite.py`; `tests/test_noca_lite.py` | `session_running`/`session_exists`; request/error counts; redacted recent requests |
+| CU-33 | NOCA request/response envelope, HTTP errors as data | Real | Real | `noca_controllers.py`, `noca_lite.py`; `tests/test_noca_controllers.py`, `tests/test_noca_lite.py` | 4xx/5xx tool statuses returned as data; auth 401/403 typed |
+| CU-34 | NOCA health probes (`/health/live`, `/health/ready`, `/health`) | Real | Real | `noca_plug.py`, `noca_controllers.py`; `tests/test_noca_plugs.py`, `tests/test_noca_adapter.py` | One attempt per route; unavailable cooldown |
+| CU-35 | NOCA task event stream + pause/stop/inject/respond + feedback, persisted | Missing | Real | `noca_tasks.py`; `tests/test_noca_tasks.py` | Append-only JSONL; typed transition refusals; input-request handshake |
+| CU-36 | NOCA trace import + export (`traj.jsonl` + `summary.json`) | Partial | Real | `noca_trace.py`, `noca_tasks.py`; `tests/test_noca_trace.py`, `tests/test_noca_tasks.py` | Export round-trips through import with receipt chain verify |
+| CU-37 | NOCA controller plugs (gate-first, dry-run default, hash-only receipts) | Real | Real | `noca_plug.py`, `plugs.py`; `tests/test_noca_plugs.py`, `tests/test_plugs.py` | Lazy registry factories |
+| CU-38 | `savvy noca` CLI surface | Missing | Real | `noca_cli.py`, `cli.py`; `tests/test_noca_adapter.py` | tools/health/send/import/export; dry-run default |
+| CU-39 | Savvy-as-NOCA target adapter (in-process Lite requests) | Missing | Real | `noca_adapter.py`; `tests/test_noca_adapter.py` | Registry catalog, sessions, view/state_id, approver, gate; no socket |
+| CU-40 | MCP server surface for Savvy tools | Partial | Partial | `mcp_server.py`; `tests/test_mcp_server.py`, `tests/test_mcp_client.py`, `tests/test_mcp_cross.py` | 6 dry-run tools over stdio; no live execution/approval-over-MCP yet |
+| CU-41 | Local/offline mode (no cloud model required) | Partial | Partial | `decider.py`, `config.py`, `api.py`; `tests/test_savvy.py`, `tests/test_api.py` | Offline rules decider + dry-run default + stdlib core; no explicit local-model router profile |
+| CU-42 | Overlay/HUD + pre-action indicator | Partial | Partial | `shell/overlay.html`; `tests/test_patterns.py` | Render-only canvas; not wired live |
+| CU-43 | Voice loop + offline optional backends | Partial | Partial | `voice_loop.py`, `voice_backends.py`, `voice_local.py`, `voice_sherpa.py`; `tests/test_voice_*.py` | Injected loop + lazy extras; weights not bundled |
+| CU-44 | Domain guard (URL allow/prohibit, scheme checks) | Missing | Missing | - | Remaining |
+| CU-45 | Secret vault indirection (placeholders resolved at dispatch) | Missing | Missing | `privacy.py` covers redaction only | Remaining |
+| CU-46 | Ed25519 receipt signing + anchor hook | Missing | Missing | `receipts.py` is hash-chained only | Remaining |
+| CU-47 | Injection / bot-block judge signals | Missing | Missing | - | Remaining |
+| CU-48 | Benchmark harness (task packs + score regression) | Partial | Partial | `conformance.py`, `envrisk.py`; `tests/test_conformance.py`, `tests/test_envrisk.py` | No OSWorld-style task pack yet |
+| CU-49 | Live VM/device end-to-end verification | Missing | Missing | Fixtures only (`tests/fixtures/noca/`) | Remaining: live controller VM, real desktop/browser/phone |
+| CU-50 | Multi-target parallel sessions | Missing | Missing | - | Remaining |
+
+## New in this branch (summary)
+
+- NOCA: route templates, fresh `state_id` epochs, Lite session lifecycle,
+  task event stream + control + export, `savvy noca` CLI, Savvy-as-NOCA adapter.
+- Verification: post-action checks with retry/abort, evidence-gated completion,
+  reconciliation WAL, safe-mode confirmations, code-mode runtime.
+- Discovery/interfaces: unified tool registry, cross-platform input adapters.
+- Replay/redaction: deterministic plan from `traj.jsonl` with screenshot refs;
+  redaction extended to task store, WAL and screenshot metadata.
+
+## Honest remaining gaps
+
+Live VM/device checks (CU-49), real OS input backends behind
+`input_adapters` (CU-19), live browser/extension runs (CU-21..23), MCP live
+tools + approval prompts (CU-40), explicit local-model profile (CU-41),
+domain guard (CU-44), secret vault (CU-45), signed receipts (CU-46), judge
+signals (CU-47), benchmark packs (CU-48), multi-target sessions (CU-50).

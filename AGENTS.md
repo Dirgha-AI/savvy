@@ -83,6 +83,7 @@ executor.
 | `planner.py` | `LinePlanner`, `Transport` protocol, `UrllibSSETransport`, `PlannerError`, plan prompt builder |
 | `providers.py` | `parse_provider`, `parse_decider`, provider vendor allowlist |
 | `decider.py` | `RulesDecider`, `OneTokenDecider`, `CalibratedDecider`, `Judgment`, `ModelCalibration`, `judged`, `calibrate` |
+| `judge.py` | `InjectionJudge`, `ModelHook`, `JudgeSignals`, `collect_text`, `receipt_fields`, `empty_signals`, `judge` (deterministic injection/bot-block signals) |
 | `decider_remote.py` | `RemoteDecider`, `DeciderTransport`, `UrllibDeciderTransport` (strict JSON, fail-closed) |
 | `calibration.py` | Reliability bins, ECE, temperature fitting, save/load |
 | `session.py` | `SessionState`, `SessionMachine`, `Admission`, `Worker`, `IllegalTransition`, `PolicyDenied` |
@@ -115,7 +116,8 @@ executor.
 | `helpdocs.py` | `build_app_help`, `render_markdown`, `HelpIndex`, `save`, `load` |
 | `onboarding.py` | `run_doctor`, `format_doctor`, `run_demo`, `apply_fixes`, `find_chrome` |
 | `diagnostics.py` | Read-only `python -m savvy.diagnostics` checks (python, rust binary, voice, drivers, models) |
-| `cli.py` | Console entry point: `doctor`, `demo`; no-subcommand legacy summary |
+| `cli.py` | Console entry point: `doctor`, `demo`, `mcp`, `noca`; no-subcommand legacy summary |
+| `noca_cli.py` | `savvy noca tools|health|send|import|export` (JSON stdout, dry-run default) |
 | `plugs.py` | `PlugRegistry`, `default_registry`, `register_entry_points` |
 | `voice.py` | `BackendInfo`, `STTBackend`, `TTSBackend`, `NullVoice`, `REGISTRY`, `DEFAULT_TTS` |
 | `voice_backends.py` | Lazy `FasterWhisperSTT`, `OpenWakeWord`, `PiperTTS`, `PhononTTS`, `resolve_tts`, `VoiceBackendError` |
@@ -125,6 +127,7 @@ executor.
 | `voice_realtime.py` | Realtime provider records, `resolve_provider`, `check_provider`, `DuplexSession`, `open_session`, `FakeDuplexTransport` |
 | `audio_win.py` | Windows WinMM PCM16 capture, `RingBuffer`, `FakeCapture`, `wav_header` |
 | `dictation.py` | `DictationSession`, `DryRunSink`, `ClipboardSink`, `UiaTypeSink`, `looks_like_password_field` |
+| `code_dictation.py` | `CodeFormatter`, `TextBuffer`, edit commands with undo/redo, `CodeDictationSession` push-to-talk state machine and latency budget |
 | `grounding_prompts.py` | `model_family`, `build_prompt`, `parse_native_point` |
 | `sft_rows.py` | `to_matched_row`, `write_matched_jsonl`, prompt/point formatting helpers |
 | `adapter_ref.py` | `parse_adapter_ref`, `pick_latest_checkpoint`, `describe` |
@@ -140,6 +143,22 @@ executor.
 | `browser_cdp.py` | Stdlib RFC 6455 WebSocket and `CdpTransport` (`snapshot`, `click`, `fill`, `press`) |
 | `browser_extension.py` | `ExtensionBridge` server/client for the Chrome extension; typed errors |
 | `browser_device.py` | `BrowserDevice` gate-first device wrapper with dry-run and approval |
+| `noca_transport.py` | `NocaTransport` protocol, `UrllibNocaTransport` (CA + bearer token, typed errors), `NocaResponse`, header sanitization |
+| `noca_controllers.py` | `RouteCatalog` v2 allowlist, path validation, `NocaController`, `ArtifactStore`, `NocaResult` |
+| `noca_state.py` | `resolve_pattern` (`{param}` templates), `StateIdTracker` freshness epochs, Lite error types |
+| `noca_lite.py` | `LiteClient`: one running session, `view()`, `send()`, `status()`, `terminate()` |
+| `noca_plug.py` | `NocaPlug` (`noca/computer`, `noca/browser`, `noca/terminal`): gate-first, dry-run default, hash-only receipts |
+| `noca_tasks.py` | `TaskStore`, `TaskControl`, `export_trace` (`traj.jsonl` + `summary.json`), redacted append-only events |
+| `noca_trace.py` | `import_trace`, `redact_value`, `compile_replay_plan` (deterministic action list + screenshot refs) |
+| `noca_adapter.py` | `SavvyLiteAdapter`: serve a `ToolRegistry` to NOCA-style clients in-process |
+| `tool_registry.py` | `ToolRegistry`, `ToolSpec`, `builtin_specs`: browser/desktop/terminal discovery + NOCA v2 catalog |
+| `input_adapters.py` | `InputAdapter`, `FakeInputAdapter`, `BackendInputAdapter`, `create_adapter`, `dispatch_action` |
+| `post_action.py` | `Snapshot`, `Expectation`, `RetryPolicy`, `GroundedActionRunner`: post-action state verification |
+| `evidence.py` | `Requirement`, `Evidence`, `CompletionGate`: evidence-gated completion (fail closed -> `unverified`) |
+| `wal.py` | `ActionJournal`: write-ahead journal + probe-driven `reconcile` (never blindly replays) |
+| `safe_mode.py` | `SafeModeGate`, `SafeModeSession`: destructive confirmations bound to host approval tokens |
+| `code_mode.py` | `run_script`: bounded AST-interpreted scripted actions over allowlisted tools (no eval/exec) |
+| `docs/computer-use/` | `ARCHITECTURE.md`, `GAP-MATRIX.md`, `AGENTS.md` (module map, trust boundaries, capability gaps) |
 
 ### Tests, scripts and other assets
 

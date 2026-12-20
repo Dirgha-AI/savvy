@@ -1,0 +1,30 @@
+{"name": "camel_case_suffix", "spoken": "user name camel case", "expected": "userName"}
+{"name": "camel_case_prefix", "spoken": "camel case user name", "expected": "userName"}
+{"name": "snake_case", "spoken": "user profile id snake case", "expected": "user_profile_id"}
+{"name": "pascal_case", "spoken": "user profile pascal case", "expected": "UserProfile"}
+{"name": "screaming_snake", "spoken": "screaming snake case api key", "expected": "API_KEY"}
+{"name": "constant_case_alias", "spoken": "constant case max retries", "expected": "MAX_RETRIES"}
+{"name": "kebab_case", "spoken": "kebab case my thing", "expected": "my-thing"}
+{"name": "dotted_path", "spoken": "config dot server dot host", "expected": "config.server.host"}
+{"name": "method_call", "spoken": "user dot get name camel case open paren close paren", "expected": "user.getName()"}
+{"name": "assign", "spoken": "x equals 1", "expected": "x = 1"}
+{"name": "equality", "spoken": "x equals equals 1", "expected": "x == 1"}
+{"name": "not_equal", "spoken": "x not equals 0", "expected": "x != 0"}
+{"name": "greater_equal", "spoken": "count greater than or equal 10", "expected": "count >= 10"}
+{"name": "less_equal", "spoken": "count less than or equal 10", "expected": "count <= 10"}
+{"name": "plus_assign", "spoken": "total plus equals amount", "expected": "total += amount"}
+{"name": "arrow_return", "spoken": "def f open paren close paren arrow int colon", "expected": "def f() -> int:"}
+{"name": "fat_arrow", "spoken": "open paren item close paren fat arrow item", "expected": "(item) => item"}
+{"name": "if_parens", "spoken": "if open paren x greater than 0 close paren colon", "expected": "if (x > 0):"}
+{"name": "call", "spoken": "print open paren hello close paren", "expected": "print(hello)"}
+{"name": "index", "spoken": "items open square bracket index close square bracket", "expected": "items[index]"}
+{"name": "generic", "spoken": "list open angle int close angle", "expected": "list<int>"}
+{"name": "block", "spoken": "def f open paren close paren colon new line indent return 1", "expected": "def f():\n    return 1"}
+{"name": "double_quote", "spoken": "double quote hello world double quote", "expected": "\"hello world\""}
+{"name": "single_quote", "spoken": "single quote hi single quote", "expected": "'hi'"}
+{"name": "backtick", "spoken": "back tick code back tick", "expected": "`code`"}
+{"name": "underscore_glue", "spoken": "user underscore id", "expected": "user_id"}
+{"name": "at_sign", "spoken": "at sign user", "expected": "@user"}
+{"name": "hash_include", "spoken": "hash include open angle stdio dot h close angle", "expected": "#include<stdio.h>"}
+{"name": "comma_colon", "spoken": "open brace key colon value comma other colon 42 close brace", "expected": "{key: value, other: 42}"}
+{"name": "newline_space", "spoken": "first new line second space third", "expected": "first\nsecond third"}

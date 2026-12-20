@@ -22,6 +22,28 @@ def _is_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def _validate_judge_fields(payload: dict) -> list[str]:
+    """Validate optional additive judge signal fields when present."""
+    errors: list[str] = []
+    for key in ("prompt_injection_detected", "bot_block_or_captcha_detected"):
+        if key in payload and not isinstance(payload[key], bool):
+            errors.append(f"payload {key} must be a boolean, got {payload[key]!r}")
+    if "reasons" in payload:
+        reasons = payload["reasons"]
+        if not isinstance(reasons, list) or not all(isinstance(r, str) for r in reasons):
+            errors.append(f"payload reasons must be a list of strings, got {reasons!r}")
+    if "confidence" in payload:
+        confidence = payload["confidence"]
+        if (isinstance(confidence, bool) or not isinstance(confidence, (int, float))
+                or not 0.0 <= float(confidence) <= 1.0):
+            errors.append(f"payload confidence must be a number in [0, 1], got {confidence!r}")
+    if "redacted_excerpt" in payload and not isinstance(payload["redacted_excerpt"], str):
+        errors.append(
+            f"payload redacted_excerpt must be a string, got {payload['redacted_excerpt']!r}"
+        )
+    return errors
+
+
 def validate_receipt(rec: dict) -> list[str]:
     """Return human-readable problems with one receipt record (empty = valid)."""
     if not isinstance(rec, dict):
@@ -48,6 +70,7 @@ def validate_receipt(rec: dict) -> list[str]:
                 low = key.lower() if isinstance(key, str) else ""
                 if any(bad in low for bad in _FORBIDDEN_KEYS):
                     errors.append(f"payload key {key!r} forbidden (no media/secrets in receipts)")
+            errors.extend(_validate_judge_fields(payload))
     if "hash" in rec and not (isinstance(rec["hash"], str) and HEX64.match(rec["hash"])):
         errors.append(f"hash must be 64 lowercase hex chars, got {rec['hash']!r}")
     return errors
