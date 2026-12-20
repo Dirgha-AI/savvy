@@ -146,7 +146,7 @@ pub struct ModelVerifier<F: Fn(f64, f64, &Element) -> f64> {
 
 impl<F: Fn(f64, f64, &Element) -> f64> ModelVerifier<F> {
     pub fn new(score_fn: F, threshold: f64) -> Self {
-        Self { score_fn, threshold: threshold }
+        Self { score_fn, threshold }
     }
 
     pub fn verify(&self, px: f64, py: f64, element: Option<&Element>) -> Verdict {
@@ -168,12 +168,15 @@ impl<F: Fn(f64, f64, &Element) -> f64> ModelVerifier<F> {
     }
 }
 
+/// Boxed verifier callback: `(x, y, element) -> verdict`.
+pub type VerifierFn = Box<dyn Fn(f64, f64, Option<&Element>) -> Verdict>;
+
 /// Run several verifiers; keep the most confident acceptance.
 ///
 /// Order breaks ties and every verifier runs, so the best acceptance is
 /// known. If none accepts, the result fails closed and joins the reasons.
 pub struct CompositeVerifier {
-    pub verifiers: Vec<Box<dyn Fn(f64, f64, Option<&Element>) -> Verdict>>,
+    pub verifiers: Vec<VerifierFn>,
 }
 
 impl Default for CompositeVerifier {
@@ -202,7 +205,7 @@ impl CompositeVerifier {
             let verdict = verifier(px, py, element);
             confidence = confidence.max(verdict.confidence);
             if verdict.ok {
-                if best.as_ref().map_or(true, |b| verdict.confidence > b.confidence) {
+                if best.as_ref().is_none_or(|b| verdict.confidence > b.confidence) {
                     best = Some(verdict);
                 }
             } else if !verdict.reason.is_empty() {

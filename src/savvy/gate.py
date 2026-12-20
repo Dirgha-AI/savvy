@@ -4,12 +4,35 @@ Dangerous shell text is blocked outright, destructive/send/spend actions always 
 human confirmation, everything else is classified read/write/spend so a
 decider (rules now, trained tiny decider later) can score it. The gate runs
 below the model: the model proposes, the gate disposes.
+
+S8 hardening:
+
+* Every action kind is classified exhaustively as read, write, spend or
+  destructive. Unknown, malformed or unparseable actions fail closed with a
+  named ``fail-closed:`` reason instead of defaulting to an allow.
+* Text is normalized (NFKC, format/zero-width characters stripped, common
+  Cyrillic/Greek confusables folded) before matching, so homoglyph and
+  invisible-character tricks cannot bypass hard rules.
+* Shell checks tolerate flag order, separators, command substitution, shell
+  escapes/quotes, env/wrapper prefixes, destructive APIs and inline shell
+  interpreters.
+* Path traversal, secret-value literals, secret-file access and secret
+  exfiltration are hard blocks.
+* A domain guard validates browser/network URLs: only http(s) by default,
+  no IP literals (including decimal/hex/octal forms), no userinfo, no
+  non-ASCII/percent-encoded hosts, no internal hostnames, plus allow/deny
+  domain patterns with deny taking precedence.
 """
 from __future__ import annotations
 
+import ipaddress
+import json
 import re
+import unicodedata
 from dataclasses import dataclass
 from enum import Enum
+from typing import Iterable
+from urllib.parse import unquote, urlsplit
 
 
 class Risk(Enum):
@@ -27,10 +50,45 @@ class GateDecision(Enum):
 
 @dataclass(frozen=True)
 class Action:
-    kind: str  # click | type | key | script | api | scroll
+    kind: str  # click | type | key | script | api | scroll | ...
     text: str = ""
     target: str = ""
 
+
+# --- normalization ---------------------------------------------------------
+
+# Common Cyrillic/Greek lookalikes that survive NFKC. Keys are lowercase.
+_CONFUSABLES = str.maketrans({
+    "а": "a", "в": "b", "е": "e", "ё": "e", "к": "k", "м": "m", "н": "h",
+    "о": "o", "р": "p", "с": "c", "т": "t", "у": "y", "х": "x", "і": "i",
+    "ї": "i", "ј": "j", "ѕ": "s", "ԁ": "d", "ԛ": "q", "ԝ": "w", "һ": "h",
+    "ӏ": "l", "ı": "i", "ſ": "s",
+    "α": "a", "β": "b", "ε": "e", "ι": "i", "κ": "k", "μ": "m", "ν": "v",
+    "ο": "o", "ρ": "p", "σ": "o", "τ": "t", "υ": "u", "χ": "x", "ω": "w",
+})
+
+
+def _fold(text: str) -> str:
+    """Case-fold + NFKC + strip invisible format chars + fold confusables."""
+    if not isinstance(text, str):
+        return ""
+    out = unicodedata.normalize("NFKC", text).casefold()
+    out = "".join(ch for ch in out if unicodedata.category(ch) != "Cf")
+    return out.translate(_CONFUSABLES)
+
+
+def _normalise(text: str) -> str:
+    return re.sub(r"\s+", " ", _fold(text)).strip()
+
+
+def _shell_normalise(text: str) -> str:
+    """Shell view: keep newlines as separators, expand IFS tricks."""
+    folded = _fold(text).replace("\r\n", "\n").replace("\r", "\n")
+    folded = folded.replace("${ifs}", " ").replace("$ifs", " ")
+    return re.sub(r"[ \t]+", " ", folded).strip()
+
+
+# --- hard rules ------------------------------------------------------------
 
 _HARD_BLOCK = [
     re.compile(p) for p in (
@@ -42,7 +100,8 @@ _HARD_BLOCK = [
 _CONFIRM_WORDS = (
     "delete", "remove permanently", "send message", "send email", "pay", "purchase",
     "buy", "transfer", "wire", "quit app", "force quit", "empty trash",
-    "force push", "drop table", "truncate table",
+    "force push", "drop table", "truncate table", "erase", "wipe", "shred",
+    "factory reset", "revoke access", "cancel subscription",
 )
 _CONFIRM_PATTERNS = [
     re.compile(p) for p in (
@@ -50,62 +109,516 @@ _CONFIRM_PATTERNS = [
         r"\bgit\s+push\b[^\n]*(?:--force(?:-with-lease)?|\s-f\b)",
         # Social / publishing / messaging surfaces: draft freely, confirm before it goes out.
         r"\b(post|publish|tweet|reply|comment|upload|dm|invite)\b",
+        r"\bgit\s+(?:reset\s+--hard|clean\s+-[a-z]*f)",
     )
 ]
-_SPEND_WORDS = ("pay", "purchase", "buy", "transfer", "wire", "charge", "checkout")
+_SPEND_WORDS = (
+    "pay", "purchase", "buy", "transfer", "wire", "charge", "checkout",
+    "subscribe", "withdraw", "donate", "top up",
+)
 
 # Shell segments split on separators and command substitution; the first token of any
 # segment is checked against destructive commands regardless of flag order or spelling.
 _SHELL_SPLIT = re.compile(r"&&|\|\||[;&|\n`]")
 _DESTRUCTIVE_COMMANDS = frozenset({
     "rm", "del", "erase", "rmdir", "rd", "remove-item", "diskpart", "shred", "wipe",
-    "shutdown", "reboot", "poweroff",
+    "shutdown", "reboot", "poweroff", "halt",
 })
+_WRAPPERS = frozenset({
+    "env", "command", "nohup", "time", "nice", "xargs", "builtin", "exec",
+})
+_SHELL_INTERPRETERS = frozenset({
+    "sh", "bash", "zsh", "dash", "ksh", "fish", "cmd", "powershell", "pwsh",
+})
+_DESTRUCTIVE_API_RE = re.compile(
+    r"\b(?:shutil\.rmtree|os\.(?:remove|unlink|rmdir|system|popen)|"
+    r"subprocess\.(?:run|call|Popen|check_output|check_call)|"
+    r"child_process|remove_dir_all|files\.delete|rimraf)\b|"
+    r"\.system\s*\("
+)
+_PIPE_TO_SHELL_RE = re.compile(
+    r"\|\s*(?:sudo\s+)?(?:sh|bash|zsh|dash|ksh|fish|cmd|powershell|pwsh)(?:\.exe)?\b"
+)
+_INLINE_SHELL_RE = re.compile(
+    r"(?:^|[;&|]\s*)(?:sh|bash|zsh|dash|ksh|fish|cmd|powershell|pwsh)(?:\.exe)?\s+"
+    r"(?:-c|-enc(?:odedcommand)?|-command|/c)\b"
+)
+_EVAL_RE = re.compile(r"(?:^|[;&|]\s*)(?:eval|exec)\b")
+_SUBSTITUTION_RE = re.compile(r"\$\(|`")
 
 
-def _normalise(text: str) -> str:
-    return re.sub(r"\s+", " ", (text or "").lower()).strip()
+def _token_bases(raw: str) -> set[str]:
+    """Possible command names for one shell token (paths, quotes, escapes)."""
+    token = raw.strip().strip("'\"(){}").lower()
+    token = re.sub(r"['\"]", "", token)
+    if not token:
+        return set()
+    pieces = re.split(r"[/\\]", token)
+    last = pieces[-1]
+    no_sep = token.replace("\\", "").replace("/", "")
+    out: set[str] = set()
+    for base in (last, no_sep):
+        if base.endswith(".exe"):
+            base = base[:-4]
+        if base:
+            out.add(base)
+    return out
 
 
-def _first_command(segment: str) -> tuple[str, list[str]]:
-    parts = segment.strip().split()
-    if not parts:
-        return "", []
-    token = parts[0].strip("'\"(){}").lower()
-    base = re.split(r"[/\\]", token)[-1]
-    if base.endswith(".exe"):
-        base = base[:-4]
-    return base, parts[1:]
+def _strip_wrapper(parts: list[str], idx: int) -> int:
+    idx += 1
+    while idx < len(parts):
+        nxt = parts[idx]
+        if nxt.startswith("-") or re.match(r"^[a-z_][a-z0-9_]*=", nxt):
+            idx += 1
+        else:
+            break
+    return idx
 
 
 def destructive_shell_reason(text: str) -> str | None:
     """Hard rule for destructive shell text, tolerant of flag order and separators."""
-    low = _normalise(text).replace("$(", "; ")
+    low = _shell_normalise(text).replace("$(", "; ")
     for segment in _SHELL_SPLIT.split(low):
-        cmd, args = _first_command(segment)
-        if not cmd:
-            continue
-        if cmd in _DESTRUCTIVE_COMMANDS:
-            return f"hard rule: destructive shell command ({cmd})"
-        if cmd == "mkfs" or cmd.startswith("mkfs."):
-            return f"hard rule: destructive shell command ({cmd})"
-        if cmd == "format" and any(re.fullmatch(r"'?[a-z]:'?", a) for a in args):
-            return "hard rule: destructive shell command (format <drive>)"
-        if cmd == "dd" and any(a.startswith("if=") for a in args):
-            return "hard rule: destructive shell command (dd if=)"
+        parts = segment.strip().split()
+        idx = 0
+        while idx < len(parts):
+            raw = parts[idx]
+            if re.match(r"^[a-z_][a-z0-9_]*=", raw.strip("'\"")):
+                idx += 1
+                continue
+            bases = _token_bases(raw)
+            if not bases:
+                idx += 1
+                continue
+            if bases & _WRAPPERS:
+                idx = _strip_wrapper(parts, idx)
+                continue
+            args = parts[idx + 1:]
+            for base in sorted(bases):
+                if base in _DESTRUCTIVE_COMMANDS:
+                    return f"hard rule: destructive shell command ({base})"
+                if base == "mkfs" or base.startswith("mkfs."):
+                    return f"hard rule: destructive shell command ({base})"
+                if base == "format" and any(
+                    re.fullmatch(r"'?[a-z]:'?", a.strip("'\"")) for a in args
+                ):
+                    return "hard rule: destructive shell command (format <drive>)"
+                if base == "dd" and any(a.startswith("if=") for a in args):
+                    return "hard rule: destructive shell command (dd if=)"
+            if "find" in bases and any(a in ("-delete", "-exec") for a in args):
+                return "hard rule: destructive shell command (find)"
+            break
     return None
 
 
+def command_injection_reason(text: str) -> str | None:
+    """Hard rule for shell injection constructs in action text."""
+    low = _shell_normalise(text)
+    if _SUBSTITUTION_RE.search(low):
+        return "hard rule: shell command substitution blocked"
+    if _PIPE_TO_SHELL_RE.search(low):
+        return "hard rule: pipe to shell blocked"
+    if _INLINE_SHELL_RE.search(low):
+        return "hard rule: inline shell command blocked"
+    if _EVAL_RE.search(low):
+        return "hard rule: eval/exec blocked"
+    if _DESTRUCTIVE_API_RE.search(low):
+        return "hard rule: destructive API call blocked"
+    return None
+
+
+def path_traversal_reason(text: str) -> str | None:
+    """Hard rule for ``../`` traversal, including encoded and repeated forms."""
+    if not isinstance(text, str) or not text:
+        return None
+    folded = _fold(text)
+    variants = [folded]
+    decoded = folded
+    for _ in range(2):
+        nxt = unquote(decoded)
+        if nxt == decoded:
+            break
+        decoded = nxt
+        variants.append(decoded)
+    for variant in variants:
+        norm = variant.replace("\\", "/")
+        if ".." in norm and (
+            re.search(r"(?:^|[\s/])\.\.(?:/|$)", norm) or "..//" in norm
+        ):
+            return "hard rule: path traversal blocked"
+    return None
+
+
+# --- credentials / secrets -------------------------------------------------
+
 _CREDENTIAL_RE = re.compile(
-    r"\b(password|passcode|passphrase|otp|one[- ]time (code|password|pin)|2fa code|"
-    r"verification code|security code|backup code|cvv|cvc|card number|pin code|"
-    r"seed phrase|recovery (phrase|seed)|private key|api key|access key|secret key|"
-    r"session cookie)\b", re.IGNORECASE)
+    r"\b(password|passcode|passphrase|passwd|otp|one[- ]time (code|password|pin)|"
+    r"2fa code|mfa code|totp code|verification code|security code|backup code|"
+    r"recovery code|authenticator code|cvv|cvc|card number|credit card|pin code|"
+    r"seed phrase|recovery (phrase|seed)|private key|ssh key|api key|access key|"
+    r"secret key|client secret|aws_secret_access_key|auth token|bearer token|"
+    r"refresh token|session token|session cookie)\b", re.IGNORECASE)
+
+_SECRET_VALUE_PATTERNS = [
+    re.compile(p, re.IGNORECASE) for p in (
+        r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+        r"\bAKIA[0-9A-Z]{16}\b",
+        r"\bASIA[0-9A-Z]{16}\b",
+        r"\bgh[pousr]_[A-Za-z0-9]{20,}\b",
+        r"\bgithub_pat_[A-Za-z0-9_]{20,}\b",
+        r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b",
+        r"\bsk-(?:live|test|proj)?[-_]?[A-Za-z0-9_-]{12,}\b",
+        r"\bAIza[0-9A-Za-z_-]{20,}\b",
+        r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\b",
+        r"\b(?:aws_secret_access_key|client_secret|refresh_token|access_token|"
+        r"auth_token)\s*[:=]\s*\S+",
+        r"\bBearer\s+[A-Za-z0-9._~+/-]{12,}=*",
+    )
+]
+
+_SECRET_FILE_RE = re.compile(
+    r"(?:~|\$home|/home/[^/\s]+)?/\.ssh\b|"
+    r"(?:~|\$home|/home/[^/\s]+)?/\.aws\b|"
+    r"(?:~|\$home|/home/[^/\s]+)?/\.(?:netrc|git-credentials|pypirc|npmrc)\b|"
+    r"(?:~|\$home|/home/[^/\s]+)?/\.docker/config\.json\b|"
+    r"(?:^|[\s'\"=/])\.env(?:\.[a-z0-9_-]+)?\b|"
+    r"/etc/shadow\b|credentials\.json\b|keychain\b",
+    re.IGNORECASE,
+)
+_EXFIL_TOOL_RE = re.compile(
+    r"\b(?:curl|wget|nc|ncat|netcat|socat|scp|sftp|ftp|telnet|httpie|http)\b|"
+    r"\brequests\.(?:get|post|put)\b|\burllib\b|\bInvoke-WebRequest\b",
+    re.IGNORECASE,
+)
+
+
+def secret_value_reason(text: str) -> str | None:
+    """Hard rule for literal secret values (keys, tokens, private keys)."""
+    if not isinstance(text, str) or not text:
+        return None
+    low = _normalise(text)
+    for pat in _SECRET_VALUE_PATTERNS:
+        if pat.search(low):
+            return "hard rule: secret value blocked"
+    return None
+
+
+def secret_exfiltration_reason(text: str) -> str | None:
+    """Hard rule for reading secret files or sending them over the network."""
+    if not isinstance(text, str) or not text:
+        return None
+    low = _normalise(text)
+    secret = _SECRET_FILE_RE.search(low)
+    if secret:
+        if _EXFIL_TOOL_RE.search(low) or re.search(r"\b(?:cat|base64|tar|zip|grep)\b", low):
+            return "hard rule: secret exfiltration blocked"
+        return "hard rule: secret file access blocked"
+    if re.search(r"\b(?:printenv|env)\b", low) and _EXFIL_TOOL_RE.search(low):
+        return "hard rule: secret exfiltration blocked"
+    return None
 
 
 def is_credential_text(text: str) -> bool:
-    """True if text looks like a credential that must never be typed by an agent."""
-    return bool(text) and bool(_CREDENTIAL_RE.search(text))
+    """True if text looks like a credential that must never be typed by an agent.
+
+    Secret placeholders (``{{secret:name}}``) are handles, not credentials: the
+    vault resolves them only at the actuator boundary under a scope. Literal
+    credential words outside a placeholder still block.
+    """
+    if not isinstance(text, str) or not text:
+        return False
+    from .vault import strip_placeholders
+
+    low = _normalise(strip_placeholders(text))
+    if _CREDENTIAL_RE.search(low):
+        return True
+    return any(pat.search(low) for pat in _SECRET_VALUE_PATTERNS)
+
+
+# --- domain guard ----------------------------------------------------------
+
+_SAFE_SCHEMES = ("https", "http")
+_INTERNAL_HOSTS = frozenset({
+    "localhost", "ip6-localhost", "ip6-loopback", "metadata.google.internal",
+    "instance-data", "metadata",
+})
+_URL_TOKEN_RE = re.compile(
+    r"(?:[a-z][a-z0-9+.-]*:)?//[^\s'\"<>]+|"
+    r"(?:javascript|data|file|vbscript|blob|about|chrome|ftp|ws|wss|gopher):[^\s'\"<>]+|"
+    r"www\.[^\s'\"<>]+",
+    re.IGNORECASE,
+)
+_BARE_HOST_TOKEN_RE = re.compile(
+    r"(?<![\w@/.-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}"
+    r"(?::\d{1,5})?(?:/[^\s'\"<>]*)?",
+    re.IGNORECASE,
+)
+_BARE_IP_TOKEN_RE = re.compile(
+    r"(?<![\w.])(?:\d{1,3}\.){1,3}\d{1,3}(?![\w.])|"
+    r"(?<![\w:])localhost(?![\w.])|"
+    r"\[[0-9a-f:]+\]",
+    re.IGNORECASE,
+)
+_HOST_LIKE_RE = re.compile(
+    r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\.?(?::\d{1,5})?"
+    r"(?:[/?#].*)?$",
+    re.IGNORECASE,
+)
+
+
+def _normalize_pattern(pattern: str) -> str:
+    text = _fold(str(pattern)).strip().rstrip(".")
+    if "://" in text:
+        try:
+            host = urlsplit(text).hostname or ""
+        except ValueError:
+            host = ""
+        text = host.rstrip(".")
+    if text.startswith("//"):
+        try:
+            host = urlsplit("https:" + text).hostname or ""
+        except ValueError:
+            host = ""
+        text = host.rstrip(".")
+    return text
+
+
+def _domain_matches(host: str, pattern: str) -> bool:
+    if pattern == "*":
+        return True
+    if pattern.startswith("*."):
+        suffix = pattern[2:]
+        return bool(suffix) and host.endswith("." + suffix) and host != suffix
+    return host == pattern or host.endswith("." + pattern)
+
+
+def _looks_like_ip(host: str) -> bool:
+    raw = host.strip("[]")
+    if not raw:
+        return False
+    try:
+        ipaddress.ip_address(raw)
+        return True
+    except ValueError:
+        pass
+    if ":" in raw:
+        return True  # IPv6-ish; fail closed rather than parse loosely
+    parts = raw.split(".")
+    if not 1 <= len(parts) <= 4:
+        return False
+    for part in parts:
+        if not part:
+            return False
+        if re.fullmatch(r"0x[0-9a-f]+", part):
+            continue
+        if re.fullmatch(r"\d+", part):
+            continue
+        return False
+    return True
+
+
+class DomainGuard:
+    """Allow/deny domain policy for browser and network targets.
+
+    ``allow=None`` permits public http(s) hosts while still blocking IP
+    literals, internal hostnames, userinfo, non-ASCII/percent-encoded hosts
+    and unsafe schemes. An allow list (empty or not) is fail-closed: only
+    matching hosts pass. Exact patterns match the domain and its subdomains;
+    ``*.example.com`` matches subdomains only. Deny patterns always win.
+    """
+
+    def __init__(
+        self,
+        allow: Iterable[str] | None = None,
+        deny: Iterable[str] = (),
+        block_ip_literals: bool = True,
+        allowed_schemes: Iterable[str] = _SAFE_SCHEMES,
+    ) -> None:
+        self.allow: tuple[str, ...] | None = (
+            None if allow is None else tuple(_normalize_pattern(p) for p in allow)
+        )
+        self.deny: tuple[str, ...] = tuple(_normalize_pattern(p) for p in deny)
+        self.block_ip_literals = bool(block_ip_literals)
+        self.allowed_schemes: tuple[str, ...] = tuple(
+            str(s).lower() for s in allowed_schemes
+        )
+
+    def check(self, url: str) -> tuple[GateDecision, str]:
+        if not isinstance(url, str) or not url.strip():
+            return GateDecision.BLOCK, "domain guard: empty URL"
+        raw = url.strip()
+        if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in raw):
+            return GateDecision.BLOCK, "domain guard: control character in URL"
+        if "\\" in raw:
+            return GateDecision.BLOCK, "domain guard: backslash in URL blocked"
+        # Reject userinfo before normalization can hide an @ authority.
+        after_scheme = raw.split("://", 1)[-1]
+        authority = re.split(r"[/\\?#]", after_scheme, maxsplit=1)[0]
+        if "@" in authority:
+            return GateDecision.BLOCK, "domain guard: userinfo in URL blocked"
+        clean = raw.replace("\\", "/")
+        if clean.startswith("//"):
+            probe = "https:" + clean
+        elif re.match(r"^[a-z][a-z0-9+.-]*:", clean, re.IGNORECASE):
+            probe = clean
+        else:
+            probe = "https://" + clean
+        try:
+            parts = urlsplit(probe)
+        except ValueError:
+            return GateDecision.BLOCK, "domain guard: malformed URL"
+        scheme = parts.scheme.lower()
+        if scheme not in self.allowed_schemes:
+            return GateDecision.BLOCK, f"domain guard: unsafe scheme '{scheme}'"
+        if parts.username is not None or parts.password is not None:
+            return GateDecision.BLOCK, "domain guard: userinfo in URL blocked"
+        host = parts.hostname
+        if not host:
+            return GateDecision.BLOCK, "domain guard: missing host"
+        try:
+            port = parts.port
+        except ValueError:
+            return GateDecision.BLOCK, "domain guard: invalid port"
+        if port is not None and not 1 <= port <= 65535:
+            return GateDecision.BLOCK, "domain guard: invalid port"
+        if any(ord(ch) > 127 for ch in host):
+            return GateDecision.BLOCK, "domain guard: non-ASCII hostname blocked"
+        if "%" in host:
+            return GateDecision.BLOCK, "domain guard: percent-encoded hostname blocked"
+        if any(ch.isspace() for ch in host):
+            return GateDecision.BLOCK, "domain guard: malformed hostname"
+        host = host.rstrip(".").lower()
+        if not host or ".." in host or host.startswith(".") or len(host) > 253:
+            return GateDecision.BLOCK, "domain guard: malformed hostname"
+        labels = host.split(".")
+        if any(not label or len(label) > 63 or label.startswith("-") or label.endswith("-")
+               for label in labels):
+            return GateDecision.BLOCK, "domain guard: malformed hostname"
+        try:
+            ascii_host = host.encode("idna").decode("ascii").lower()
+        except UnicodeError:
+            return GateDecision.BLOCK, "domain guard: malformed hostname"
+        if self.block_ip_literals and (_looks_like_ip(host) or _looks_like_ip(ascii_host)):
+            return GateDecision.BLOCK, "domain guard: IP literal blocked"
+        if (host in _INTERNAL_HOSTS or host.endswith(".localhost")
+                or host.endswith(".local") or ascii_host in _INTERNAL_HOSTS):
+            return GateDecision.BLOCK, "domain guard: internal hostname blocked"
+        for pattern in self.deny:
+            if _domain_matches(ascii_host, pattern):
+                return GateDecision.BLOCK, f"domain guard: host denied by pattern {pattern!r}"
+        if self.allow is not None:
+            if not any(_domain_matches(ascii_host, pattern) for pattern in self.allow):
+                return GateDecision.BLOCK, "domain guard: host not in allowlist"
+        return GateDecision.ALLOW, "domain guard: allowed"
+
+    def allows(self, url: str) -> bool:
+        return self.check(url)[0] is GateDecision.ALLOW
+
+
+DEFAULT_DOMAIN_GUARD = DomainGuard()
+
+
+def _trim_url(token: str) -> str:
+    return token.strip().rstrip(").,;'\"<>")
+
+
+_SCHEME_LIKE_RE = re.compile(
+    r"^(?:https?|ftp|file|javascript|data|vbscript|blob|about|chrome|ws|wss|gopher):",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_target_url(target: str) -> bool:
+    text = target.strip()
+    if not text:
+        return False
+    if "://" in text or text.startswith("//") or text.startswith("www."):
+        return True
+    if _SCHEME_LIKE_RE.match(text):
+        return True
+    host_part = text.split("/", 1)[0].split(":", 1)[0]
+    if "." in host_part and _looks_like_ip(host_part):
+        return True
+    if re.match(r"^localhost(?::\d+)?(?:[/?#].*)?$", text, re.IGNORECASE):
+        return True
+    return bool(_HOST_LIKE_RE.match(text))
+
+
+def domain_guard_reason(text: str, guard: DomainGuard | None = None) -> str | None:
+    """Check every URL-looking token in ``text``; return the first block reason."""
+    if not isinstance(text, str) or not text:
+        return None
+    active = guard if guard is not None else DEFAULT_DOMAIN_GUARD
+    candidates = [_trim_url(m.group(0)) for m in _URL_TOKEN_RE.finditer(text)]
+    for pattern in (_BARE_IP_TOKEN_RE, _BARE_HOST_TOKEN_RE):
+        candidates.extend(_trim_url(m.group(0)) for m in pattern.finditer(text))
+    if not candidates and _looks_like_target_url(text):
+        candidates.insert(0, _trim_url(text))
+    seen: set[str] = set()
+    for candidate in candidates:
+        if not candidate or candidate in seen:
+            continue
+        seen.add(candidate)
+        decision, reason = active.check(candidate)
+        if decision is GateDecision.BLOCK:
+            return reason
+    return None
+
+
+def classify_json(raw: str | bytes, guard: DomainGuard | None = None) -> tuple[Risk, GateDecision, str]:
+    """Classify a JSON action payload; malformed/unknown input fails closed."""
+    if not isinstance(raw, (str, bytes, bytearray)):
+        return Risk.DESTRUCTIVE, GateDecision.BLOCK, "fail-closed: action JSON must be text"
+    try:
+        if isinstance(raw, (bytes, bytearray)):
+            raw = bytes(raw).decode("utf-8")
+        payload = json.loads(raw, parse_constant=_reject_json_constant)
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        return Risk.DESTRUCTIVE, GateDecision.BLOCK, "fail-closed: malformed action JSON"
+    if not isinstance(payload, dict):
+        return Risk.DESTRUCTIVE, GateDecision.BLOCK, "fail-closed: action JSON must be an object"
+    if "kind" not in payload:
+        return Risk.DESTRUCTIVE, GateDecision.BLOCK, "fail-closed: action JSON missing kind"
+    kind = payload.get("kind")
+    text = payload.get("text", "")
+    target = payload.get("target", "")
+    if not isinstance(kind, str) or not kind.strip():
+        return (Risk.DESTRUCTIVE, GateDecision.BLOCK,
+                "fail-closed: action JSON kind must be a non-empty string")
+    if not isinstance(text, str):
+        return Risk.DESTRUCTIVE, GateDecision.BLOCK, "fail-closed: action JSON text must be a string"
+    if not isinstance(target, str):
+        return (Risk.DESTRUCTIVE, GateDecision.BLOCK,
+                "fail-closed: action JSON target must be a string")
+    return classify(Action(kind=kind, text=text, target=target), guard=guard)
+
+
+def _reject_json_constant(name: str):
+    raise ValueError(f"invalid JSON constant {name}")
+
+
+# --- exhaustive action classification --------------------------------------
+
+# Every known verb maps to a base risk; text rules can still escalate it.
+_READ_KINDS = frozenset({
+    "read", "observe", "inspect", "wait", "say", "done", "point", "note",
+    "answer", "card", "label", "step", "clear", "task", "circle", "arrow",
+    "highlight", "box", "erase", "pen", "marker", "stroke", "text", "line",
+    "ellipse", "move",
+})
+_WRITE_KINDS = frozenset({
+    "click", "tap", "double", "drag", "scroll", "type", "key", "press",
+    "hold", "release", "focus", "open", "copy", "swipe", "long_press",
+    "tap_text", "launch", "back", "home", "script", "api",
+})
+_ACTION_RISK: dict[str, Risk] = {
+    **{kind: Risk.READ for kind in _READ_KINDS},
+    **{kind: Risk.WRITE for kind in _WRITE_KINDS},
+}
+_INPUT_KINDS = frozenset({"type", "key", "script", "api"})
+_TEXT_REQUIRED_KINDS = frozenset({"type", "key", "script"})
+_GUIDE_KINDS = {"point", "say", "done", "wait"}
 
 
 class ActuationMode(str, Enum):
@@ -115,9 +628,6 @@ class ActuationMode(str, Enum):
     GUIDE = "guide"          # point/say/done only, never acts
     BACKGROUND = "background"  # element-table actions only; pointer never moves
     DRIVE = "drive"          # real devices; requires live mode + confirmation upstream
-
-
-_GUIDE_KINDS = {"point", "say", "done", "wait"}
 
 
 def mode_allows(mode: ActuationMode, action: Action) -> bool:
@@ -130,21 +640,69 @@ def mode_allows(mode: ActuationMode, action: Action) -> bool:
     return True  # DRIVE: credential/hard-rule/confirms still apply via classify()
 
 
-def classify(action: Action) -> tuple[Risk, GateDecision, str]:
+def _blocked(reason: str) -> tuple[Risk, GateDecision, str]:
+    return Risk.DESTRUCTIVE, GateDecision.BLOCK, reason
+
+
+def classify(action: Action, guard: DomainGuard | None = None) -> tuple[Risk, GateDecision, str]:
+    if not isinstance(action, Action):
+        return _blocked("fail-closed: action must be an Action")
+    if not isinstance(action.kind, str):
+        return _blocked("fail-closed: action kind missing or not a string")
+    if not isinstance(action.text, str):
+        return _blocked("fail-closed: action text must be a string")
+    if not isinstance(action.target, str):
+        return _blocked("fail-closed: action target must be a string")
+    kind = _fold(action.kind).strip()
+    if not kind:
+        return _blocked("fail-closed: action kind is empty")
+    if kind not in _ACTION_RISK:
+        return _blocked(f"fail-closed: unsupported action kind {kind!r}")
+    if kind in _TEXT_REQUIRED_KINDS and not action.text.strip():
+        return _blocked("fail-closed: empty action text")
+    if kind == "api" and not action.text.strip() and not action.target.strip():
+        return _blocked("fail-closed: empty action text")
+
     low = _normalise(action.text)
     for pat in _HARD_BLOCK:
         if pat.search(low):
-            return Risk.DESTRUCTIVE, GateDecision.BLOCK, f"hard rule: {pat.pattern}"
+            return _blocked(f"hard rule: {pat.pattern}")
     shell_reason = destructive_shell_reason(action.text)
     if shell_reason is not None:
-        return Risk.DESTRUCTIVE, GateDecision.BLOCK, shell_reason
-    if action.kind == "type" and is_credential_text(action.text):
-        return Risk.DESTRUCTIVE, GateDecision.BLOCK, "credential text is never typed by an agent"
+        return _blocked(shell_reason)
+    injection_reason = command_injection_reason(action.text)
+    if injection_reason is not None:
+        return _blocked(injection_reason)
+    traversal = path_traversal_reason(action.text) or path_traversal_reason(action.target)
+    if traversal is not None:
+        return _blocked(traversal)
+    secret_reason = secret_value_reason(action.text) or secret_value_reason(action.target)
+    if secret_reason is not None:
+        return _blocked(secret_reason)
+    exfil_reason = secret_exfiltration_reason(action.text) or secret_exfiltration_reason(
+        action.target
+    )
+    if exfil_reason is not None:
+        return _blocked(exfil_reason)
+    if kind in _INPUT_KINDS and is_credential_text(action.text):
+        reason = (
+            "credential text is never typed by an agent"
+            if kind == "type" else "credential text is never typed or sent by an agent"
+        )
+        return _blocked(reason)
+    domain_reason = domain_guard_reason(action.target, guard) or domain_guard_reason(
+        action.text, guard
+    )
+    if domain_reason is not None:
+        return _blocked(domain_reason)
     if any(w in low for w in _CONFIRM_WORDS) or any(p.search(low) for p in _CONFIRM_PATTERNS):
         risk = Risk.SPEND if any(w in low for w in _SPEND_WORDS) else Risk.DESTRUCTIVE
         return risk, GateDecision.CONFIRM, "destructive/send/spend surface: human confirmation required"
-    if action.kind in ("type", "key", "script", "api") and low:
-        return Risk.WRITE, GateDecision.ALLOW, "state-changing input"
-    if action.kind == "click":
+    base = _ACTION_RISK[kind]
+    if base is Risk.READ:
+        return Risk.READ, GateDecision.ALLOW, "non-mutating observation"
+    if kind == "click":
         return Risk.WRITE, GateDecision.ALLOW, "click may change state; verifier must re-observe"
-    return Risk.READ, GateDecision.ALLOW, "non-mutating observation"
+    if kind in _INPUT_KINDS and low:
+        return Risk.WRITE, GateDecision.ALLOW, "state-changing input"
+    return Risk.WRITE, GateDecision.ALLOW, "state-changing action"

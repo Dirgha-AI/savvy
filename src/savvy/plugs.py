@@ -163,6 +163,52 @@ def _cli_hub_executor(*args, **kwargs):
     return CliHubExecutor(*args, **kwargs)
 
 
+def _vault_memory(*args, **kwargs):
+    from .vault import InMemoryVault
+
+    return InMemoryVault(*args, **kwargs)
+
+
+def _vault_file_encrypted(*args, **kwargs):
+    from .vault import EncryptedFileVault
+
+    return EncryptedFileVault(*args, **kwargs)
+def _desktop_fake(*args, **kwargs):
+    from .desktop import FakeDesktopExecutor
+
+    return FakeDesktopExecutor(*args, **kwargs)
+
+
+def _desktop_auto(*args, **kwargs):
+    from .desktop import AutoDesktopExecutor
+
+    return AutoDesktopExecutor(*args, **kwargs)
+
+
+def _desktop_windows_uia(*args, **kwargs):
+    from .desktop import WindowsUiaExecutor
+
+    return WindowsUiaExecutor(*args, **kwargs)
+
+
+def _desktop_macos_ax(*args, **kwargs):
+    from .desktop import MacosAxExecutor
+
+    return MacosAxExecutor(*args, **kwargs)
+
+
+def _desktop_linux_atspi(*args, **kwargs):
+    from .desktop import LinuxAtspiExecutor
+
+    return LinuxAtspiExecutor(*args, **kwargs)
+
+
+def _desktop_pyautogui(*args, **kwargs):
+    from .desktop import PyAutoGuiExecutor
+
+    return PyAutoGuiExecutor(*args, **kwargs)
+
+
 #: ``(kind, name, lazy factory)`` for the built-ins that exist today.
 _BUILTINS = (
     ("decider", "rules", _rules_decider),
@@ -171,6 +217,14 @@ _BUILTINS = (
     ("tts", "phonon-31m", _phonon_tts),
     ("driver", "uia", _uia_driver),
     ("exec", "cli-hub", _cli_hub_executor),
+    ("vault", "memory", _vault_memory),
+    ("vault", "file-encrypted", _vault_file_encrypted),
+    ("desktop", "auto", _desktop_auto),
+    ("desktop", "fake", _desktop_fake),
+    ("desktop", "linux-atspi", _desktop_linux_atspi),
+    ("desktop", "macos-ax", _desktop_macos_ax),
+    ("desktop", "pyautogui", _desktop_pyautogui),
+    ("desktop", "windows-uia", _desktop_windows_uia),
 )
 
 

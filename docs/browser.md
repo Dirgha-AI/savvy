@@ -81,6 +81,32 @@ any DOM call:
 - `ActuationMode.DRY_RUN` records the intended call in `planned`/`calls` without
   performing it; `BACKGROUND` and `DRIVE` perform it.
 
+### Domain guard
+
+Browser/network targets also pass `gate.DomainGuard`. The default guard blocks
+non-http(s) schemes (`file:`, `javascript:`, `data:`, ...), IP literals
+(including decimal/hex/octal IPv4 and IPv6), userinfo, non-ASCII or
+percent-encoded hosts, backslashes/control characters and internal hostnames
+such as `localhost` or cloud metadata names. For a stricter browser policy,
+pass allow/deny domain patterns to `classify`:
+
+```python
+from savvy.gate import Action, DomainGuard, classify
+
+guard = DomainGuard(allow=["example.com", "*.docs.example.org"],
+                    deny=["admin.example.com"])
+classify(Action(kind="click", text="open", target="https://www.example.com/"),
+         guard=guard)              # allow
+classify(Action(kind="click", text="open", target="https://example.com.evil.test/"),
+         guard=guard)              # block: host not in allowlist
+```
+
+Exact patterns match the domain and subdomains; `*.example.com` matches
+subdomains only; deny always wins. An explicit allow list is fail-closed
+(`allow=[]` denies everything). The guard is lexical policy, not a sandbox: it
+does not resolve DNS, follow redirects or enforce egress, so re-check redirect
+targets and keep network isolation in the deployment. See [gate.md](gate.md).
+
 ## Known limits
 
 - DOM level only: no OS-level browser control (windows, tabs, native dialogs).

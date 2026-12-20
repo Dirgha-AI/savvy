@@ -31,6 +31,7 @@ LAZY_MODULES = (
     "savvy.voice_local",
     "savvy.drivers.uia",
     "savvy.exec_cli",
+    "savvy.desktop",
 )
 
 
@@ -176,11 +177,14 @@ class DefaultRegistryTests(unittest.TestCase):
         self.assertIsInstance(reg, PlugRegistry)
         self.assertEqual(reg.describe(), {
             "decider": ["rules"],
+            "judge": ["deterministic"],
+            "desktop": ["auto", "fake", "linux-atspi", "macos-ax", "pyautogui",
+                        "windows-uia"],
             "driver": ["uia"],
             "exec": ["cli-hub"],
-            "judge": ["deterministic"],
             "stt": ["faster-whisper"],
             "tts": ["phonon-31m"],
+            "vault": ["file-encrypted", "memory"],
         })
 
     def test_default_registry_is_fresh_each_call(self):
@@ -197,6 +201,10 @@ class DefaultRegistryTests(unittest.TestCase):
 
         self.assertIsInstance(default_registry().create("judge", "deterministic"),
                               InjectionJudge)
+
+    def test_create_desktop_fake(self):
+        executor = default_registry().create("desktop", "fake")
+        self.assertTrue(executor.capabilities().available)
 
     def test_heavy_plugs_raise_with_hint_when_runtime_missing(self):
         # Simulate absence: never import the real runtime just to assert the error.
