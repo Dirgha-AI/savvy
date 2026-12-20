@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - 2026-12-19
 
+### Documentation
+
+- Reconciliation audit for the stale `feat/noca-integration` branch
+  (`docs/noca-integration-reconciliation.md`): confirms `main` already carries
+  the complete NOCA integration, byte-identical, via `d2eed3c` (#16); nothing
+  was missing or required porting.
+
 ### Added
 
 - Durable task/approval persistence (`savvy.task_persistence`): tasks, state
