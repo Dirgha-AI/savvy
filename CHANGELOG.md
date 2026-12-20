@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - 2026-12-20
 
+### Fixed
+- Browser-extension tests no longer race their own fake peer: `_http_head`
+  read the WebSocket handshake in 4 KiB chunks and silently dropped anything
+  after `\r\n\r\n`, so a first frame that arrived in the same read was
+  swallowed and the bridge (or the fake) blocked until its timeout - the
+  macOS CI failure (`ExtensionTimeout ... waiting for the extension`). It now
+  reads byte by byte, the only way to stop exactly at the header terminator on
+  a raw socket.
+
 ### Added
 - Fail-closed egress domain guard (`savvy.egress`): a per-session allowlist of
   exact hosts plus explicit `*.example.com` subdomain wildcards (a bare `*` is
