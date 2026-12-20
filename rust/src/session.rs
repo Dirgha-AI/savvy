@@ -101,6 +101,9 @@ impl Admission {
     }
 }
 
+/// Policy gate callback: `(action, state, event) -> allowed`.
+pub type GateFn<'a> = &'a dyn Fn(&str, &SessionState, &str) -> bool;
+
 /// Governed executor: disabled never runs; dry-run never runs; live runs only
 /// when the gate returns literal true.
 pub struct Worker {
@@ -113,7 +116,7 @@ impl Worker {
         action: &str,
         state: SessionState,
         event: &str,
-        gate: Option<&dyn Fn(&str, &SessionState, &str) -> bool>,
+        gate: Option<GateFn<'_>>,
         f: impl FnOnce() -> T,
     ) -> Result<Option<T>, String> {
         match self.mode.as_str() {

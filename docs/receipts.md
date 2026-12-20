@@ -329,14 +329,101 @@ pass/fail and `validate_chain` when you want every problem at once; `tests/test_
 covers both the record rules and the chain invariants (tampered line, seq gap, prev
 mismatch, invalid JSON).
 
-## 7. Trust limits
+## 7. Signed receipt v1 (RFC 8785 + Ed25519)
 
-- **Tamper-evident, not tamper-proof.** The chain detects edited, deleted, reordered or
+Receipt v1 is a separate, versioned contract in its own file (`src/savvy/receipt_v1.py`,
+`schema/receipt-v1.schema.json`). It leaves the v0 `ReceiptLog`/`verify` chain above
+untouched: a v1 verifier rejects v0 records and legacy pipe hashes, so a downgrade is not
+silently accepted.
+
+Each record is one canonical JSON object per line:
+
+```json
+{"v":1,"seq":0,"prev":"GENESIS","kind":"action","payload":{"status":"executed"},
+ "hash":"<64hex>","sig":{"alg":"Ed25519","key_id":"ed25519:<64hex>","value":"<128hex>"}}
+```
+
+- **Canonical bytes.** `src/savvy/jcs.py` implements RFC 8785 JSON Canonicalization
+  Scheme: UTF-16 code-unit key ordering, minimal escaping, UTF-8 output and ECMAScript
+  number formatting (`1.0` -> `1`, `1e-7` -> `1e-7`, `-0` -> `0`); NaN/Infinity and
+  unpaired surrogates are rejected.
+- **Record hash.** `hash = sha256(JCS({v, seq, prev, kind, payload}))`.
+- **Signature.** The signing preimage is domain-separated and covers the hash:
+  `b"savvy-receipt-v1\x00" + JCS({v, seq, prev, kind, payload, hash})`. The signature is
+  raw Ed25519 (64 bytes, lowercase hex). `key_id` is
+  `"ed25519:" + sha256(raw_public_key).hexdigest()`; the verifier checks that `key_id`
+  matches the supplied public key.
+- **Payload boundary.** v1 keeps the v0 forbidden-key substring filter over nested
+  payloads and adds fail-closed caps: payload must be a JSON object, depth <= 8, nodes <=
+  10,000 and canonical payload bytes <= 1 MiB. Oversized records (> 2 MiB) are rejected.
+- **Offline verification.** `verify_v1(path, verifier_or_pub)` accepts a raw 32-byte
+  public key, its 64-char hex string, or an object with a `public_key` attribute. It
+  collects every problem and rejects invalid JSON, duplicate JSON keys, trailing data,
+  non-canonical lines, schema violations, forbidden keys, sequence/prev breaks, hash
+  mismatches, `key_id` mismatches and bad signatures. `ReceiptLogV1` resumes an existing
+  file only after `verify_v1` accepts it with the signer's key.
+- **Ed25519 implementation.** `src/savvy/ed25519.py` is a stdlib-only RFC 8032
+  reference implementation checked against the RFC 8032 section 7.1 vectors. Verification
+  is normative and pure-Python. Signing with the reference implementation is **not
+  constant-time**; production signers should install the optional `receipts-ed25519`
+  extra (`cryptography>=42`), which `Ed25519Signer` uses lazily when present while core
+  imports stay stdlib-only.
+
+### Anchor hook lifecycle
+
+A signed chain still has no external proof of its length: a truncated tail looks like a
+shorter valid chain. `src/savvy/anchor.py` defines the chain-head anchor seam (no network
+calls in core):
+
+- `AnchorHead(seq, head_hash, record_count)` describes the current head; an empty chain is
+  `seq=-1`, `head_hash="GENESIS"`, `record_count=0`.
+- `AnchorHook.anchor(head) -> AnchorProof(kind, seq, head_hash, anchored_at_ms, proof)`.
+- Built-ins: `NullAnchor` (`kind="none"`, `proof={"noop": True}`), `FileAnchor` (appends
+  canonical JSONL proofs to a sidecar with an injected clock) and `CallbackAnchor`
+  (wraps a host callback for embedders/tests).
+- `ReceiptLogV1(path, signer, anchor=..., clock=..., anchor_every=N)` calls the hook after
+  every Nth committed record. `ReceiptLogV1.anchor()` validates that the proof binds the
+  current head with `verify_anchor(proof, head_hash)` and raises `AnchorError` on a hook
+  error or misbound proof **after** the record has been committed. External witnesses
+  (transparency logs, timestamping services) are documented plugs implemented outside
+  core; they must return the same `AnchorProof` shape.
+
+### Trust model and limits
+
+- **Signed, not omniscient.** v1 detects any field tamper, record splice, reorder, key-id
+  swap or wrong-key re-signing offline. Tail truncation is detected only if an anchor
+  proof for the missing head was published elsewhere.
+- **Key distribution, rotation and revocation are out of scope for v1.** A verifier is
+  given one public key; multi-key trust stores and rotation records are future work. The
+  pure-Python signer's timing is not constant-time (see above).
+- **The payload filter is still a boundary check, not encryption.** Key names are checked,
+  values are not; never place sensitive values in receipts.
+- **No network in core.** Anchor hooks are injected; `verify_v1` and `verify_anchor` work
+  offline.
+
+### Deterministic replay receipts
+
+`ReplayEngine` (`src/savvy/replay.py`) writes receipts through either `ReceiptLog` or
+`ReceiptLogV1` (both expose `append(kind, payload) -> record`). It never reads ambient
+wall-clock time or `os.urandom`: an injected `Clock` (default `FakeClock(0)`) supplies
+integer `dispatch_ms`/`clock_ms`. A trace id is taken from an explicit `trace_id` if
+given; otherwise deterministic replay with no injected RNG uses
+`sha256(JCS(workflow))[:16]`, while an injected `Rng` (or `deterministic=False` with the
+default `SystemRng`) supplies `rng.randbytes(8).hex()`. Payloads carry `trace_id`,
+`workflow_sha256`, `step`, `status`, `kind`, `command_sha256`, `verified`,
+`identity_ok`, `readback_ok`, `reason` and the legacy zeroed `timing_payload` fields;
+raw command text never enters a receipt. A `CONFIRM` step is blocked (`confirmation
+required`) unless the step carries `"approved": true`. `tests/golden/traces/` pins 50
+deterministic traces; see `tests/golden/README.md`.
+
+## 8. Trust limits (v0)
+
+- **Tamper-evident, not tamper-proof.** The v0 chain detects edited, deleted, reordered or
   spliced records. It does not stop someone who can rewrite the whole file from
-  recomputing every hash, because nothing is signed.
-- **Unsigned by default.** Neither `receipts.py` nor `receipts.rs` signs records; there is
-  no key material in the receipt path. If you need authenticity, sign the file or its
-  final hash with your own key outside Savvy.
+  recomputing every hash, because nothing is signed; use receipt v1 when authenticity is
+  required.
+- **Unsigned by default in v0.** Neither `receipts.py` nor `receipts.rs` signs v0
+  records; there is no key material in the v0 receipt path.
 - **The payload filter is a boundary check, not encryption.** It inspects key names
   (Python, bounded recursive walk) or the serialized payload text (Rust). Values are
   neither inspected nor encrypted: a secret placed under an innocent key
@@ -345,3 +432,6 @@ mismatch, invalid JSON).
 - **`verify` checks the chain, not the shape.** It does not enforce the schema or the
   payload filter; run `validate_chain` for that. The Rust `open` also trusts the last line
   of an existing file when resuming, so verify first.
+- **Rust parity status.** Receipt v1 (JCS + Ed25519 + signed chain) is currently
+  Python-normative; Rust parity for v1 contracts and vectors is tracked as a follow-up.
+  The v0 canonical hash contract remains cross-core.

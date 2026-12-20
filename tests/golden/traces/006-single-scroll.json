@@ -1,0 +1,37 @@
+{
+  "clock_ticks": [
+    0,
+    10
+  ],
+  "executor_script": [
+    {
+      "result": "ok"
+    }
+  ],
+  "expected": {
+    "failed_at": null,
+    "ok": true,
+    "receipt_hashes": [
+      "7e34d3659cc10f935daf1a49086e5ba6903cd2ac8c3253a36811cfa251eadf14"
+    ],
+    "receipt_sha256": "78db5c414594a7642c9f32b091912d88cb87159011feec34a1a9346e2f64fe9d",
+    "result_sha256": "19f6ee567ac2e24dbc22d9f7c61a5b54fab62eda25e403483e9c7ea5928220e8",
+    "steps": 1,
+    "succeeded": 1
+  },
+  "seed": 42,
+  "trace_id": "006-single-scroll",
+  "verifier_script": [
+    true
+  ],
+  "workflow": {
+    "steps": [
+      {
+        "kind": "scroll",
+        "target": "down",
+        "text": ""
+      }
+    ],
+    "version": 1
+  }
+}

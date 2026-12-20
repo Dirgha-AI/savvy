@@ -17,7 +17,7 @@ instead of degrading it, and credentials are never part of model-visible state.
 
 Paths below are relative to the repository root. Sibling documents:
 [quickstart](quickstart.md), [plugs](plugs.md), [devices](devices.md),
-[browser](browser.md), [receipts](receipts.md),
+[browser](browser.md), [receipts](receipts.md), [overlay](overlay.md),
 [identity and read-back](identity-and-readback.md), [testing](testing.md),
 [packaging](packaging.md), [prior art](prior-art.md).
 
@@ -30,7 +30,7 @@ Paths below are relative to the repository root. Sibling documents:
 | `rust/src/` | Rust core library and CLI binary |
 | `rust/tests/` | Rust integration, parity, fuzz, security and performance tests |
 | `tests/` | Python unittest suite, fixtures and `tests/integration/` contract test |
-| `schema/` | Published JSON contracts (`receipt.schema.json`) |
+| `schema/` | Published JSON contracts (`receipt.schema.json`, `receipt-v1.schema.json`) |
 | `scripts/` | Release, SBOM, dataset, evaluation, acceptance and demo scripts |
 | `modal/` | Modal GPU jobs (grounding evaluation, LoRA training, EnvRisk harness) and receipts |
 | `datasets/` | Dataset cards, risk-v0 data split and risk-v1 pilot files |
@@ -54,22 +54,26 @@ Paths below are relative to the repository root. Sibling documents:
 | Approval | `rust/src/approval.rs` | `src/savvy/approval.py` | Out-of-band approval tokens bound to the canonical action hash, expiry and single-use nonce; host-side authority and hardened prompt. | The model cannot mint, replay or retarget an approval; only a `human` source may grant. |
 | Policy | - | `src/savvy/policy_manifest.py` | Versioned declarative policy manifests, digest check, fail-closed evaluation with fixed precedence. | Default is always deny; malformed manifests fail closed. |
 | Session | `rust/src/session.rs`, `rust/src/session_log.rs` | `src/savvy/session.py`, `src/savvy/config.py` | Enum-only state machine, governed worker, admission bound, fail-closed configuration; durable hash-chained session log in Rust. | State holds fixed states and event codes only; side effects run only after the policy gate returns literal `True`. |
-| Receipts | `rust/src/receipts.rs`, `rust/src/sha256.rs` | `src/savvy/receipts.py`, `src/savvy/receipt_schema.py` | Append-only hash-chained JSONL (seq/prev/hash, canonical JSON), forbidden-key rejection, chain verification, trajectory-to-replay-workflow compiler. | Media and secrets are rejected at the boundary, never redacted after; `schema/receipt.schema.json` is the published contract. |
-| Replay | `rust/src/receipts.rs` (`compile_workflow`) | `src/savvy/replay.py` | Deterministic replay of compiled workflows: gate, execute through an injected executor, verify, receipt; stop at the first failure. | No model is consulted; raw command text never enters a receipt, only its SHA-256. |
+| Receipts (v0) | `rust/src/receipts.rs`, `rust/src/sha256.rs` | `src/savvy/receipts.py`, `src/savvy/receipt_schema.py` | Append-only hash-chained JSONL (seq/prev/hash, canonical JSON), forbidden-key rejection, chain verification, trajectory-to-replay-workflow compiler. | Media and secrets are rejected at the boundary, never redacted after; `schema/receipt.schema.json` is the published contract. |
+| Receipts v1 | - (Rust parity follow-up) | `src/savvy/jcs.py`, `src/savvy/ed25519.py`, `src/savvy/receipt_v1.py`, `src/savvy/anchor.py` | RFC 8785 canonical bytes, per-record Ed25519 signatures with key ids, versioned schema, frozen vectors, offline verification, injectable chain-head anchor hook. | Tamper on any field/byte is rejected offline; `schema/receipt-v1.schema.json` is the frozen contract; no network in core. |
+| Replay | `rust/src/receipts.rs` (`compile_workflow`) | `src/savvy/replay.py`, `src/savvy/clock.py`, `src/savvy/golden.py` | Deterministic replay of compiled workflows: gate, execute through an injected executor, verify, receipt; stop at the first failure; injected clock/RNG and 50 golden traces. | No model is consulted; no ambient wall-clock/RNG in the chain; raw command text never enters a receipt, only its SHA-256; `CONFIRM` blocks unless explicitly approved. |
 | Devices / executors | `rust/src/devices.rs`, `rust/src/executor.rs` | `src/savvy/devices.py`, `src/savvy/phone_session.py` | Device kinds, macro-neutral steps, normalized 0-1000 coordinates, `PhoneAction` rendering, typed handover outcomes, round-0 routing, phone session loop; execution is an injected trait. | The device layer maps and renders only; it executes nothing itself. |
 | Planner / providers | `rust/src/providers.rs`, `rust/src/instant.rs` | `src/savvy/planner.py`, `src/savvy/providers.py` | Streamed planner over an injected `Transport`; OpenAI-compatible SSE adapter without vendor SDKs; `vendor:model` and decider spec parsing; instant local command mapping. | Core parses specs only; a transport error or an empty plan becomes `PlannerError`. |
 | Actuator | `rust/src/executor.rs` (execution plug) | `src/savvy/actuator.py` | Wires the ladder for one step: classify, mode check, live identity gate, verify pointer, render command, read-back preflight, dispatch, post-write read-back, receipt. | It never re-implements a rung; dry-run plans, guide only speaks, background/drive dispatch only what the gate and mode allowed; a live write is `executed` only when its read-back succeeded. |
+| Desktop executor | - | `src/savvy/desktop.py` | Injectable `DesktopExecutor` plug (capabilities, observe/locate/act, readback hook), honest optional-dependency probes for Windows UIA, macOS AX, Linux AT-SPI and pyautogui, deterministic fake backend, gated `DesktopRunner` with receipts and dry-run/live diff. | Unavailable backends report a reason and raise; dry-run and live runs produce the same action sequence and differ only in dispatch. |
 | Verifier / identity / read-back | `rust/src/verify.rs` | `src/savvy/click_verify.py`, `src/savvy/gui_actor_verify.py`, `src/savvy/identity_gate.py`, `src/savvy/readback.py` | Pre-action check that a grounded point is the intended control: geometric verifier, model-verifier seam, composite; GUI-Actor-style click guard fails closed for mutating clicks; before-click identity gate compares planned window/element context with fresh evidence; write read-back polls post-dispatch state with injected clock/sleeper. | Fails closed when no verifier accepts, when evidence is stale/wrong-window/missing/disabled/changed/moved/ambiguous, or when read-back mismatches/times out/errors; verdicts are pure functions of their inputs and evidence is hash-only. |
 | Perception / locate | `rust/src/perception.rs` | `src/savvy/perception.py`, `src/savvy/locate.py`, `src/savvy/observe.py` | Changed-region frame diffing with own-surface exclusion; fusion of accessibility, DOM and pixel channels into one numbered element table; one observation pass with window identity, frame SHA-256, monotonic seq and capture clock. | Only changed, non-excluded blocks are candidates to leave the device; fusion is deterministic, so the same rows always produce the same refs. |
 | Drivers | - | `src/savvy/drivers/`, `src/savvy/browser_dom.py`, `src/savvy/browser_cdp.py`, `src/savvy/browser_extension.py`, `src/savvy/browser_device.py` | OS, browser and phone backends over injected transports: Windows UIA, macOS AX, Linux AT-SPI, DOM snapshot, CDP transport, extension bridge, WebDriverAgent HTTP, Android ADB, PowerShell screen capture. | Fail closed: errors become `[]` plus `last_error` or a typed error, never a partial result; perception drivers never click or type on their own. |
-| Voice | `rust/src/voice.rs` | `src/savvy/voice.py`, `src/savvy/voice_backends.py`, `src/savvy/voice_local.py`, `src/savvy/voice_sherpa.py`, `src/savvy/voice_loop.py`, `src/savvy/voice_realtime.py`, `src/savvy/audio_win.py`, `src/savvy/dictation.py` | Backend registry with licence metadata; lazy on-device STT/TTS/wake backends; dependency-injected STT -> decider -> planner -> TTS loop with barge-in; duplex provider records; Windows microphone capture; dictation sinks. | Nothing heavy is imported at module load; a missing runtime raises an error naming the extra, and a raising backend never advances the session. |
+| Voice | `rust/src/voice.rs` | `src/savvy/voice.py`, `src/savvy/voice_backends.py`, `src/savvy/voice_local.py`, `src/savvy/voice_sherpa.py`, `src/savvy/voice_loop.py`, `src/savvy/voice_offline.py`, `src/savvy/voice_realtime.py`, `src/savvy/audio_win.py`, `src/savvy/dictation.py` | Backend registry with licence metadata; lazy on-device STT/TTS/wake backends; dependency-injected STT -> decider -> planner -> TTS loop with barge-in; offline wake -> VAD -> streaming STT -> read-back loop with a state machine and latency tracking; duplex provider records; Windows microphone capture; dictation sinks. | Nothing heavy is imported at module load; a missing runtime raises an error naming the extra, and a raising backend never advances the session. |
 | Memory | - | `src/savvy/memory.py` | Tenant-scoped notes that survive the session and compaction. | Notes are scoped by task id and sensitive text is refused, not stored redacted; exports carry notes only, never media. |
 | Skills | - | `src/savvy/skills.py`, `src/savvy/skill_conformance.py` | Discovery, frontmatter parsing and intent matching for `SKILL.md` directories; conformance-gated skill registry. | Loading one skill is fail-closed; bulk discovery is fail-soft and skips malformed skills; a skill is exposed only after its conformance task passes. |
 | Macros | - | `src/savvy/macros.py` | Named app workflows made of macro steps, validation, routing, success statistics, stable JSON persistence, replay planning. | Executes nothing itself. |
 | App map | - | `src/savvy/app_map.py` | Per-app operation map (open a page, search, complete a booking) with round-0 routing before any vision call and mining from recorded sequences. | Executes nothing itself; operations persist as stable JSON. |
 | Privacy | - | `src/savvy/privacy.py` | Identifier redaction (e-mail, card, phone, Aadhaar, PAN, OTP, secret assignments) before text is stored or logged. | Fixed order so the most specific pattern wins; redaction is idempotent. |
+| Overlay / HUD | - | `src/savvy/overlay.py`, `shell/overlay.html` | Loopback-only HTML/canvas HUD with status, current step, action highlight and accessible approval prompt; pluggable pending-approval store; receipt-backed decisions; capture exclusion via `OverlayWindow`. | Loopback binding only; only `human` input can approve; overlay bounds are masked from observation frames/diffs/elements and recorded in metadata. |
 | Env risk | `rust/src/sha256.rs` (hashing only) | `src/savvy/envrisk.py`, `src/savvy/envrisk_runner.py` | Consequence-grounded effect detection: snapshot a sandbox, diff before/after, turn effects into gate labels; bounded episode runner. | Stdlib-only and VM-free; labels come from observed effects, not opinion. |
 | Conformance | - | `src/savvy/conformance.py` | Runs sealed task directories: baseline program, broken control, evaluator subprocess with an allowlisted environment. | A non-conformant task is never run; the evaluator runs without a shell and with keys/tokens dropped. |
+| Benchmark harness | - | `src/savvy/benchmark.py` | JSONL/JSON task packs, fixture browser/phone/desktop executors, selector-free replay, per-task scoring and a baseline regression gate. | Plans replay twice and must agree; a task passes only on the expected final state; receipts hold ids, digests and reason codes only. |
 | MCP server | `rust/src/main.rs`, `rust/src/mcp_tools.rs` | `src/savvy/mcp_server.py` | Newline-delimited JSON-RPC stdio server: `initialize`, `tools/list`, `tools/call` for dry-run tools. | No tool executes an action; every reply is one JSON-RPC line and over-long request lines are rejected (`MCP_MAX_LINE`). |
 | MCP client | - | `src/savvy/mcp_client.py` | Consumes other MCP servers over newline-delimited JSON-RPC through a one-method transport plug (stdio child process or test fake). | Malformed JSON, mismatched ids, JSON-RPC errors and tool errors raise `McpError`, never a silent `None`. |
 | Exec | `rust/src/main.rs` (CLI) | `src/savvy/exec_cli.py`, `src/savvy/exec_terminal.py` | Command execution rungs: generated CLI as a device, terminal commands, and the CLI entry point. | argv lists only, never a shell; the gate classifies before spawn; sanitized env with `PYTHONPATH` stripped; bounded timeout. |
@@ -214,6 +218,30 @@ Notes:
   exactly one factory or raises `KeyError`, and loads third-party entry points from the
   `savvy.plug.<kind>` group. See [plugs.md](plugs.md).
 
+## Desktop executor (S1)
+
+`src/savvy/desktop.py` is the injectable desktop control seam. A
+`DesktopExecutor` reports `DesktopCapabilities` and exposes `observe`,
+`locate`, `act` and `readback` (with a `readback_hook(action, executor)`
+override). Optional runtimes are imported lazily: `probe_desktop` /
+`probe_all` check `pywinauto` on Windows, `pyobjc` ApplicationServices on
+macOS, AT-SPI plus display on Linux, and `pyautogui` as the pixel fallback.
+Missing libraries, wrong platforms and missing displays are reported as
+`available=False` with a reason, and every method raises `DesktopUnavailable`
+instead of pretending to work. `AutoDesktopExecutor` picks the first
+available accessibility adapter and falls back to pyautogui; the deterministic
+`FakeDesktopExecutor` covers tests without an OS.
+
+`DesktopRunner` gates each `DesktopAction` (`click`, `type`, `key`, `scroll`,
+`drag`, `wait`, `observe`, `locate`, `readback`), writes `desktop.step` and
+`desktop.task` receipts (action hashes and fixed fields only), triggers the
+read-back hook after live writes, and fails closed on blocked, missing-target
+or failed-read-back steps. **Dry-run invariant:** the same task run in
+dry-run and live mode produces the same canonical action list; only dispatch
+and the receipt status differ (`diff_dry_live`). The 15-task fixture suite
+(`tests/fixtures/desktop_tasks.json`) passes on the fake backend in both
+modes; live VM acceptance on Windows/macOS/Linux remains the open S1 gate.
+
 ## Receipts, replay and schema
 
 - A receipt log is append-only JSONL. Each record has `seq`, `prev`, `kind`, `payload`
@@ -232,11 +260,34 @@ Notes:
 - `compile_workflow(events)` keeps only steps with `executed=True` and `verified=True`
   and counts the dropped ones. `ReplayEngine` in `src/savvy/replay.py` gates, executes,
   verifies and receipts each step through an injected executor and stops on the first
-  failure; `model_calls` is always zero.
-- `schema/receipt.schema.json` (JSON Schema draft 2020-12) requires exactly the five
-  fields. `src/savvy/receipt_schema.py` validates single records and collects every
-  chain problem with line numbers.
-- Details, snippets and trust limits are in [receipts.md](receipts.md).
+  failure; `model_calls` is always zero. A `CONFIRM` step is blocked unless the step has
+  `"approved": true`.
+- **Receipt v1** is a separate signed contract (`src/savvy/receipt_v1.py`,
+  `schema/receipt-v1.schema.json`): each record is one canonical RFC 8785 JSON line with
+  `v=1`, `seq`, `prev`, `kind`, `payload`, `hash` and an Ed25519 `sig` (`alg`, `key_id`,
+  `value`). `hash = sha256(JCS({v,seq,prev,kind,payload}))`; the signature covers
+  `b"savvy-receipt-v1\x00" + JCS({v,seq,prev,kind,payload,hash})`.
+  `src/savvy/jcs.py` is stdlib RFC 8785; `src/savvy/ed25519.py` is a pure-Python RFC 8032
+  reference verifier/signer (optional `receipts-ed25519` extra for constant-time signing).
+  `ReceiptLogV1` resumes only after `verify_v1` accepts the existing chain; `verify_v1`
+  rejects legacy pipe/v0 downgrades, duplicate keys, trailing data, non-canonical lines
+  and any field tamper offline.
+- **Anchor hook.** `src/savvy/anchor.py` defines `AnchorHead`, `AnchorProof` and
+  `AnchorHook` with `NullAnchor`, `FileAnchor` and `CallbackAnchor`. `ReceiptLogV1.anchor()`
+  (and `anchor_every=N` after every Nth append) validates that the hook's proof binds the
+  current head; hook errors raise `AnchorError` after the record commit. No network calls
+  in core; external witnesses are plugs.
+- **Deterministic replay.** `ReplayEngine` takes injected `Clock`/`Rng` seams from
+  `src/savvy/clock.py` (default `FakeClock(0)`/`SeededRng(0)`), records integer
+  `dispatch_ms`/`clock_ms` plus `trace_id` and `workflow_sha256`, and never reads ambient
+  wall-clock time or `os.urandom`. `ReplayResult.to_dict()` is stable JCS-hashable JSON.
+  `src/savvy/golden.py` and `tests/golden/traces/` pin 50 deterministic traces checked by
+  `tests/test_replay_golden.py`.
+- `schema/receipt.schema.json` (JSON Schema draft 2020-12) requires exactly the five v0
+  fields; `src/savvy/receipt_schema.py` validates single records and collects every chain
+  problem with line numbers. `schema/receipt-v1.schema.json` freezes the signed v1 record.
+- Details, snippets and trust limits are in [receipts.md](receipts.md); golden trace
+  format is in `tests/golden/README.md`.
 
 ## Devices and channels
 
@@ -248,9 +299,9 @@ and a sanitized `cli-hub` command builder. It maps and renders; it executes noth
 
 | Channel | Perception | Actuation | Status |
 |---|---|---|---|
-| Windows desktop | `drivers/uia.py` (read-only UIA tree via PowerShell), `drivers/screen_win.py` (PowerShell capture, changed regions) | `Actuator` + injected executor; `scripts/drive_demo.py` contains a pid-scoped UIA text executor used for the Notepad drive demo | Driver in-tree; general executor is a plug |
-| macOS desktop | `drivers/ax.py` (AX dump parser and `FakeAxTransport`), live JXA smoke in `scripts/ax_smoke.py` | Injected executor | Driver in-tree; live acceptance pending on runner |
-| Linux desktop | `drivers/atspi.py` (AT-SPI dump parser and `FakeAtspiTransport`), live smoke in `scripts/atspi_smoke.py` + GTK fixture | Injected executor | Driver in-tree; headless acceptance script and CI job exist |
+| Windows desktop | `drivers/uia.py` (read-only UIA tree via PowerShell), `drivers/screen_win.py` (PowerShell capture, changed regions) | `desktop.py` `WindowsUiaExecutor` (optional `pywinauto` probe) behind `DesktopExecutor`; `Actuator` + injected executor for scripted steps | Adapter and fake backend tested; live VM acceptance pending |
+| macOS desktop | `drivers/ax.py` (AX dump parser and `FakeAxTransport`), live JXA smoke in `scripts/ax_smoke.py` | `desktop.py` `MacosAxExecutor` (optional `pyobjc` probe) behind `DesktopExecutor` | Adapter and fake backend tested; live VM acceptance pending |
+| Linux desktop | `drivers/atspi.py` (AT-SPI dump parser and `FakeAtspiTransport`), live smoke in `scripts/atspi_smoke.py` + GTK fixture | `desktop.py` `LinuxAtspiExecutor` (AT-SPI probe) behind `DesktopExecutor`; `PyAutoGuiExecutor` pixel fallback | Adapter and fake backend tested; headless acceptance script and CI job exist |
 | Android phone | `drivers/android.py` (`AndroidDriver` over injected `AdbRunner`) | `AdbExecutor` in Rust; ADB action rendering in both cores | Mapping and bounded ADB runner exist; device executor plug and emulator run pending |
 | iOS phone | `drivers/wda.py` (`WdaClient` over injected `HttpTransport`) | WDA HTTP actions from normalized coordinates | Client in-tree; executor plug pending |
 | Browser | `browser_dom.py` (`DomDriver`), `browser_cdp.py` (`CdpTransport`), `browser_extension.py` (`ExtensionBridge`) | `browser_device.py` (`BrowserDevice`) gate-first device | DOM driver, stdlib CDP transport and optional extension bridge in-tree |
@@ -279,6 +330,13 @@ principles are in [devices.md](devices.md).
   backends, a raising backend rolls the session back and increments `errors`, and
   `BargeInMonitor` decides whether a partial transcript interrupts playback (`ignore`,
   `wait`, `barge`) from pure inputs. A barge-in only ever stops TTS playback.
+- `src/savvy/voice_offline.py` runs the fully offline loop behind injectable adapters:
+  wake word -> VAD -> streaming STT partials -> action -> TTS read-back, with an
+  `idle`/`listening`/`thinking`/`speaking`/`interrupted` state machine, an injected
+  `Clock`, p50 first-partial latency tracking, and barge-in that stops playback, drops
+  queued utterances and calls the `cancel_action` hook. `EnergyVAD` is the stdlib VAD;
+  `load_local_adapter` lazily imports on-device adapters only (`savvy.voice_local`),
+  and the null adapters report a missing backend honestly instead of faking one.
 - `src/savvy/voice_realtime.py` models duplex providers as data records (`openrouter`,
   `openai-realtime`, `gemini-live`, `localhost-moshi`) with API keys read from the
   environment by name only; `DuplexSession` is a protocol and `open_session` requires an
@@ -363,19 +421,22 @@ asserted: each table row points at a receipt in `modal/receipts/` or `datasets/`
 | Decider judgments stay bounded; remote replies fail closed | `rust/src/decider.rs`, `tests/test_decider_remote.py`, `tests/test_calibration.py` |
 | Session state is enum-only; side effects gated | `rust/src/session.rs`, `rust/tests/approval.rs`, `tests/test_e2e_dryrun.py`, `tests/test_voice_loop.py`, `tests/test_approval.py` |
 | Receipts are chained, reject media/secrets, compile to replay, and verify across cores | `rust/src/receipts.rs`, `rust/src/sha256.rs`, `tests/test_receipt_schema.py`, `tests/test_receipts_nested.py`, `tests/test_receipts_crosscore.py`, `tests/fixtures/rust-receipt.jsonl` |
+| Receipt v1 tamper rejection offline; JCS and Ed25519 frozen vectors; anchors bind head | `tests/test_jcs.py`, `tests/test_ed25519.py`, `tests/test_receipt_v1.py`, `tests/test_anchor.py`, `tests/fixtures/{jcs,ed25519,receipt_v1}_vectors.json`, `schema/receipt-v1.schema.json` |
+| Deterministic replay yields byte-identical hash chains across 50 golden traces | `tests/test_clock.py`, `tests/test_replay.py`, `tests/test_replay_golden.py`, `tests/golden/traces/` |
 | Devices render normalized commands and execute nothing themselves | `rust/src/devices.rs`, `rust/src/executor.rs`, `tests/test_devices.py` |
 | Planner streams lines and fails closed | `tests/test_planner.py`, `rust/src/providers.rs` |
 | Actuator ladder order and denial paths | `tests/test_actuator.py`, `tests/test_e2e_dryrun.py` |
 | Verifier fails closed on unverified points; cross-core parity | `rust/src/verify.rs`, `rust/tests/verify_crosscore.rs`, `tests/test_verify_layer.py`, `tests/test_gui_actor_verify.py` |
 | Perception excludes own surface; fusion is deterministic | `rust/src/perception.rs`, `tests/test_locate.py`, `tests/test_screen_win.py` |
 | Drivers never raise and never click on their own | `tests/test_uia.py`, `tests/test_drivers_ax.py`, `tests/test_drivers_atspi.py`, `tests/test_browser_dom.py`, `tests/test_browser_cdp.py`, `tests/test_browser_extension.py`, `tests/test_wda.py`, `tests/test_android.py` |
-| Voice backends are lazy and the loop fails closed | `tests/test_voice_backends.py`, `tests/test_voice_local.py`, `tests/test_voice_loop.py`, `tests/test_voice_sherpa.py`, `tests/test_voice_realtime.py` |
+| Voice backends are lazy and the loop fails closed | `tests/test_voice_backends.py`, `tests/test_voice_local.py`, `tests/test_voice_loop.py`, `tests/test_voice_offline.py`, `tests/test_voice_sherpa.py`, `tests/test_voice_realtime.py` |
 | Memory is tenant-scoped and refuses sensitive text | `tests/test_memory.py` |
 | Skills load strictly one at a time, leniently in bulk | `tests/test_skills.py`, `tests/test_skill_conformance.py` |
 | Macros and app map persist and execute nothing | `tests/test_macros.py`, `tests/test_app_map.py` |
 | Privacy redaction is ordered and idempotent | `tests/test_privacy.py` |
 | Env-risk labels come from observed effects | `tests/test_envrisk.py`, `tests/test_envrisk_runner.py` |
 | Conformance requires baseline pass and broken-control failure | `tests/test_conformance.py` |
+| Benchmark replay is deterministic and the regression gate fails closed | `tests/test_benchmark.py` |
 | MCP server contract: initialize, list, call, dry-run only | `tests/integration/mcp_contract.py`, `rust/tests/mcp_tools.rs`, `rust/tests/cli_contract.rs` |
 | MCP client raises on malformed or error replies | `tests/test_mcp_client.py`, `tests/test_mcp_cross.py` |
 | Exec runs argv only, gated, sanitized, bounded | `tests/test_exec_cli.py`, `tests/test_exec_terminal.py` |

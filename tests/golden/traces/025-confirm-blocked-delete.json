@@ -1,0 +1,37 @@
+{
+  "clock_ticks": [
+    0,
+    10
+  ],
+  "executor_script": [
+    {
+      "result": "ok"
+    }
+  ],
+  "expected": {
+    "failed_at": 0,
+    "ok": false,
+    "receipt_hashes": [
+      "8223500deed7de7799638ce7ea32be4f027dcf4b3ae7547e90a94db415921d35"
+    ],
+    "receipt_sha256": "ce7b2447c63fa7ab1b68ad5b3058da68177596ac5a5b0fe5a06c66653018b372",
+    "result_sha256": "59004e40f3f99f6cb4bc1367d93a0766423f6846893840c14f0c72b55dfb1f43",
+    "steps": 1,
+    "succeeded": 0
+  },
+  "seed": 42,
+  "trace_id": "025-confirm-blocked-delete",
+  "verifier_script": [
+    true
+  ],
+  "workflow": {
+    "steps": [
+      {
+        "kind": "click",
+        "target": "element",
+        "text": "delete file"
+      }
+    ],
+    "version": 1
+  }
+}

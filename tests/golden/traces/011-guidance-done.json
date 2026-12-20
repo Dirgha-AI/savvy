@@ -1,0 +1,37 @@
+{
+  "clock_ticks": [
+    0,
+    10
+  ],
+  "executor_script": [
+    {
+      "result": "ok"
+    }
+  ],
+  "expected": {
+    "failed_at": null,
+    "ok": true,
+    "receipt_hashes": [
+      "1e69f222ece820e1d04e13c35ed93892536c06752133de78a67e8d35cc56d5a6"
+    ],
+    "receipt_sha256": "8ff4316b5c840cd34de7dc5bd472ebc883d871eb8989c0cd245d1440079812c2",
+    "result_sha256": "44f140a71143cdefa475d56e83b46f325f1d9f73d49c928e46652941846e1729",
+    "steps": 1,
+    "succeeded": 1
+  },
+  "seed": 42,
+  "trace_id": "011-guidance-done",
+  "verifier_script": [
+    true
+  ],
+  "workflow": {
+    "steps": [
+      {
+        "kind": "done",
+        "target": "",
+        "text": ""
+      }
+    ],
+    "version": 1
+  }
+}
