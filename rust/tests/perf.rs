@@ -46,7 +46,7 @@ fn perf_grammar_parse_line() {
 }
 
 /// 2. Frame diff: 1920x1080 single-channel, block=64, one changed pixel,
-/// averaged over 5 frames.
+///    averaged over 5 frames.
 #[test]
 fn perf_changed_regions_1080p() {
     const W: usize = 1920;
