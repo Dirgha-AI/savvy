@@ -59,6 +59,9 @@ savvy task respond --task-id t1 --request-id req-1 "report.csv"
 savvy task events --task-id t1 --after 1
 savvy task screenshots --task-id t1
 savvy task screenshots --task-id t1 --capture   # fails closed unless adapter supports capture
+savvy task action --task-id t1 --json '{"kind":"read","target":"title"}'
+savvy task action --task-id t1 --adapter actuator \\
+    --json '{"kind":"click","text":"save"}' --approval-id ap-...  # live ladder
 savvy task stop --task-id t1
 savvy task serve --token-file ~/.savvy/task/token --port 0
 ```
@@ -166,6 +169,32 @@ Approvals are process-local host capabilities: restarting the service drops
 the secret and existing ids fail closed (`approval_denied`). Use the running
 server mode for multi-request approval flows.
 
+`ActuatorTaskAdapter` enforces the same rules when it is driven directly
+(without the service): it re-runs `gate.classify`, refuses a mutating action
+without approval, and consumes an `approval_id` through its own
+`ApprovalAuthority` + `approvals` mapper. When it is driven by `TaskService`,
+`approved=True` means the service already verified and consumed a token bound
+to the exact action hash; the adapter does not consume it a second time.
+
+## Adapter selection
+
+`savvy task action --adapter dry-run|actuator` selects the adapter for one
+**in-process** action. The default is `dry-run`. `actuator` uses the live
+`ActuationMode.DRIVE` ladder and refuses a write before dispatch unless an
+`approval_id` is supplied. Core injects no `DeviceExecutor`, so an approved
+write through the CLI fails closed with `executor_unavailable`; an embedding
+product injects an executor (and, for grounded writes, an `ActuatorTarget`
+resolver) when it builds `ActuatorTaskAdapter`. The loopback HTTP API is
+unchanged and rejects per-request adapter selection with `invalid_action`.
+
+Each action appends `action.started`, then one terminal `action.result` with
+`status` (`executed`/`failed`/`blocked`/`needs_approval`) and `outcome`
+(`succeeded`/`failed`/`blocked`/`approval_required`). A gate block is
+`action.blocked` and never emits `action.started`. Read-back/identity evidence
+is included when the actuator ladder produced it. The adapter writes one
+`task.actuator` receipt per action (hash-only), in addition to the service's
+`task.action` receipt.
+
 ## Screenshots as receipt artifacts
 
 `capture_screenshot` asks the injected adapter for bytes, stores them with
@@ -179,8 +208,10 @@ appends a `task.artifact` receipt (`artifact_sha256`, `artifact_size`,
 
 - **Default adapter is dry-run.** Without an injected `TaskAdapter`,
   `TaskService` wraps `Actuator(..., mode=DRY_RUN)`: actions are gated and
-  planned/receipted but never dispatched. There is no live screen control in
-  core.
+  planned/receipted but never dispatched. `--adapter actuator` selects the
+  live ladder, but core injects no `DeviceExecutor` and no grounded target, so
+  approved writes fail closed (`executor_unavailable` or `identity_failed`)
+  rather than pretending to act. There is no live screen control in core.
 - **Screenshot capture is unsupported by default.** `ActuatorTaskAdapter` and
   `NullTaskAdapter` have no `capture()`; `savvy task screenshots --capture`
   and `POST /task/screenshots` fail closed with code `screenshot_unsupported`
