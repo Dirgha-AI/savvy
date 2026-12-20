@@ -9,13 +9,16 @@ state machine over an append-only event log, exposed two ways:
 
 Both share the same in-process `TaskService` and state directory
 (`$SAVVY_TASK_STATE_DIR`, default `$SAVVY_HOME/task`, default
-`~/.savvy/task`).
+`~/.savvy/task`). Task snapshots, state transitions, the event log and
+approvals are persisted in `tasks.sqlite3` in that directory (SQLite WAL,
+mode `0600`).
 
 ## Modules
 
 | Module | Role |
 |---|---|
-| `src/savvy/task_service.py` | State machine (`pending/running/paused/stopped/failed/completed`), cancellation, event log (reuses `noca_tasks.TaskStore`), approvals via `approval.ApprovalAuthority`, actions via `gate.classify` + injected `TaskAdapter`, screenshots as receipt-referenced `ArtifactStore` artifacts |
+| `src/savvy/task_service.py` | State machine (`pending/running/paused/stopped/failed/completed`), cancellation, durable event log via `TaskPersistence`, approvals via `approval.ApprovalAuthority`, actions via `gate.classify` + injected `TaskAdapter`, screenshots as receipt-referenced `ArtifactStore` artifacts |
+| `src/savvy/task_persistence.py` | 0600 SQLite (WAL) durable store for tasks, transitions, append-only events and approvals; fail-closed validation/quarantine and bounded retention |
 | `src/savvy/task_http.py` | Loopback-only `ThreadingHTTPServer` (127.0.0.1), 0600 token-file auth with constant-time compare, request size limits, JSON errors, SSE, stdlib `TaskHttpClient` |
 | `src/savvy/task_cli.py` | `savvy task start|status|pause|resume|stop|inject|respond|events|screenshots` plus `action`, `approve`, `serve` |
 
@@ -41,9 +44,42 @@ silent no-op.
 - `pause` holds the next queued step until `resume`; an in-flight step is
   allowed to finish.
 - Events carry a monotonic per-task `seq` (0, 1, 2, ...) and are sanitized and
-  truncated by `TaskStore`. Lifecycle transitions, actions, approvals and
-  artifacts also append hash-chained receipts (`task.lifecycle`, `task.action`,
+  truncated by `TaskPersistence`. Supplying an `event_id` makes appends
+  idempotent: replaying the same id and payload returns the stored record with
+  no duplicate, while reusing an id with a different kind or payload fails with
+  `event_conflict`. Lifecycle transitions, actions, approvals and artifacts
+  also append hash-chained receipts (`task.lifecycle`, `task.action`,
   `task.approval`, `task.artifact`).
+
+## Durable state and crash recovery
+
+The state directory contains `tasks.sqlite3` (created and kept at mode `0600`,
+SQLite WAL mode) plus its `-wal`/`-shm` sidecars, the `0600` init lock, the
+receipt log and content-addressed artifacts.
+
+- **Restart reload.** When `TaskService` starts (and when `savvy task serve`
+  starts), non-terminal tasks are reloaded as `paused` with a `task.paused`
+  event (`reason_code="server_restart"`, `recovered=true`). Execution is never
+  silently resumed; the operator must explicitly `resume` the task. Terminal
+  tasks reload in their terminal state. Short-lived in-process CLI verbs open
+  the same store without performing crash recovery, preserving the existing
+  CLI contract.
+- **Fail closed.** An existing database is validated before use (SQLite
+  header, `PRAGMA integrity_check`, required tables, schema version, JSON
+  columns, state/decision values). A corrupt or partially written database is
+  moved aside as `tasks.sqlite3.corrupt-<stamp>` (with sidecars) and the
+  service raises `task_store_corrupt` (HTTP 500 / CLI exit 1); it never
+  silently starts with an empty store over a corrupt file.
+- **Retention / prune policy.** At most `max_events_per_task` events are kept
+  per task (default 10,000): on append (and explicit `prune()`) the oldest
+  events are deleted; sequence numbers are never renumbered. At most
+  `max_terminal_tasks` terminal tasks are kept (default 1,000): the oldest
+  terminal tasks and their events, transitions and approvals are removed.
+  Non-terminal tasks are never pruned. `TaskService.prune(...)` runs the same
+  policy explicitly and returns removed row counts.
+- **Multiple processes.** WAL plus `BEGIN IMMEDIATE` sequence allocation makes
+  concurrent append/update operations from two local processes safe and keeps
+  per-task `seq` monotonic and unique.
 
 ## CLI
 
@@ -61,6 +97,13 @@ savvy task screenshots --task-id t1
 savvy task screenshots --task-id t1 --capture   # fails closed unless adapter supports capture
 savvy task stop --task-id t1
 savvy task serve --token-file ~/.savvy/task/token --port 0
+```
+
+Approval decisions can also be recorded (and replayed) idempotently:
+
+```bash
+savvy task approve --task-id t1 --approval-id ap-1 --decision approved \
+  --actor operator --json '{"kind":"click","text":"save","target":"save-button"}'
 ```
 
 Common options may be given before or after the verb: `--state-dir`, `--url`,
@@ -105,7 +148,7 @@ opened. Endpoints are available under `/task/...` and `/v1/task/...`.
 | GET | `/task/screenshots` | `task_id?` | screenshot artifact list |
 | POST | `/task/screenshots` | `{task_id?, name?}` | capture one screenshot artifact |
 | POST | `/task/action` | `{task_id?, action, approval_id?}` | action outcome |
-| POST | `/task/approval` | `{task_id?, action, source?}` | host approval id |
+| POST | `/task/approval` | `{task_id?, action?, source?, approval_id?, decision?, actor?}` | host approval id or idempotent decision |
 
 Omitted `task_id` resolves to the latest task. Action outcomes map to HTTP
 status: `executed`/`dry_run` 200, `approval_required` 409, `approval_denied`
@@ -117,8 +160,8 @@ Errors are JSON `{"error": "...", "code": "..."}` with stable codes:
 `invalid_body`, `payload_too_large` (413), `length_required` (411),
 `unsupported_transfer_encoding`, `approval_required`, `approval_denied`,
 `gate_block`, `unknown_request`, `request_already_answered`,
-`unsupported_action`, `screenshot_unsupported`, `not_found`,
-`method_not_allowed`.
+`unsupported_action`, `screenshot_unsupported`, `task_store_corrupt` (500),
+`event_conflict`, `not_found`, `method_not_allowed`.
 
 ### Authentication and limits
 
@@ -161,10 +204,19 @@ Every action is classified by `savvy.gate.classify` before dispatch:
   `savvy.approval`: only `source="human"` may issue (`injected` is denied),
   and the token is bound to the exact action hash, expires, and is single-use
   (`action mismatch`, `expired`, `already used`, unknown id all deny).
+- Approvals and decisions are persisted with task id, action hash, decision,
+  actor and timestamp, and the signing secret lives in the store's `meta`
+  table, so an approval issued before a restart remains valid (and remains
+  single-use) afterwards. The decision API (`decide_approval`,
+  `POST /task/approval` with `approval_id`/`decision`, and
+  `savvy task approve --approval-id ... --decision ...`) is idempotent:
+  replaying the same decision returns the stored result without a duplicate
+  row or event. A changed action hash on the same approval id is rejected
+  (`approval_denied`), and a conflicting decision is refused.
 
-Approvals are process-local host capabilities: restarting the service drops
-the secret and existing ids fail closed (`approval_denied`). Use the running
-server mode for multi-request approval flows.
+Approval state is durable in `tasks.sqlite3`. Use the running server mode for
+multi-request approval flows; in-process CLI verbs share the same durable
+approval store.
 
 ## Screenshots as receipt artifacts
 
@@ -190,7 +242,8 @@ appends a `task.artifact` receipt (`artifact_sha256`, `artifact_size`,
   the service does not invent a plan.
 - **Cooperative cancellation.** `stop` cannot interrupt a blocking adapter call;
   adapters must honour `TaskContext.cancelled`.
-- **Approvals are in-memory.** Per-service host authority; restart/separate
-  in-process CLI invocation loses issued ids (fail closed).
+- **Approval secrets are local.** The signing secret is stored in the `0600`
+  task database; protecting the state directory is part of the host boundary.
+  Restart recovery pauses non-terminal tasks instead of resuming them.
 - **Loopback plain HTTP.** No TLS; intended for local bridge processes only.
   Do not expose the port or token file to other users.

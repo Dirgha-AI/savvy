@@ -101,6 +101,15 @@ class _LocalTaskClient:
                        source: str = "human") -> dict[str, Any]:
         return self.service.issue_approval(action, task_id=task_id, source=source)
 
+    def decide_approval(self, approval_id: str, decision: str, *,
+                        action: Mapping[str, Any] | None = None,
+                        task_id: str | None = None,
+                        actor: str = "human") -> dict[str, Any]:
+        return self.service.decide_approval(
+            approval_id, decision, action_payload=action,
+            actor=actor, task_id=task_id,
+        )
+
 
 def _state_dir(args: argparse.Namespace) -> Path:
     raw = getattr(args, "state_dir", None) or os.environ.get("SAVVY_TASK_STATE_DIR")
@@ -149,7 +158,12 @@ def _resolve_client(args: argparse.Namespace):
     discovered = _read_discovery(state_dir / "server.json")
     if discovered and _server_reachable(discovered):
         return TaskHttpClient(discovered, token_file, timeout=timeout), state_dir
-    return _LocalTaskClient(TaskService(state_dir)), state_dir
+    # In-process CLI invocations are short-lived, one-verb clients sharing the
+    # state directory. They keep the persisted state as-is (no crash-recovery
+    # transition) so the documented CLI contract is unchanged; the long-lived
+    # `savvy task serve` process and TaskService startup reload non-terminal
+    # tasks as paused.
+    return _LocalTaskClient(TaskService(state_dir, recover_on_start=False)), state_dir
 
 
 def _load_steps(path: str) -> Any:
@@ -298,6 +312,23 @@ def _cmd_action(args: argparse.Namespace) -> int:
 
 def _cmd_approve(args: argparse.Namespace) -> int:
     client, _ = _resolve_client(args)
+    approval_id = getattr(args, "approval_id", None)
+    decision = getattr(args, "decision", None)
+    if approval_id is not None or decision is not None:
+        if approval_id is None:
+            raise TaskError("--approval-id is required when --decision is given")
+        action = None
+        if args.json is not None or args.action_file is not None:
+            action = _load_action(args.json, args.action_file)
+        result = client.decide_approval(
+            approval_id,
+            decision or "approved",
+            action=action,
+            task_id=args.task_id,
+            actor=getattr(args, "actor", None) or "human",
+        )
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return EXIT_OK
     action = _load_action(args.json, args.action_file)
     result = client.issue_approval(action, task_id=args.task_id, source=args.source)
     print(json.dumps(result, indent=2, sort_keys=True))
@@ -451,6 +482,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", default=None)
     p.add_argument("--action-file", default=None)
     p.add_argument("--source", default="human")
+    p.add_argument("--approval-id", default=None,
+                   help="explicit approval id (idempotent decision replay)")
+    p.add_argument("--decision", default=None, choices=("approved", "denied"),
+                   help="record an explicit decision for --approval-id")
+    p.add_argument("--actor", default=None, help="actor recorded for --decision")
 
     p = add("serve", _cmd_serve, "run the loopback HTTP/SSE task server")
     p.add_argument("--host", default="127.0.0.1")

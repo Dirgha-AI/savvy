@@ -3,8 +3,9 @@
 This is the in-process engine behind ``savvy task ...`` and the loopback task
 HTTP API. It reuses the existing Savvy primitives instead of forking them:
 
-* :class:`savvy.noca_tasks.TaskStore` persists the append-only, redacted event
-  stream (monotonic per-task ``seq``);
+* :class:`savvy.task_persistence.TaskPersistence` persists tasks, state
+  transitions, the append-only redacted event log and approvals in a 0600
+  SQLite database (WAL mode) under the task state directory;
 * :class:`savvy.receipts.ReceiptLog` records task lifecycle, action and
   artifact receipts (hash-only; screenshots are referenced by artifact hash and
   path, never embedded in receipts);
@@ -50,9 +51,19 @@ from .actuator import Actuator
 from .approval import Approval, ApprovalAuthority, action_hash
 from .browser_executor import ArtifactStore
 from .gate import Action, ActuationMode, GateDecision, Risk, classify
-from .noca_tasks import TaskStore, TaskStoreError
 from .privacy import redact_for_model
 from .receipts import ReceiptLog
+from .task_persistence import (
+    DEFAULT_MAX_EVENTS_PER_TASK,
+    DEFAULT_MAX_TERMINAL_TASKS,
+    ApprovalActionMismatchError,
+    ApprovalConflictError,
+    EventConflictError,
+    PersistenceError,
+    StoreCorruptError,
+    TaskAlreadyExistsError,
+    TaskPersistence,
+)
 
 TASK_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
 MAX_GOAL_CHARS = 2048
@@ -119,6 +130,20 @@ class ScreenshotUnsupported(UnsupportedAction):
 
 class TaskCancelled(TaskError):
     code = "cancelled"
+    http_status = 409
+
+
+class TaskStoreCorrupt(TaskError):
+    """The durable task database is corrupt or partially written."""
+
+    code = "task_store_corrupt"
+    http_status = 500
+
+
+class EventConflict(TaskError):
+    """An event id was replayed with a different kind or payload."""
+
+    code = "event_conflict"
     http_status = 409
 
 
@@ -427,6 +452,9 @@ class TaskService:
         approval_authority: ApprovalAuthority | None = None,
         approval_ttl_s: int = 120,
         clock: Callable[[], float] | None = None,
+        recover_on_start: bool = True,
+        max_events_per_task: int = DEFAULT_MAX_EVENTS_PER_TASK,
+        max_terminal_tasks: int = DEFAULT_MAX_TERMINAL_TASKS,
     ) -> None:
         self.state_dir = Path(state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
@@ -435,13 +463,24 @@ class TaskService:
         except OSError:
             pass
         self.events_path = self.state_dir / "events.jsonl"
+        self.db_path = self.state_dir / "tasks.sqlite3"
         self.receipts_path = self.state_dir / "receipts.jsonl"
         self.artifacts_dir = self.state_dir / "artifacts"
         self._clock = clock or time.time
+        self._recover_on_start = bool(recover_on_start)
         try:
-            self.store = TaskStore(self.events_path, clock=self._clock)
-        except TaskStoreError as exc:
-            raise TaskError(f"task store corrupt: {exc}") from None
+            self.persistence = TaskPersistence(
+                self.db_path,
+                clock=self._clock,
+                max_events_per_task=max_events_per_task,
+                max_terminal_tasks=max_terminal_tasks,
+            )
+        except StoreCorruptError as exc:
+            wrapped = TaskStoreCorrupt(str(exc))
+            wrapped.quarantine_path = exc.quarantine_path
+            raise wrapped from None
+        except PersistenceError as exc:
+            raise TaskError(f"task store unavailable: {exc}") from None
         self.receipts = receipts if receipts is not None else ReceiptLog(self.receipts_path)
         self.artifacts = ArtifactStore(self.artifacts_dir)
         if adapter is None:
@@ -450,80 +489,178 @@ class TaskService:
             )
         self.adapter = adapter
         if approval_authority is None:
+            try:
+                secret = self.persistence.get_secret()
+            except PersistenceError as exc:
+                self.persistence.close()
+                raise TaskStoreCorrupt(f"task store secret unavailable: {exc}") from None
             approval_authority = ApprovalAuthority(
-                secrets.token_bytes(32), ttl_s=approval_ttl_s, now=self._clock
+                secret,
+                ttl_s=approval_ttl_s,
+                now=self._clock,
             )
         self.approval_authority = approval_authority
-        # approval_id -> (Action, Approval); in-memory host capability map.
-        self._approvals: dict[str, tuple[Action, Approval]] = {}
+        # approval_id -> approval token (pending host capabilities).
+        self._approvals: dict[str, Approval] = {}
         self._lock = threading.RLock()
         self._condition = threading.Condition(self._lock)
         self._tasks: dict[str, _Task] = {}
-        self._load_tasks()
+        try:
+            self._load_tasks()
+            self._load_approvals()
+        except PersistenceError as exc:
+            self.persistence.close()
+            raise TaskStoreCorrupt(f"task store read failed: {exc}") from None
+
+    def close(self) -> None:
+        """Close the durable store connection (in-flight work should be idle)."""
+        self.persistence.close()
 
     # -- persistence --------------------------------------------------------
 
+    def _task_snapshot(self, task: _Task) -> dict[str, Any]:
+        return {
+            "task_id": task.task_id,
+            "goal": task.goal,
+            "state": task.state.value,
+            "created_at": task.created_at,
+            "updated_at": task.updated_at,
+            "event_count": task.event_count,
+            "last_event_seq": task.last_event_seq,
+            "pending_requests": sorted(task.pending_requests),
+            "answered_requests": sorted(task.answered_requests),
+            "pending_inputs": {
+                key: dict(value) for key, value in task.pending_inputs.items()
+            },
+            "action_count": task.action_count,
+            "screenshot_count": task.screenshot_count,
+        }
+
     def _load_tasks(self) -> None:
-        for event in self.store.events():
-            task_id = str(event.get("task_id") or "")
-            if not task_id:
+        try:
+            rows = self.persistence.load_tasks()
+        except PersistenceError as exc:
+            raise TaskStoreCorrupt(str(exc)) from None
+        for row in rows:
+            try:
+                state = TaskState(str(row["state"]))
+            except ValueError:
+                raise TaskStoreCorrupt(
+                    f"task {row.get('task_id')!r} has invalid state {row.get('state')!r}"
+                ) from None
+            task = _Task(
+                task_id=str(row["task_id"]),
+                goal=str(row.get("goal") or ""),
+                state=state,
+                created_at=float(row.get("created_at") or 0.0),
+                updated_at=float(row.get("updated_at") or 0.0),
+                event_count=int(row.get("event_count") or 0),
+                last_event_seq=int(row.get("last_event_seq", -1)),
+                pending_requests=set(row.get("pending_requests") or ()),
+                answered_requests=set(row.get("answered_requests") or ()),
+                action_count=int(row.get("action_count") or 0),
+                screenshot_count=int(row.get("screenshot_count") or 0),
+                pending_inputs={
+                    str(key): dict(value) if isinstance(value, Mapping) else {"value": value}
+                    for key, value in dict(row.get("pending_inputs") or {}).items()
+                },
+            )
+            self._tasks[task.task_id] = task
+            if (self._recover_on_start
+                    and task.state not in TERMINAL_STATES
+                    and task.state is not TaskState.PAUSED):
+                self._recover_paused(task)
+
+    def _recover_paused(self, task: _Task) -> None:
+        """Reload a non-terminal task as paused; never resume execution."""
+        old_state = task.state
+        task.state = TaskState.PAUSED
+        timestamp = self._clock()
+        event_data = {
+            "state": TaskState.PAUSED.value,
+            "previous_state": old_state.value,
+            "reason_code": "server_restart",
+            "recovered": True,
+        }
+        try:
+            record = self.persistence.apply_transition(
+                task.task_id,
+                old_state.value,
+                TaskState.PAUSED.value,
+                "recover",
+                "task.paused",
+                event_data,
+                reason_code="server_restart",
+                event_id=(
+                    f"recover:{task.task_id}:{task.last_event_seq}:{old_state.value}"
+                ),
+                ts=timestamp,
+                task_snapshot=self._task_snapshot(task),
+            )
+        except PersistenceError as exc:
+            task.state = old_state
+            raise TaskStoreCorrupt(f"task recovery failed: {exc}") from exc
+        except BaseException:
+            task.state = old_state
+            raise
+        seq = int(record["seq"])
+        task.event_count = max(task.event_count + 1, seq + 1)
+        task.last_event_seq = max(task.last_event_seq, seq)
+        task.updated_at = float(record["ts"])
+        self._receipt("task.lifecycle", {
+            "task_id": task.task_id,
+            "event_seq": seq,
+            "transition": "recover",
+            "state": TaskState.PAUSED.value,
+            "reason_code": "server_restart",
+        })
+
+    def _load_approvals(self) -> None:
+        for row in self.persistence.pending_approvals():
+            try:
+                token = Approval(
+                    action_hash=str(row["action_hash"]),
+                    expires_at=float(row["expires_at"]),
+                    nonce=str(row["nonce"]),
+                    signature=str(row["signature"]),
+                    source=str(row["source"] or "human"),
+                )
+            except ValueError:
                 continue
-            task = self._tasks.get(task_id)
-            if task is None:
-                task = _Task(task_id=task_id, created_at=float(event.get("ts", 0.0)))
-                self._tasks[task_id] = task
-            data = event.get("data") or {}
-            kind = event.get("kind", "")
-            seq = int(event.get("seq", 0))
-            task.event_count = max(task.event_count, seq + 1)
-            task.last_event_seq = max(task.last_event_seq, seq)
-            task.updated_at = float(event.get("ts", task.updated_at))
-            if kind == "task.created":
-                task.goal = str(data.get("goal", ""))
-                task.state = TaskState.PENDING
-            elif kind == "task.started":
-                task.state = TaskState.RUNNING
-            elif kind == "task.paused":
-                task.state = TaskState.PAUSED
-            elif kind == "task.resumed":
-                task.state = TaskState.RUNNING
-            elif kind == "task.stopped":
-                task.state = TaskState.STOPPED
-            elif kind == "task.completed":
-                task.state = TaskState.COMPLETED
-            elif kind == "task.failed":
-                task.state = TaskState.FAILED
-            elif kind == "task.input_requested":
-                request_id = str(data.get("request_id", ""))
-                if request_id:
-                    task.pending_requests.add(request_id)
-                    task.pending_inputs[request_id] = {
-                        "prompt": str(data.get("prompt", "")),
-                        "response": None,
-                    }
-            elif kind == "task.responded":
-                request_id = str(data.get("request_id", ""))
-                if request_id:
-                    task.pending_requests.discard(request_id)
-                    task.answered_requests.add(request_id)
-                    entry = task.pending_inputs.get(request_id)
-                    if entry is not None:
-                        entry["response"] = str(data.get("message", ""))
-            elif kind in ("action.requested", "action.result", "action.blocked",
-                          "approval.required", "approval.denied"):
-                task.action_count += 1
-            elif kind == "artifact.stored":
-                if data.get("artifact_kind") == "screenshot":
-                    task.screenshot_count += 1
+            self._approvals[str(row["approval_id"])] = token
 
     # -- event + receipt helpers -------------------------------------------
 
-    def _append_event(self, task: _Task, kind: str, data: Mapping[str, Any]) -> dict[str, Any]:
+    def _append_event(
+        self,
+        task: _Task,
+        kind: str,
+        data: Mapping[str, Any],
+        *,
+        event_id: str | None = None,
+        ts: float | None = None,
+    ) -> dict[str, Any]:
         """Append an event; caller holds the lock."""
-        record = self.store.append(task.task_id, kind, data)
-        task.event_count += 1
-        task.last_event_seq = int(record["seq"])
-        task.updated_at = float(record["ts"])
+        timestamp = self._clock() if ts is None else ts
+        try:
+            record, created = self.persistence.append_event(
+                task.task_id,
+                kind,
+                data,
+                event_id=event_id,
+                ts=timestamp,
+                task_snapshot=self._task_snapshot(task),
+                return_created=True,
+            )
+        except EventConflictError as exc:
+            raise EventConflict(str(exc)) from None
+        except PersistenceError as exc:
+            raise TaskError(f"task store write failed: {exc}") from None
+        if created:
+            seq = int(record["seq"])
+            task.event_count = max(task.event_count + 1, seq + 1)
+            task.last_event_seq = max(task.last_event_seq, seq)
+            task.updated_at = float(record["ts"])
         return record
 
     def _receipt(self, kind: str, payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -531,19 +668,44 @@ class TaskService:
 
     def _lifecycle(self, task: _Task, event: str, data: Mapping[str, Any] | None = None) -> None:
         """Append a transition event + receipt; caller validates transition."""
-        task.state = transition_state(task.state, event)
-        payload = {"state": task.state.value}
+        old_state = task.state
+        next_state = transition_state(old_state, event)
+        task.state = next_state
+        payload = {"state": next_state.value}
         if data:
             payload.update(data)
-        event_data = {"state": task.state.value}
+        event_data: dict[str, Any] = {"state": next_state.value}
         if data:
             event_data.update(data)
-        event_record = self._append_event(
-            task, _EVENT_FOR_TRANSITION[event], event_data
-        )
+        timestamp = self._clock()
+        try:
+            event_record = self.persistence.apply_transition(
+                task.task_id,
+                old_state.value,
+                next_state.value,
+                event,
+                _EVENT_FOR_TRANSITION[event],
+                event_data,
+                reason_code=str((data or {}).get("reason_code") or ""),
+                ts=timestamp,
+                task_snapshot=self._task_snapshot(task),
+            )
+        except EventConflictError as exc:
+            task.state = old_state
+            raise EventConflict(str(exc)) from None
+        except PersistenceError as exc:
+            task.state = old_state
+            raise TaskError(f"task store write failed: {exc}") from None
+        except BaseException:
+            task.state = old_state
+            raise
+        seq = int(event_record["seq"])
+        task.event_count = max(task.event_count + 1, seq + 1)
+        task.last_event_seq = max(task.last_event_seq, seq)
+        task.updated_at = float(event_record["ts"])
         receipt_payload = {
             "task_id": task.task_id,
-            "event_seq": int(event_record["seq"]),
+            "event_seq": seq,
             "transition": event,
             "state": task.state.value,
         }
@@ -608,22 +770,50 @@ class TaskService:
         parsed_steps = _parse_steps(steps) if steps is not None else None
         if task_id is not None:
             task_id = _validate_task_id(task_id)
+        explicit_id = task_id is not None
         with self._condition:
-            if task_id is None:
-                counter = len(self._tasks) + 1
-                while f"task-{counter}" in self._tasks:
-                    counter += 1
-                task_id = f"task-{counter}"
-            elif task_id in self._tasks:
+            if explicit_id and task_id in self._tasks:
                 raise TaskExists(f"task {task_id!r} already exists")
-            task = _Task(task_id=task_id)
-            self._tasks[task_id] = task
-            created = self._append_event(task, "task.created", {
+            counter = len(self._tasks) + 1
+            created_at = self._clock()
+            created_payload = {
                 "goal": safe_goal,
                 "step_count": len(parsed_steps or []),
-            })
-            task.goal = safe_goal
+            }
+            while True:
+                if explicit_id:
+                    candidate = task_id
+                else:
+                    candidate = f"task-{counter}"
+                    while candidate in self._tasks:
+                        counter += 1
+                        candidate = f"task-{counter}"
+                task = _Task(
+                    task_id=candidate,
+                    goal=safe_goal,
+                    created_at=created_at,
+                    updated_at=created_at,
+                )
+                try:
+                    created = self.persistence.create_task(
+                        self._task_snapshot(task),
+                        "task.created",
+                        created_payload,
+                        ts=created_at,
+                    )
+                    task_id = candidate
+                    break
+                except TaskAlreadyExistsError:
+                    if explicit_id:
+                        raise TaskExists(f"task {candidate!r} already exists") from None
+                    counter += 1
+                except PersistenceError as exc:
+                    raise TaskError(f"task store write failed: {exc}") from None
+            self._tasks[task_id] = task
             task.created_at = float(created["ts"])
+            task.event_count = max(task.event_count + 1, int(created["seq"]) + 1)
+            task.last_event_seq = max(task.last_event_seq, int(created["seq"]))
+            task.updated_at = float(created["ts"])
             self._receipt("task.lifecycle", {
                 "task_id": task_id,
                 "event_seq": int(created["seq"]),
@@ -705,15 +895,15 @@ class TaskService:
                 )
             request_id = self._next_request_id(task)
             safe_prompt = redact_for_model(prompt)[:MAX_MESSAGE_CHARS]
-            self._append_event(task, "task.input_requested", {
-                "request_id": request_id,
-                "prompt": safe_prompt,
-            })
             task.pending_requests.add(request_id)
             task.pending_inputs[request_id] = {
                 "prompt": safe_prompt,
                 "response": None,
             }
+            self._append_event(task, "task.input_requested", {
+                "request_id": request_id,
+                "prompt": safe_prompt,
+            })
             self._condition.notify_all()
             return request_id
 
@@ -793,30 +983,69 @@ class TaskService:
         *,
         task_id: str | None = None,
         source: str = "human",
+        approval_id: str | None = None,
+        actor: str | None = None,
     ) -> dict[str, Any]:
-        """Mint a single-use approval id bound to the exact action (host only)."""
+        """Mint a single-use approval id bound to the exact action (host only).
+
+        Passing an explicit ``approval_id`` makes the decision idempotent: a
+        replay for the same action returns the stored result unchanged and
+        writes no duplicate row or event. A changed action hash is refused.
+        """
         action, _embedded = _parse_action_payload(action_payload)
         risk, decision, reason = classify(action)
         if decision is GateDecision.BLOCK:
             raise GateBlocked(f"gate block: {reason}")
+        digest = action_hash(action)
+        if approval_id is not None:
+            if not isinstance(approval_id, str) or not approval_id.strip() \
+                    or len(approval_id.strip()) > 128:
+                raise InvalidAction("approval_id must be a non-empty string up to 128 chars")
+            approval_id = approval_id.strip()
+            if not approval_id.startswith("ap-"):
+                raise InvalidAction("approval_id must start with 'ap-'")
+        if actor is not None:
+            if not isinstance(actor, str) or not actor.strip():
+                raise InvalidAction("actor must be a non-empty string")
+            actor = actor.strip()
         with self._condition:
             if task_id is not None:
                 self._resolve_task(task_id)
+            if approval_id is not None:
+                existing = self.persistence.get_approval(approval_id)
+                if existing is not None:
+                    if existing["action_hash"] != digest:
+                        raise ApprovalDenied("approval rejected: action mismatch")
+                    if existing["decision"] != "approved":
+                        raise ApprovalDenied("approval rejected: approval already denied")
+                    stored = existing.get("result")
+                    if stored:
+                        return stored
             try:
                 token = self.approval_authority.issue(action, source=source)
             except PermissionError as exc:
                 raise ApprovalDenied(str(exc)) from None
             except ValueError as exc:
                 raise ApprovalDenied(str(exc)) from None
-            approval_id = "ap-" + secrets.token_hex(8)
-            self._approvals[approval_id] = (action, token)
+            if approval_id is None:
+                while True:
+                    candidate = "ap-" + secrets.token_hex(8)
+                    if self.persistence.get_approval(candidate) is None:
+                        approval_id = candidate
+                        break
+            timestamp = self._clock()
+            effective_actor = actor or token.source
             payload: dict[str, Any] = {
                 "approval_id": approval_id,
+                "task_id": task_id,
                 "action_hash": token.action_hash,
+                "decision": "approved",
+                "actor": effective_actor,
                 "risk": risk.value,
                 "gate_decision": decision.value,
                 "expires_at": token.expires_at,
                 "source": token.source,
+                "timestamp": timestamp,
             }
             if task_id is not None:
                 task = self._resolve_task(task_id)
@@ -825,7 +1054,7 @@ class TaskService:
                     "action_hash": token.action_hash,
                     "risk": risk.value,
                     "expires_at": token.expires_at,
-                })
+                }, event_id=f"approval.issued:{approval_id}", ts=timestamp)
                 payload["event"] = event
                 self._receipt("task.approval", {
                     "task_id": task.task_id,
@@ -833,8 +1062,210 @@ class TaskService:
                     "action_hash": token.action_hash,
                     "risk": risk.value,
                 })
-                self._condition.notify_all()
+            try:
+                stored, created = self.persistence.record_decision(
+                    approval_id,
+                    task_id=task_id,
+                    action_hash=token.action_hash,
+                    decision="approved",
+                    actor=effective_actor,
+                    ts=timestamp,
+                    risk=risk.value,
+                    expires_at=token.expires_at,
+                    nonce=token.nonce,
+                    signature=token.signature,
+                    source=token.source,
+                    result=payload,
+                )
+            except ApprovalActionMismatchError:
+                raise ApprovalDenied("approval rejected: action mismatch") from None
+            except ApprovalConflictError:
+                raise ApprovalDenied("approval rejected: approval already decided") from None
+            except PersistenceError as exc:
+                raise TaskError(f"task store write failed: {exc}") from None
+            if not created:
+                return stored
+            self._approvals[approval_id] = token
+            self._condition.notify_all()
             return payload
+
+    def decide_approval(
+        self,
+        approval_id: str,
+        decision: str,
+        *,
+        action_payload: Any = None,
+        actor: str = "human",
+        task_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Record a human approval decision idempotently.
+
+        ``decision`` is ``"approved"`` or ``"denied"``. Replaying the same
+        decision returns the stored result; a changed action or conflicting
+        decision is refused.
+        """
+        if decision not in ("approved", "denied"):
+            raise InvalidAction("decision must be 'approved' or 'denied'")
+        if not isinstance(approval_id, str) or not approval_id.strip() \
+                or len(approval_id.strip()) > 128:
+            raise InvalidAction("approval_id must be a non-empty string up to 128 chars")
+        approval_id = approval_id.strip()
+        if not approval_id.startswith("ap-"):
+            raise InvalidAction("approval_id must start with 'ap-'")
+        if not isinstance(actor, str) or not actor.strip():
+            raise InvalidAction("actor must be a non-empty string")
+        actor = actor.strip()
+        if decision == "approved":
+            if action_payload is None:
+                existing = self.approval_record(approval_id)
+                if existing is not None:
+                    if existing["decision"] != "approved":
+                        raise ApprovalDenied("approval rejected: approval already denied")
+                    return existing.get("result") or {}
+                raise InvalidAction("action_payload is required for a new approval")
+            return self.issue_approval(
+                action_payload,
+                task_id=task_id,
+                source=actor if actor in ("human", "injected", "default", "timeout") else "human",
+                approval_id=approval_id,
+                actor=actor,
+            )
+        if action_payload is None:
+            existing = self.approval_record(approval_id)
+            if existing is not None:
+                if existing["decision"] != "denied":
+                    raise ApprovalDenied("approval rejected: approval already approved")
+                return existing.get("result") or {}
+            raise InvalidAction("action_payload is required for a new approval decision")
+        action, _embedded = _parse_action_payload(action_payload)
+        risk, gate_decision, reason = classify(action)
+        if gate_decision is GateDecision.BLOCK:
+            raise GateBlocked(f"gate block: {reason}")
+        digest = action_hash(action)
+        with self._condition:
+            if task_id is not None:
+                self._resolve_task(task_id)
+            existing = self.persistence.get_approval(approval_id)
+            if existing is not None:
+                if existing["action_hash"] != digest:
+                    raise ApprovalDenied("approval rejected: action mismatch")
+                if existing["decision"] != "denied":
+                    raise ApprovalDenied("approval rejected: approval already approved")
+                return existing.get("result") or {}
+            timestamp = self._clock()
+            payload: dict[str, Any] = {
+                "approval_id": approval_id,
+                "task_id": task_id,
+                "action_hash": digest,
+                "decision": "denied",
+                "actor": actor,
+                "risk": risk.value,
+                "timestamp": timestamp,
+            }
+            if task_id is not None:
+                task = self._resolve_task(task_id)
+                event = self._append_event(task, "approval.denied", {
+                    "approval_id": approval_id,
+                    "action_kind": action.kind,
+                    "action_hash": digest,
+                    "risk": risk.value,
+                    "reason_code": "approval_denied",
+                    "reason": "approval denied",
+                }, event_id=f"approval.denied:{approval_id}", ts=timestamp)
+                payload["event"] = event
+                self._receipt("task.approval", {
+                    "task_id": task.task_id,
+                    "decision": "denied",
+                    "action_hash": digest,
+                    "risk": risk.value,
+                    "reason_code": "approval_denied",
+                })
+            try:
+                stored, created = self.persistence.record_decision(
+                    approval_id,
+                    task_id=task_id,
+                    action_hash=digest,
+                    decision="denied",
+                    actor=actor,
+                    ts=timestamp,
+                    risk=risk.value,
+                    expires_at=timestamp,
+                    source=actor,
+                    result=payload,
+                )
+            except ApprovalActionMismatchError:
+                raise ApprovalDenied("approval rejected: action mismatch") from None
+            except ApprovalConflictError:
+                raise ApprovalDenied("approval rejected: approval already decided") from None
+            except PersistenceError as exc:
+                raise TaskError(f"task store write failed: {exc}") from None
+            if not created:
+                return stored
+            self._condition.notify_all()
+            return payload
+
+    def approval_record(self, approval_id: str) -> dict[str, Any] | None:
+        with self._condition:
+            return self.persistence.get_approval(approval_id)
+
+    def list_approvals(self, task_id: str | None = None) -> list[dict[str, Any]]:
+        with self._condition:
+            return self.persistence.approvals(task_id)
+
+    def approval_decisions(self, approval_id: str | None = None) -> list[dict[str, Any]]:
+        with self._condition:
+            return self.persistence.decision_log(approval_id)
+
+    def transitions(self, task_id: str | None = None) -> list[dict[str, Any]]:
+        with self._condition:
+            return self.persistence.transitions(task_id)
+
+    def prune(
+        self,
+        *,
+        max_events_per_task: int | None = None,
+        max_terminal_tasks: int | None = None,
+    ) -> dict[str, int]:
+        with self._condition:
+            try:
+                result = self.persistence.prune(
+                    max_events_per_task=max_events_per_task,
+                    max_terminal_tasks=max_terminal_tasks,
+                )
+                remaining = {
+                    row["task_id"] for row in self.persistence.load_tasks()
+                }
+            except PersistenceError as exc:
+                raise TaskError(f"task store write failed: {exc}") from None
+            for task_id in list(self._tasks):
+                if task_id not in remaining:
+                    task = self._tasks[task_id]
+                    if task.worker is not None and task.worker.is_alive():
+                        continue
+                    self._tasks.pop(task_id, None)
+            return result
+
+    def append_event(
+        self,
+        task_id: str | None,
+        kind: str,
+        data: Mapping[str, Any],
+        *,
+        event_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Append one task event idempotently; caller may supply ``event_id``."""
+        if not isinstance(kind, str) or not kind.strip():
+            raise InvalidAction("kind must be a non-empty string")
+        if not isinstance(data, Mapping):
+            raise InvalidAction("event data must be a JSON object")
+        with self._condition:
+            task = self._resolve_task(task_id)
+            try:
+                record = self._append_event(task, kind, data, event_id=event_id)
+            except ValueError as exc:
+                raise InvalidAction(str(exc)) from None
+            self._condition.notify_all()
+            return record
 
     # -- actions ------------------------------------------------------------
 
@@ -947,17 +1378,65 @@ class TaskService:
                         "risk": risk.value,
                         "event": event,
                     }
-                entry = self._approvals.get(approval_id)
-                if entry is None:
-                    return self._deny_approval(
-                        task, action, digest, risk, approval_id,
-                        "unknown approval id",
-                    )
-                _planned_action, token = entry
+                token = self._approvals.get(approval_id)
+                if token is None:
+                    try:
+                        row = self.persistence.get_approval(approval_id)
+                    except PersistenceError as exc:
+                        raise TaskError(f"task store read failed: {exc}") from None
+                    if row is None:
+                        return self._deny_approval(
+                            task, action, digest, risk, approval_id,
+                            "unknown approval id",
+                        )
+                    if row["consumed_at"] is not None:
+                        return self._deny_approval(
+                            task, action, digest, risk, approval_id,
+                            "already used",
+                        )
+                    if row["decision"] != "approved":
+                        return self._deny_approval(
+                            task, action, digest, risk, approval_id,
+                            "approval denied",
+                        )
+                    if row["action_hash"] != digest:
+                        return self._deny_approval(
+                            task, action, digest, risk, approval_id,
+                            "action mismatch",
+                        )
+                    try:
+                        token = Approval(
+                            action_hash=str(row["action_hash"]),
+                            expires_at=float(row["expires_at"]),
+                            nonce=str(row["nonce"]),
+                            signature=str(row["signature"]),
+                            source=str(row["source"] or "human"),
+                        )
+                    except ValueError:
+                        return self._deny_approval(
+                            task, action, digest, risk, approval_id,
+                            "malformed approval",
+                        )
+                    self._approvals[approval_id] = token
                 if not self.approval_authority.consume(action, token):
                     detail = self.approval_authority.last_error or "rejected"
+                    if detail == "already used":
+                        self._approvals.pop(approval_id, None)
                     return self._deny_approval(
                         task, action, digest, risk, approval_id, detail,
+                    )
+                try:
+                    consumed = self.persistence.consume_approval(
+                        approval_id, digest, actor="system"
+                    )
+                except PersistenceError as exc:
+                    self._approvals.pop(approval_id, None)
+                    raise TaskError(f"task store write failed: {exc}") from None
+                if consumed.get("status") != "ok":
+                    self._approvals.pop(approval_id, None)
+                    return self._deny_approval(
+                        task, action, digest, risk, approval_id,
+                        str(consumed.get("reason") or "rejected"),
                     )
                 self._approvals.pop(approval_id, None)
                 approved = True
@@ -1135,6 +1614,19 @@ class TaskService:
             "reason_code": "approval_denied",
             "reason": safe_detail,
         })
+        try:
+            self.persistence.record_decision_log(
+                f"{task.task_id}:{int(event['seq'])}:denied",
+                approval_id,
+                task_id=task.task_id,
+                action_hash=digest,
+                decision="denied",
+                actor="host",
+                ts=float(event["ts"]),
+                reason=safe_detail,
+            )
+        except (PersistenceError, ApprovalConflictError) as exc:
+            raise TaskError(f"task store write failed: {exc}") from None
         self._receipt("task.approval", {
             "task_id": task.task_id,
             "decision": "denied",
@@ -1239,6 +1731,8 @@ class TaskService:
             "relative_path": artifact.relative_path,
             "media_type": media_type,
         })
+        if kind == "screenshot":
+            task.screenshot_count += 1
         event = self._append_event(task, "artifact.stored", {
             "artifact_kind": kind,
             "artifact_name": artifact.name,
@@ -1249,8 +1743,6 @@ class TaskService:
             "relative_path": artifact.relative_path,
             "receipt_hash": receipt["hash"],
         })
-        if kind == "screenshot":
-            task.screenshot_count += 1
         return {
             "task_id": task.task_id,
             "seq": int(event["seq"]),
@@ -1320,7 +1812,7 @@ class TaskService:
         with self._condition:
             task = self._resolve_task(task_id)
             items: list[dict[str, Any]] = []
-            for event in self.store.events(task.task_id):
+            for event in self.persistence.events(task.task_id):
                 if event.get("kind") != "artifact.stored":
                     continue
                 data = dict(event.get("data") or {})
@@ -1356,7 +1848,7 @@ class TaskService:
 
     def _events_locked(self, task_id: str, *, after: int | None = None,
                        limit: int | None = None) -> list[dict[str, Any]]:
-        events = self.store.events(task_id)
+        events = self.persistence.events(task_id)
         if after is not None:
             if not isinstance(after, int) or isinstance(after, bool) or after < -1:
                 raise InvalidAction("after must be an integer >= -1")
