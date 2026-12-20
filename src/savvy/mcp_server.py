@@ -6,6 +6,12 @@ JSON-RPC 2.0 over stdio, one reply line per request, flush after each reply.
 No tool executes an action here - every reply is a dry-run description, so
 `savvy mcp` is safe to expose without a separately built Rust binary.
 
+Mutating tool calls are approval-gated (``savvy.mcp_approval``): ``savvy_act``
+returns a ticket bound to the canonical action hash and can only report an
+execution once ``savvy_approval`` delivered a decision for that same hash.
+The ticket store lives in an :class:`McpSession`, so one server process holds
+one session and a caller-supplied ``approved: true`` grants nothing.
+
 Requests are parsed with the stdlib :mod:`json` decoder (structural reads,
 never substring matches), with two parity guards on top: numeric ids keep
 their raw source token so they echo verbatim, and nesting deeper than 64
@@ -18,8 +24,10 @@ import json
 import sys
 
 from . import __version__
+from . import mcp_approval
 from .decider import RulesDecider
 from .gate import Action, GateDecision, Risk, classify
+from .mcp_approval import McpApprovalStore, mutating
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "savvy"
@@ -61,8 +69,40 @@ TOOLS_JSON = (
     '"options":{"type":"array","items":{"type":"string"}}}}},'
     '{"name":"savvy_stop","description":"Stop current task","inputSchema":{"type":"object","properties":{}}},'
     '{"name":"savvy_replay","description":"Replay a compiled workflow deterministically",'
-    '"inputSchema":{"type":"object","required":["workflow_id"],"properties":{"workflow_id":{"type":"string"}}}}]'
+    '"inputSchema":{"type":"object","required":["workflow_id"],"properties":{"workflow_id":{"type":"string"}}}},'
+    '{"name":"savvy_approval","description":"Approval-over-MCP: request, decide, inspect (action-hash bound)",'
+    '"inputSchema":{"type":"object","required":["verb"],"properties":{"verb":{"type":"string",'
+    '"enum":["request","decide","status","events"]},"action":{"type":"object"},'
+    '"approval_id":{"type":"string"},"action_hash":{"type":"string"},'
+    '"decision":{"type":"string","enum":["approve","deny"]}}}}]'
 )
+
+#: Ticket lifetime used both by the store and by the reply text, so a client
+#: never sees an ``expires_in_s`` that disagrees with the store's deadline.
+APPROVAL_TTL_S = 120.0
+
+
+class McpSession:
+    """Per-process server state: the approval store plus its ticket ttl.
+
+    One stdio server serves one session. Tests construct several sessions to
+    prove state is per-connection, not a hidden global.
+    """
+
+    def __init__(self, ttl_s: float = APPROVAL_TTL_S, now=None) -> None:
+        self.ttl_s = float(ttl_s)
+        self.approvals = McpApprovalStore(ttl_s=self.ttl_s, now=now)
+
+
+_DEFAULT_SESSION: McpSession | None = None
+
+
+def default_session() -> McpSession:
+    """The session ``serve_stdio`` uses when the caller does not pass one."""
+    global _DEFAULT_SESSION
+    if _DEFAULT_SESSION is None:
+        _DEFAULT_SESSION = McpSession()
+    return _DEFAULT_SESSION
 
 
 class _ParseError(ValueError):
@@ -194,7 +234,157 @@ def tools_list_response(id_token: str) -> str:
     return f'{{"jsonrpc":"2.0","id":{id_token},"result":{{"tools":{TOOLS_JSON}}}}}'
 
 
-def _dispatch_call(request: dict, id_token: str) -> str:
+def _read_action(args: dict) -> Action:
+    """Read a tool ``action`` argument the way the Rust core does.
+
+    A non-object action yields empty members, so ``kind`` defaults to
+    ``click`` and ``text``/``target`` to empty.
+    """
+    action = args.get("action")
+    members = action if isinstance(action, dict) else {}
+    kind = members.get("kind")
+    text = members.get("text")
+    target = members.get("target")
+    return Action(
+        kind=kind if isinstance(kind, str) else "click",
+        text=text if isinstance(text, str) else "",
+        target=target if isinstance(target, str) else "",
+    )
+
+
+def _int_arg(args: dict, key: str) -> int:
+    """Read an integer tool argument.
+
+    Request numbers arrive as :class:`_RawNumber` (the raw source token) so ids
+    echo verbatim; a ``wait_ms`` must still be read as a number, or the
+    approval wait would silently never happen.
+    """
+    value = args.get(key)
+    if isinstance(value, bool):
+        return 0
+    if isinstance(value, int):
+        return value
+    raw = getattr(value, "raw", None)
+    if isinstance(raw, str) and raw.lstrip("-").isdigit():
+        return int(raw)
+    return 0
+
+
+def _json_text(payload: dict) -> str:
+    """Compact, key-sorted JSON for a structured tool reply."""
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"))
+
+
+def _act_reply(args: dict, session: McpSession) -> str:
+    """Reply for ``savvy_act``: dry-run description plus approval handling.
+
+    Read-only and blocked actions keep the plain dry-run line. A mutating
+    action gets a ticket and is never reported as executed until a decision
+    bound to its hash arrives - a caller-supplied ``approved`` boolean grants
+    nothing, it only draws a note.
+    """
+    action = _read_action(args)
+    risk, decision, reason = classify(action)
+    msg = (
+        f"dry-run act: kind={action.kind} risk={_RISK_NAMES[risk]} "
+        f"decision={_DECISION_NAMES[decision]} ({reason})"
+    )
+    if not mutating(risk, decision):
+        if args.get("approved") is True:
+            msg += "; caller-supplied approved flag grants nothing"
+        return msg
+    store = session.approvals
+    approval_id = args.get("approval_id")
+    if isinstance(approval_id, str) and approval_id:
+        expected = args.get("action_hash")
+        expected = expected if isinstance(expected, str) else ""
+        outcome = store.consume(approval_id, expected, action)
+        if outcome.ok and not outcome.replay:
+            return msg + (
+                f"; approval accepted: id={approval_id} "
+                f"action_hash={outcome.ticket.action_hash} (dry-run executed once; "
+                f"no live actuation in this core)"
+            )
+        if outcome.ok and outcome.replay:
+            return msg + (
+                f"; approval replay: id={approval_id} "
+                f"action_hash={outcome.ticket.action_hash} "
+                f"(already executed once; not executed again)"
+            )
+        return msg + (
+            f"; approval refused: id={approval_id} reason={outcome.reason}; "
+            f"not executed"
+        )
+    requested = store.request(action)
+    ticket = requested.ticket
+    if ticket is None:
+        return msg + f"; approval refused: {requested.reason}; not executed"
+    wait_ms = _int_arg(args, "wait_ms")
+    if wait_ms > 0:
+        waited = store.await_decision(ticket.approval_id, wait_ms)
+        ticket = waited.ticket or ticket
+        if ticket.status == mcp_approval.STATUS_APPROVED:
+            executed = store.consume(ticket.approval_id, ticket.action_hash, action)
+            if executed.ok:
+                return msg + (
+                    f"; approval accepted: id={ticket.approval_id} "
+                    f"action_hash={ticket.action_hash} (dry-run executed once; "
+                    f"no live actuation in this core)"
+                )
+        if ticket.status == mcp_approval.STATUS_DENIED:
+            return msg + f"; approval denied: id={ticket.approval_id}; not executed"
+        if ticket.status == mcp_approval.STATUS_EXPIRED:
+            return msg + f"; approval timed out: id={ticket.approval_id}; not executed"
+    suffix = mcp_approval.approval_suffix(ticket, session.ttl_s)
+    if args.get("approved") is True:
+        suffix += "; caller-supplied approved flag grants nothing"
+    return msg + suffix
+
+
+def _approval_reply(args: dict, session: McpSession, id_token: str) -> str:
+    """Reply for ``savvy_approval``: request / decide / status / events."""
+    verb = args.get("verb")
+    if not isinstance(verb, str):
+        return _err(id_token, "verb required")
+    store = session.approvals
+
+    def need(key: str) -> str | None:
+        value = args.get(key)
+        return value if isinstance(value, str) and value else None
+
+    if verb == "request":
+        if "action" not in args:
+            return _err(id_token, "action required")
+        outcome = store.request(_read_action(args))
+        return _ok(id_token, _json_text(mcp_approval.ticket_payload(outcome, session.ttl_s)))
+    if verb == "decide":
+        approval_id = need("approval_id")
+        action_hash = need("action_hash")
+        choice = args.get("decision")
+        if approval_id is None:
+            return _err(id_token, "approval_id required")
+        if action_hash is None:
+            return _err(id_token, "action_hash required")
+        if choice not in mcp_approval.DECISION_CHOICES:
+            return _err(id_token, "decision must be approve or deny")
+        outcome = store.decide(approval_id, action_hash, choice)
+        payload = mcp_approval.ticket_payload(outcome, session.ttl_s)
+        payload["replay"] = outcome.replay
+        return _ok(id_token, _json_text(payload))
+    if verb == "status":
+        approval_id = need("approval_id")
+        if approval_id is None:
+            return _err(id_token, "approval_id required")
+        outcome = store.status(approval_id)
+        return _ok(id_token, _json_text(mcp_approval.ticket_payload(outcome, session.ttl_s)))
+    if verb == "events":
+        return _ok(id_token, _json_text({"events": store.events()}))
+    return _err(id_token, f"unknown approval verb {verb}")
+
+
+def _dispatch_call(request: dict, id_token: str,
+                   session: McpSession | None = None) -> str:
+    session = session if session is not None else default_session()
     params = request.get("params")
     if not isinstance(params, dict):
         return _err(id_token, "params must be an object")
@@ -222,20 +412,9 @@ def _dispatch_call(request: dict, id_token: str) -> str:
     if name == "savvy_act":
         if "action" not in args:
             return _err(id_token, "action required")
-        action = args.get("action")
-        members = action if isinstance(action, dict) else {}
-        kind = members.get("kind")
-        kind = kind if isinstance(kind, str) else "click"
-        text = members.get("text")
-        text = text if isinstance(text, str) else ""
-        risk, decision, reason = classify(Action(kind=kind, text=text))
-        msg = (
-            f"dry-run act: kind={kind} risk={_RISK_NAMES[risk]} "
-            f"decision={_DECISION_NAMES[decision]} ({reason})"
-        )
-        if args.get("approved") is True:
-            msg += "; approval flag present (dry-run; not executed)"
-        return _ok(id_token, msg)
+        return _ok(id_token, _act_reply(args, session))
+    if name == "savvy_approval":
+        return _approval_reply(args, session, id_token)
     if name == "savvy_decide":
         question = args.get("question")
         if not isinstance(question, str):
@@ -258,7 +437,7 @@ def _dispatch_call(request: dict, id_token: str) -> str:
     return _err(id_token, f"unknown tool {name}")
 
 
-def handle_request(line: str) -> str | None:
+def handle_request(line: str, session: McpSession | None = None) -> str | None:
     """Handle one newline-delimited JSON-RPC request line.
 
     Returns the response line (no trailing newline), or ``None`` for
@@ -292,11 +471,11 @@ def handle_request(line: str) -> str | None:
     if method == "tools/list":
         return tools_list_response(id_token)
     if method == "tools/call":
-        return _dispatch_call(request, id_token)
+        return _dispatch_call(request, id_token, session)
     return _rpc_error(id_token, -32601, "Method not found")
 
 
-def dispatch(line: str, id_token: str) -> str:
+def dispatch(line: str, id_token: str, session: McpSession | None = None) -> str:
     """Dispatch one ``tools/call`` request line (Rust ``dispatch`` parity)."""
     try:
         request = _loads(line)
@@ -305,7 +484,7 @@ def dispatch(line: str, id_token: str) -> str:
     if not isinstance(request, dict):
         return _rpc_error(id_token, -32600, "Invalid Request: expected a JSON object")
     if request.get("method") == "tools/call":
-        return _dispatch_call(request, id_token)
+        return _dispatch_call(request, id_token, session)
     return _rpc_error(id_token, -32601, "Method not found")
 
 
@@ -369,7 +548,7 @@ def _write_line(out, text: str) -> None:
     out.flush()
 
 
-def serve_stdio(stdin=None, stdout=None) -> None:
+def serve_stdio(stdin=None, stdout=None, session: McpSession | None = None) -> None:
     """Serve newline-delimited JSON-RPC 2.0 over stdio until stdin hits EOF.
 
     Defaults read raw bytes from ``sys.stdin.buffer`` (UTF-8, lossy like the
@@ -385,6 +564,7 @@ def serve_stdio(stdin=None, stdout=None) -> None:
             sys.stdout.reconfigure(encoding="utf-8")
         except (AttributeError, OSError, ValueError):
             pass
+    session = session if session is not None else default_session()
     capped = CappedLineReader(reader)
     while True:
         item = capped.read_line(MCP_MAX_LINE)
@@ -399,7 +579,7 @@ def serve_stdio(stdin=None, stdout=None) -> None:
                 ),
             )
             continue
-        response = handle_request(line)
+        response = handle_request(line, session)
         if response is not None:
             _write_line(out, response)
         else:

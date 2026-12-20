@@ -69,7 +69,7 @@ fn act_notes_approval_flag() {
         &call("7", "savvy_act", "\"action\":{\"kind\":\"click\"},\"approved\":true"),
         "7",
     );
-    assert!(r.contains("approval flag present (dry-run; not executed)"), "{r}");
+    assert!(r.contains("caller-supplied approved flag grants nothing"), "{r}");
 }
 
 #[test]
@@ -279,4 +279,36 @@ fn invalid_requests_get_json_rpc_errors() {
     let r = handle_request(&deep).unwrap();
     assert!(r.contains("\"code\":-32700"), "{r}");
     assert!(r.contains("\"id\":null"), "{r}");
+}
+
+#[test]
+fn tools_list_declares_approval_tool() {
+    // The tool list is the parity contract: a Python-side declaration without
+    // this entry desyncs the core.
+    let r = handle_request("{\"jsonrpc\":\"2.0\",\"id\":\"L\",\"method\":\"tools/list\"}").unwrap();
+    let names = ["savvy_observe", "savvy_plan", "savvy_act", "savvy_decide", "savvy_stop", "savvy_replay", "savvy_approval"];
+    for name in names {
+        assert!(r.contains(&format!("\"name\":\"{name}\"")), "missing {name}: {r}");
+    }
+    assert!(r.contains("\"enum\":[\"request\",\"decide\",\"status\",\"events\"]"), "{r}");
+}
+
+#[test]
+fn approval_of_an_unknown_ticket_fails_closed() {
+    // No ticket, no execution: the verb refuses instead of inventing a state.
+    let r = dispatch(
+        &call("9", "savvy_approval",
+              "\"verb\":\"decide\",\"approval_id\":\"ap-missing\",\"action_hash\":\"00\",\"decision\":\"approve\""),
+        "9",
+    );
+    assert!(r.contains("unknown approval id"), "{r}");
+    assert!(r.contains("refused"), "{r}");
+    assert!(!r.contains("approved"), "{r}");
+}
+
+#[test]
+fn approval_requires_a_verb() {
+    let r = dispatch(&call("10", "savvy_approval", ""), "10");
+    assert!(r.contains("\"code\":-32602"), "{r}");
+    assert!(r.contains("verb required"), "{r}");
 }

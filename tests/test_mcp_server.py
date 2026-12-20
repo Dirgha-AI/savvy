@@ -32,6 +32,7 @@ TOOL_NAMES = [
     "savvy_decide",
     "savvy_stop",
     "savvy_replay",
+    "savvy_approval",
 ]
 
 
@@ -52,7 +53,7 @@ class HandleRequestTests(unittest.TestCase):
         self.assertIn('"capabilities":{"tools":{}}', r)
         self.assertIn(f'"serverInfo":{{"name":"savvy","version":"0.2.0"}}', r)
 
-    def test_tools_list_has_six_tools(self):
+    def test_tools_list_has_seven_tools(self):
         r = handle_request('{"jsonrpc":"2.0","id":"L","method":"tools/list"}')
         self.assertIn('"id":"L"', r)
         tools = json.loads(r)["result"]["tools"]
@@ -116,11 +117,14 @@ class ToolCallTests(unittest.TestCase):
         self.assertIn("risk=Destructive", r)
         self.assertIn("decision=Block", r)
 
-    def test_act_notes_approval_flag(self):
+    def test_act_flag_grants_nothing(self):
         r = dispatch(
             call("savvy_act", '"action":{"kind":"click"},"approved":true'), "7"
         )
-        self.assertIn("approval flag present (dry-run; not executed)", r)
+        # A caller-supplied boolean is not a decision: the action still needs a
+        # ticket bound to its hash.
+        self.assertIn("approval required", r)
+        self.assertIn("caller-supplied approved flag grants nothing", r)
 
     def test_act_non_object_action_uses_defaults(self):
         # Rust: a non-object action yields empty members -> kind "click".
@@ -440,7 +444,7 @@ class SubprocessLoopbackTests(unittest.TestCase):
 
     def _client(self) -> McpClient:
         transport = StdioTransport(
-            [sys.executable, "-m", "savvy.mcp_server"], timeout=30
+            [sys.executable, "-m", "savvy.mcp_server"], timeout=30, env=self.env
         )
         self.addCleanup(transport.close)
         return McpClient(transport, "savvy-python")

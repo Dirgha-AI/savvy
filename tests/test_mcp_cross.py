@@ -24,6 +24,7 @@ TOOL_NAMES = [
     "savvy_decide",
     "savvy_stop",
     "savvy_replay",
+    "savvy_approval",
 ]
 
 # Minimal arguments that satisfy each tool's required fields.
@@ -34,6 +35,7 @@ TOOL_ARGS = {
     "savvy_decide": {"question": "should I open the browser?"},
     "savvy_stop": {},
     "savvy_replay": {"workflow_id": "wf-cross-test"},
+    "savvy_approval": {"verb": "status", "approval_id": "ap-none"},
 }
 
 
