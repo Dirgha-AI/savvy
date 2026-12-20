@@ -38,6 +38,7 @@ from .browser_a11y import (
     resolve_element,
     snapshot_contains,
 )
+from .action_receipts import ActionReceiptLog
 from .browser_device import Approval
 from .egress import EgressDecision, EgressGuard
 from .egress_navigation import NavigationEgress
@@ -324,7 +325,8 @@ class BrowserExecutor:
                  mode: ActuationMode = ActuationMode.DRY_RUN,
                  approval: Approval | None = None,
                  snapshot_artifacts: bool = True,
-                 egress: EgressGuard | None = None) -> None:
+                 egress: EgressGuard | None = None,
+                 action_receipts: ActionReceiptLog | None = None) -> None:
         self.transport = transport
         if artifacts is None:
             artifacts = ArtifactStore(tempfile.mkdtemp(prefix="savvy-browser-artifacts-"))
@@ -338,6 +340,10 @@ class BrowserExecutor:
         # Per-session egress policy. ``None`` keeps the pre-guard behaviour
         # exactly: no resolution, no allowlist, nothing refused.
         self.egress = egress
+        # Optional signed action chain: one signature per step, so an auditor
+        # holding only the public key can check what happened without trusting
+        # this process.
+        self.action_receipts = action_receipts
         self._navigation = NavigationEgress(egress) if egress is not None else None
         self.planned: list[tuple[str, dict]] = []
         self.history: list[BrowserExecOutcome] = []
@@ -573,6 +579,7 @@ class BrowserExecutor:
                 step: dict | None = None, dispatch: float = 0.0) -> BrowserExecOutcome:
         self._step += 1
         receipt_hash = ""
+        command_sha = target_sha = ""
         if self.receipts is not None:
             step = step if isinstance(step, dict) else {}
             target_obj = {
@@ -601,6 +608,19 @@ class BrowserExecutor:
             }
             record = self.receipts.append("browser", payload)
             receipt_hash = record["hash"]
+            command_sha = payload["command_sha256"]
+            target_sha = payload["target_sha256"]
+        if self.action_receipts is not None:
+            # Hashes and fixed codes only: this record is what gets shared.
+            self.action_receipts.append_action(
+                action_kind=kind or "invalid",
+                status=status,
+                reason_code=receipt_reason,
+                mode=self.mode.value.replace("-", "_"),
+                command_sha256=command_sha,
+                target_sha256=target_sha,
+                step=self._step,
+            )
         outcome = BrowserExecOutcome(
             status=status,
             kind=kind,

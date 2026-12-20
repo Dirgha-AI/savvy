@@ -28,6 +28,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keeps the previous executor behaviour exactly. `CdpTransport` and
   `ExtensionBridge` accept the same per-session guard and refuse a blocked URL
   before anything leaves the process. Tests: `tests/test_egress_navigation.py`.
+- Signed action receipts (`savvy.action_receipts`): one Ed25519-signed,
+  hash-chained record per executed or refused action, reusing the receipt v1
+  chain (`ReceiptLogV1`). The payload contract is hashes, fixed reason codes,
+  step counts and booleans only - raw action text, URLs and messages are
+  rejected, not redacted. Resuming a chain that does not verify against the
+  signer's public key is refused at construction, and
+  `verify_action_receipts`/`require_action_receipts` fail closed on any
+  tamper. `BrowserExecutor(action_receipts=...)` writes one record per step.
+  Tests: `tests/test_action_receipts.py`.
 - Opt-in real OS input adapters behind `savvy.input_adapters` (`savvy.os_input`):
   Windows `SendInput` via ctypes, macOS `CGEvent` (requires Accessibility trust,
   which is probed), Linux argv-only `ydotool`/`xdotool`. Each adapter declares
