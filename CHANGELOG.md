@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Benchmark harness (`savvy.benchmark`): JSONL/JSON task packs with a strict
+  loader/validator, deterministic browser/phone/desktop fixture executors, selector-free
+  plan replay with conformance checks, per-task hash-chained receipts, a JSON and human
+  score report, and a baseline regression gate that exits non-zero on a score drop or task
+  regression. Ships a clean-room 50-task fixture pack (`tests/fixtures/bench/`) wired into
+  CI, with a guide in `docs/benchmark-harness.md`.
 - Desktop executor plug (`savvy.desktop`): `DesktopExecutor` contract
   (`capabilities`, `observe`, `locate`, `act`, `readback` hook) with honest
   optional-dependency probes for Windows UIA (`pywinauto`), macOS AX

@@ -39,6 +39,16 @@ cargo test --manifest-path rust/Cargo.toml
 cargo clippy --manifest-path rust/Cargo.toml -- -D warnings
 ```
 
+**Benchmark regression gate** (the same command CI runs; exits non-zero on a score drop
+or a task regression):
+
+```bash
+PYTHONPATH=src python -m savvy.benchmark tests/fixtures/bench/pack-50.jsonl \
+    --baseline tests/fixtures/bench/baseline.json
+```
+
+See [benchmark-harness.md](benchmark-harness.md) for the pack format and scoring rules.
+
 **Contract tests against the release binary:** `tests/integration/mcp_contract.py` and
 `tests/test_mcp_cross.py` spawn the release binary and skip themselves if it is absent.
 Build it first, or point `SAVVY_BIN` at an existing binary (`tests/test_mcp_cross.py`
@@ -94,6 +104,7 @@ alone before treating a failure as a regression.
 | Voice loop, barge-in, local backends | `tests/test_voice_loop.py`, `tests/test_voice_backends.py`, `tests/test_voice_local.py`, `tests/test_voice_sherpa.py`, `tests/test_voice_realtime.py`, `tests/test_audio_win.py`, `tests/test_dictation.py` |
 | Privacy, memory, skills, macros, app map | `tests/test_privacy.py`, `tests/test_memory.py`, `tests/test_skills.py`, `tests/test_skill_conformance.py`, `tests/test_macros.py`, `tests/test_app_map.py` |
 | Conformance, policy manifest, EnvRisk | `tests/test_conformance.py`, `tests/test_policy_manifest.py`, `tests/test_envrisk.py`, `tests/test_envrisk_runner.py` |
+| Benchmark harness, task packs, fixture executors, regression gate | `tests/test_benchmark.py`; pack and baseline in `tests/fixtures/bench/` |
 | CLI, onboarding, release scripts | `tests/test_cli_onboarding.py`, `tests/test_run_demo.py`, `tests/test_sbom.py`, `rust/tests/cli_contract.rs` |
 
 ## CI workflows
