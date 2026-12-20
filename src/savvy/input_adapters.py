@@ -7,15 +7,20 @@ adapter that takes an injected backend -- platform-specific glue lives
 outside Savvy core, so importing this module never touches an OS API and
 tests contain no OS-specific code.
 
-``create_adapter(platform, backend=None, dry_run=False)`` fails closed: a
-real platform with no backend wired raises :class:`AdapterUnavailable`
-instead of pretending to type or click.
+``create_adapter(platform, backend=None, dry_run=False, real=False)`` fails
+closed: a real platform with no backend wired raises
+:class:`AdapterUnavailable` instead of pretending to type or click. Real OS
+adapters are opt-in only (``real=True``); the default stays the dry-run fake.
+
+``dispatch_gated`` is the mutating path: it runs the same ``gate.classify``
+decision the actuator uses, so a blocked action or an unapproved
+destructive/send surface never reaches an adapter.
 """
 from __future__ import annotations
 
 from typing import Any, Protocol, runtime_checkable
 
-from .gate import Action, is_credential_text
+from .gate import Action, GateDecision, classify, is_credential_text
 
 PLATFORMS = ("windows", "macos", "linux", "android", "ios")
 REQUIRED_METHODS = ("click", "move", "type_text", "key", "scroll")
@@ -37,6 +42,12 @@ class InputRefused(PermissionError):
     """The input was refused by the gate (for example credential text)."""
 
     code = "input_refused"
+
+
+class ApprovalRequired(PermissionError):
+    """The gate demands human confirmation before this input may be sent."""
+
+    code = "approval_required"
 
 
 @runtime_checkable
@@ -117,15 +128,40 @@ class BackendInputAdapter:
 
 
 def create_adapter(platform: str, backend: Any = None, *,
-                   dry_run: bool = False) -> InputAdapter:
-    """Build the adapter for a platform, failing closed without a backend."""
+                   dry_run: bool = False, real: bool = False,
+                   **options: Any) -> InputAdapter:
+    """Build the adapter for a platform, failing closed without a backend.
+
+    ``real=True`` opts into the probed OS adapter (``os_input``); it stays
+    off by default so a bare call can never inject into the host. Extra
+    ``options`` (runner, native, metrics, capability, env) are forwarded for
+    tests and embedding products.
+    """
     if dry_run or platform == "fake":
         return FakeInputAdapter(platform)
     if platform not in PLATFORMS:
         raise AdapterUnavailable(f"unknown platform {platform!r}; one of {PLATFORMS}")
+    if real:
+        from .os_input import OsUnavailable, create_os_adapter
+        try:
+            return create_os_adapter(platform, **options)
+        except OsUnavailable as exc:
+            raise AdapterUnavailable(str(exc)) from exc
     if backend is None:
         raise AdapterUnavailable(f"no input backend wired for {platform}")
     return BackendInputAdapter(platform, backend)
+
+
+def dispatch_gated(adapter: InputAdapter, action: Action, *,
+                   point: tuple[float, float] | None = None,
+                   dx: int = 0, dy: int = 0, approved: bool = False) -> None:
+    """Send mutating input only through the gate's classify/approval path."""
+    _risk, decision, reason = classify(action)
+    if decision is GateDecision.BLOCK:
+        raise InputRefused(f"gate blocked {action.kind}: {reason}")
+    if decision is GateDecision.CONFIRM and not approved:
+        raise ApprovalRequired(f"{reason}; pass approved=True")
+    dispatch_action(adapter, action, point=point, dx=dx, dy=dy)
 
 
 def dispatch_action(adapter: InputAdapter, action: Action, *,
