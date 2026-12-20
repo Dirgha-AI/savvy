@@ -260,6 +260,7 @@ class ServerTests(unittest.TestCase):
         # The default service adapter is the dry-run actuator (no capture
         # backend), so screenshot capture fails closed with a clear code.
         service = TaskService(self.dir / "state2")
+        self.addCleanup(service.close)
         with TaskServer(service, self.token_file, port=0) as server:
             client = TaskHttpClient(server.url, self.token_file)
             client.start("g", task_id="s-http")
