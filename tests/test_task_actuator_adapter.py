@@ -144,7 +144,11 @@ class AdapterTestBase(unittest.TestCase):
         return [json.loads(line) for line in lines if line.strip()]
 
     def service(self, adapter, **kwargs):
-        return TaskService(self.state, adapter=adapter, clock=FakeClock(), **kwargs)
+        svc = TaskService(self.state, adapter=adapter, clock=FakeClock(), **kwargs)
+        # Deterministic handle release: a store left open past the test made the
+        # temp-dir teardown fail on Windows with [WinError 32].
+        self.addCleanup(svc.close)
+        return svc
 
     def adapter(self, actuator, **kwargs):
         return ActuatorTaskAdapter(actuator, **kwargs)

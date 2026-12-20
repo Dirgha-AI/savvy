@@ -94,7 +94,12 @@ class ServiceLifecycleTests(unittest.TestCase):
         self.state = Path(self.tmp.name) / "state"
 
     def _service(self, **kwargs):
-        return TaskService(self.state, clock=FakeClock(), **kwargs)
+        svc = TaskService(self.state, clock=FakeClock(), **kwargs)
+        # Close deterministically so no SQLite handle outlives the temp dir:
+        # Windows CI raised PermissionError [WinError 32] at teardown when the
+        # connection was left to the interpreter's shutdown.
+        self.addCleanup(svc.close)
+        return svc
 
     def test_start_status_pause_resume_stop_and_reload(self):
         svc = self._service(adapter=FakeAdapter())
