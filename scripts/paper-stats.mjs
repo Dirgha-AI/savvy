@@ -167,9 +167,9 @@ function round2(x) {
  */
 export const PAPER_DATA = Object.freeze({
   title: 'Harness Matters: Prompt Protocol, Resolution Scaling, and Cheap LoRA Adaptation for GUI Grounding on ScreenSpot and ScreenSpot-Pro',
-  author: 'Salik Shah, Dirgha',
+  author: 'Salik Shah, Dirgha AI',
   date: '2026-12-19',
-  status: 'Final pre-submission manuscript (arXiv ready pending author LaTeX compile & sign-off)',
+  status: 'Public preprint (Zenodo DOI 10.5281/zenodo.25416440); arXiv submission pending endorsement and author sign-off',
   referencesVerified: 36,
   table1: [
     { label: 'Qwen3-VL-4B-Instruct (generic)', n: 1272, k: 794, strict: 0.6242, lenient: 0.6242, parseFailures: 0, gpu: 'L4', gpuH: 0.540, costUsd: 0.40 },

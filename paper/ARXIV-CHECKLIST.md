@@ -1,8 +1,8 @@
 # Overleaf & arXiv Upload Checklist — Savvy Paper P1
 
 **Manuscript:** *Harness Matters: Prompt Protocol, Resolution Scaling, and Cheap LoRA Adaptation for GUI Grounding on ScreenSpot and ScreenSpot-Pro*  
-**Author:** Salik Shah, Dirgha  
-**Status:** Ready for arXiv submission review (compiled locally with Tectonic 0.17 to 18-page PDF; no upload happens without explicit author approval).
+**Author:** Salik Shah, Dirgha AI  
+**Status:** Preprint public on Zenodo (DOI 10.5281/zenodo.25416440) and GitHub (https://github.com/Dirgha-AI/savvy/tree/main/paper); compiled locally with Tectonic 0.17 to an 18-page PDF. arXiv upload still waits on endorsement and maintainer approval: no upload happens without explicit approval.
 
 ## 1. Build the clean submission bundle
 
@@ -13,7 +13,7 @@ node scripts/build_arxiv_bundle.mjs
 ```
 
 This creates:
-- `dist/arxiv-bundle/` — clean staging folder containing **only** `main.tex`, `00README.XXX` (arXiv compiler manifest), and `BUILD-AND-SUBMIT.txt` (excluded: audit packets, internal evidence notes, benchmark images, and local runtime logs).
+- `dist/arxiv-bundle/` — clean staging folder containing **only** `main.tex`, `00README.XXX` (arXiv compiler manifest), `figures/` (five PNGs), and `BUILD-AND-SUBMIT.txt` (excluded: audit packets, internal evidence notes, benchmark images, and local runtime logs).
 - `dist/arxiv-bundle.tar.gz` — ready-to-upload archive for arXiv or Overleaf.
 - `dist/arxiv-bundle/SHA256SUMS.txt` — checksums of the exact uploaded files.
 
@@ -27,7 +27,7 @@ This creates:
    - [ ] **Tables 1–4** fit within the page margins with no clipped columns or overfull `\hbox` overflows.
    - [ ] All **36 bibliography entries** render cleanly in order with clickable/unbroken URLs.
    - [ ] No orphan headings or awkwardly split tables.
-4. Download the compiled PDF and save it locally to replace the older `paper/savvy-paper.pdf` snapshot.
+4. Download the compiled PDF and compare it with the current local `paper/savvy-paper.pdf` (18 pages, compiled from `main.tex` with Tectonic 0.17 on 19 Dec 2026); only replace it if Overleaf's output differs.
 
 ## 3. Pre-submission verification (already passed vs author sign-off)
 
@@ -41,7 +41,7 @@ This creates:
 
 **Requires author confirmation before upload:**
 - [ ] Confirm corresponding-author email and optional ORCID in `paper/main.tex`.
-- [ ] Confirm whether to add a short link to the public code repo (only after the repo is made public).
+- [ ] Confirm whether to add a short link to the public code repo (now public: https://github.com/Dirgha-AI/savvy).
 - [ ] Check arXiv endorsement status for your account (`cs.AI` or `cs.SE`, cross-list `cs.HC`): https://info.arxiv.org/help/endorsement.html
 - [ ] Choose arXiv license (**CC-BY-4.0** recommended for preprints, or **Apache-2.0** to match code).
 - [ ] Confirm **arXiv submission metadata**:

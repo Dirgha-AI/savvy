@@ -19,6 +19,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or partially written databases are quarantined and fail closed with
   `task_store_corrupt`. Docs: `docs/task-api.md`; tests in
   `tests/test_task_service.py`.
+- Actuator-backed task adapter path (`savvy.task_service.ActuatorTaskAdapter`):
+  task actions now classify through `gate.classify` in the adapter as well as
+  the service, require an `ApprovalAuthority` token bound to the action hash for
+  any mutating/destructive action, call the injected actuator exactly once and
+  report `executed` only after the ladder's read-back succeeds. Evidence
+  (`readback_ok`, `readback_reason`, `identity_ok`, `identity_reason`) travels
+  into task events and receipts alongside one `task.actuator` receipt per
+  action; adapter/device errors fail closed with `actuator_error`/
+  `executor_unavailable` and are never retried. `savvy task action --adapter
+  actuator|dry-run` selects the live ladder for one in-process action (default
+  stays `dry-run`; the loopback HTTP API is unchanged and refuses per-request
+  adapter selection). Tests use a fake executor, identity gate and read-back
+  probe: `tests/test_task_actuator_adapter.py`.
 - Computer-use task surface (`savvy.task_service`, `savvy.task_http`,
   `savvy.task_cli`): pending/running/paused/stopped/failed/completed state
   machine with cooperative cancellation, append-only event log (reusing

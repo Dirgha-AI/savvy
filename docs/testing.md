@@ -157,6 +157,6 @@ They are not part of the default test suite.
 - Acceptance dumps and smoke logs live in the workflow run artifacts (`atspi-live-dump`,
   `ax-live-dump`), not in the repository.
 - Model and evaluation receipts live in `modal/receipts/`; reported numbers with sources
-  and caveats live in [benchmarks.md](benchmarks.md) and `paper/evidence/`.
+  and caveats live in [benchmarks.md](benchmarks.md).
 - Release `doctor` logs and checksums live in the build output under `dist/` and are
   attached to releases; see [RELEASE.md](../RELEASE.md).

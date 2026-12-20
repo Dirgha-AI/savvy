@@ -47,7 +47,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Mapping, Protocol
 
-from .actuator import Actuator
+from .actuator import ActuationDenied, Actuator
 from .approval import Approval, ApprovalAuthority, action_hash
 from .browser_executor import ArtifactStore
 from .gate import Action, ActuationMode, GateDecision, Risk, classify
@@ -102,6 +102,11 @@ class InvalidAction(TaskError):
 class GateBlocked(TaskError):
     code = "gate_block"
     http_status = 403
+
+
+class ApprovalRequired(TaskError):
+    code = "approval_required"
+    http_status = 409
 
 
 class ApprovalDenied(TaskError):
@@ -207,13 +212,42 @@ def transition_state(state: TaskState, event: str) -> TaskState:
 
 @dataclass
 class AdapterResult:
-    """Normalized adapter reply. ``artifacts`` may carry ``{"data": bytes}``."""
+    """Normalized adapter reply. ``artifacts`` may carry ``{"data": bytes}``.
 
-    status: str  # executed | dry_run | failed | unsupported | needs_approval | blocked
+    ``readback_*`` and ``identity_*`` are evidence from the actuator ladder. A
+    live write is only ``executed`` when read-back succeeded, so these fields
+    let the task event/receipt prove it instead of trusting the status alone.
+    """
+
+    # executed | dry_run | failed | unsupported | needs_approval | blocked
+    # | approval_denied
+    status: str
     reason: str = ""
     reason_code: str = ""
     receipt_hash: str = ""
     artifacts: tuple[Mapping[str, Any], ...] = ()
+    readback_ok: bool | None = None
+    readback_reason: str = ""
+    readback_attempts: int = 0
+    identity_ok: bool | None = None
+    identity_reason: str = ""
+
+
+_ADAPTER_STATUSES = frozenset({
+    "executed", "dry_run", "failed", "unsupported", "needs_approval",
+    "blocked", "approval_denied",
+})
+
+
+def _outcome_label(status: str) -> str:
+    """Task-level outcome for one action event (started/succeeded/...)."""
+    if status in ("executed", "dry_run"):
+        return "succeeded"
+    if status == "blocked":
+        return "blocked"
+    if status == "needs_approval":
+        return "approval_required"
+    return "failed"
 
 
 def _as_mapping(value: Any) -> dict[str, Any]:
@@ -222,10 +256,18 @@ def _as_mapping(value: Any) -> dict[str, Any]:
     if value is None:
         return {}
     out: dict[str, Any] = {}
-    for name in ("status", "reason", "reason_code", "receipt_hash", "artifacts"):
+    for name in (
+        "status", "reason", "reason_code", "receipt_hash", "artifacts",
+        "readback_ok", "readback_reason", "readback_attempts",
+        "identity_ok", "identity_reason",
+    ):
         if hasattr(value, name):
             out[name] = getattr(value, name)
     return out
+
+
+def _optional_bool(value: Any) -> bool | None:
+    return value if isinstance(value, bool) else None
 
 
 def _normalize_result(raw: Any) -> AdapterResult:
@@ -233,9 +275,7 @@ def _normalize_result(raw: Any) -> AdapterResult:
     status = str(data.get("status") or "").strip().lower()
     if not status:
         raise TaskError("adapter returned no status")
-    if status not in (
-        "executed", "dry_run", "failed", "unsupported", "needs_approval", "blocked"
-    ):
+    if status not in _ADAPTER_STATUSES:
         raise TaskError(f"adapter returned unknown status {status!r}")
     raw_artifacts = data.get("artifacts") or ()
     if isinstance(raw_artifacts, Mapping):
@@ -243,12 +283,19 @@ def _normalize_result(raw: Any) -> AdapterResult:
     if not isinstance(raw_artifacts, (list, tuple)):
         raise TaskError("adapter artifacts must be a sequence")
     artifacts = tuple(item for item in raw_artifacts if isinstance(item, Mapping))
+    attempts = data.get("readback_attempts")
     return AdapterResult(
         status=status,
         reason=str(data.get("reason") or ""),
         reason_code=str(data.get("reason_code") or ""),
         receipt_hash=str(data.get("receipt_hash") or ""),
         artifacts=artifacts,
+        readback_ok=_optional_bool(data.get("readback_ok")),
+        readback_reason=str(data.get("readback_reason") or ""),
+        readback_attempts=(attempts if isinstance(attempts, int)
+                           and not isinstance(attempts, bool) else 0),
+        identity_ok=_optional_bool(data.get("identity_ok")),
+        identity_reason=str(data.get("identity_reason") or ""),
     )
 
 
@@ -276,50 +323,292 @@ class NullTaskAdapter:
         )
 
 
-class ActuatorTaskAdapter:
-    """Adapter over the existing :class:`savvy.actuator.Actuator` ladder.
+@dataclass(frozen=True)
+class ActuatorTarget:
+    """What the actuator needs for one task action (all optional).
 
-    Dry-run is the default (the actuator plans and receipts without dispatch).
-    A live actuator still requires its own injected executor, identity gate and
-    read-back probe. Screenshot capture is not implemented by this adapter and
-    fails closed with ``screenshot_unsupported``.
+    The task surface carries no observation table, so an embedding product
+    supplies the grounded element, its point, the planned context for the
+    identity gate and the read-back expectation. Without them a live write
+    fails closed in the actuator ladder -- the adapter never invents a target.
     """
 
-    def __init__(self, actuator: Actuator) -> None:
+    element: Any = None
+    point: tuple[float, float] | None = None
+    width: int = 1080
+    height: int = 2400
+    planned_context: Any = None
+    readback_spec: Any = None
+    scope: Any = None
+
+
+#: Kinds the actuator renders as guidance and never dispatches.
+_GUIDANCE_KINDS = frozenset({"point", "say", "done", "wait", "observe", "read"})
+_LIVE_MODES = frozenset({ActuationMode.BACKGROUND, ActuationMode.DRIVE})
+
+
+def _blocked_code(reason: str) -> str:
+    """Stable code for an actuator ``blocked`` outcome (never a raw message)."""
+    low = (reason or "").lower()
+    if low.startswith("readback_unavailable"):
+        return "readback_unavailable"
+    if low.startswith("mode "):
+        return "mode_forbidden"
+    if low.startswith("executor error"):
+        return "actuator_error"
+    if "requires an executor" in low:
+        return "executor_unavailable"
+    if low.startswith(("hard rule", "domain guard", "fail-closed", "secret denied",
+                       "credential")):
+        return "gate_block"
+    return "actuator_blocked"
+
+
+class ActuatorTaskAdapter:
+    """Adapter over :class:`savvy.actuator.Actuator`, the existing safety ladder.
+
+    Every action is classified by :func:`savvy.gate.classify` here as well as
+    in the service, so a direct (non-service) caller cannot skip a hard rule.
+    A mutating action needs approval: either ``approved=True`` from a host that
+    has already verified and consumed an action-bound ``ApprovalAuthority``
+    token, or an ``approval_id`` resolved through the ``approvals`` mapper and
+    consumed here. The actuator is called **once**; nothing is retried.
+
+    A live write is reported ``executed`` only when the actuator's read-back
+    succeeded. Identity and read-back evidence travel back to the task event
+    and receipt. Dry-run remains the default: the actuator plans and receipts
+    but dispatches nothing. Screenshot capture is not implemented and fails
+    closed with ``screenshot_unsupported``.
+    """
+
+    #: The service verifies/consumes the token itself before calling execute().
+    consumes_approval = False
+
+    def __init__(
+        self,
+        actuator: Actuator,
+        *,
+        receipts: ReceiptLog | None = None,
+        targets: Callable[[Action, "TaskContext"], ActuatorTarget | None] | None = None,
+        approval_authority: ApprovalAuthority | None = None,
+        approvals: Callable[[str], tuple[Action, Approval] | None] | None = None,
+    ) -> None:
         if not isinstance(actuator, Actuator):
             raise TypeError("actuator must be an Actuator")
         self.actuator = actuator
+        self.receipts = receipts
+        self.targets = targets
+        self.approval_authority = approval_authority
+        self.approvals = approvals
 
     def execute(self, action: Action, context: "TaskContext", *,
-                approved: bool = False) -> dict[str, Any]:
+                approved: bool = False,
+                approval_id: str | None = None) -> dict[str, Any]:
         if context.cancelled:
             raise TaskCancelled("task cancelled")
-        outcome = self.actuator.act(action, None, None, approved=bool(approved))
-        status_map = {
-            "executed": "executed",
-            "dry_run": "dry_run",
-            "needs_approval": "needs_approval",
-            "blocked": "blocked",
-        }
-        status = status_map.get(outcome.status, "failed")
-        reason_code = {
-            "executed": "dispatched",
-            "dry_run": "dry_run",
-            "needs_approval": "approval_required",
-            "blocked": "gate_block",
-        }.get(status, outcome.status)
-        return {
+        risk, decision, gate_reason = classify(action)
+        if decision is GateDecision.BLOCK:
+            return self._finish(
+                action, "blocked", "gate_block",
+                reason=gate_reason, approved=approved, approval_id=approval_id,
+            )
+
+        # Defense in depth: the service already refuses these, but a direct
+        # caller must not reach the actuator without approval either.
+        mutating = risk is not Risk.READ or decision is GateDecision.CONFIRM
+        if mutating and not approved:
+            if not approval_id:
+                return self._finish(
+                    action, "needs_approval", "approval_required",
+                    reason="approval id required for mutating action",
+                    approved=False, approval_id=None,
+                )
+            denial = self._consume_approval(action, approval_id)
+            if denial is not None:
+                return self._finish(
+                    action, "approval_denied", "approval_denied",
+                    reason=denial, approved=False, approval_id=approval_id,
+                )
+            approved = True
+
+        # A live mode without an executor can only fail; say so before any
+        # identity/read-back probe or dispatch is attempted.
+        if (self.actuator.mode in _LIVE_MODES
+                and action.kind not in _GUIDANCE_KINDS
+                and self.actuator.executor is None):
+            return self._finish(
+                action, "failed", "executor_unavailable",
+                reason="live actuation requires an executor",
+                approved=approved, approval_id=approval_id,
+            )
+
+        target = self._target(action, context)
+        if isinstance(target, str):  # resolver_error
+            return self._finish(
+                action, "failed", "target_error", reason=target,
+                approved=approved, approval_id=approval_id,
+            )
+        try:
+            outcome = self.actuator.act(
+                action,
+                target.element,
+                target.point,
+                width=target.width,
+                height=target.height,
+                approved=bool(approved),
+                scope=target.scope,
+                planned_context=target.planned_context,
+                readback_spec=target.readback_spec,
+            )
+        except ActuationDenied as exc:
+            return self._finish(
+                action, "failed", "executor_unavailable", reason=str(exc),
+                approved=approved, approval_id=approval_id,
+            )
+        except TaskCancelled:
+            raise
+        except Exception as exc:  # fail closed: an actuator error is an outcome
+            return self._finish(
+                action, "failed", "actuator_error",
+                reason=f"actuator error: {type(exc).__name__}",
+                approved=approved, approval_id=approval_id,
+            )
+
+        status, code = self._map_status(outcome)
+        reason = outcome.reason
+        if code == "actuator_error":
+            # A driver exception message may carry paths or secret values;
+            # only the stable code crosses the boundary.
+            reason = "actuator error"
+        return self._finish(
+            action, status, code, reason=reason,
+            approved=approved, approval_id=approval_id,
+            receipt_hash=getattr(outcome, "receipt_hash", ""),
+            readback=getattr(outcome, "readback", None),
+            identity=getattr(outcome, "identity", None),
+        )
+
+    def _consume_approval(self, action: Action, approval_id: str) -> str | None:
+        """Consume one host token bound to ``action``; return a denial or None."""
+        if self.approval_authority is None or self.approvals is None:
+            return "no approval authority wired for this adapter"
+        try:
+            entry = self.approvals(approval_id)
+        except Exception:
+            return "unknown approval id"
+        if entry is None:
+            return "unknown approval id"
+        _planned, token = entry
+        if not isinstance(token, Approval):
+            return "malformed approval"
+        if action_hash(_planned) != action_hash(action):
+            return "action mismatch"
+        if not self.approval_authority.consume(action, token):
+            return self.approval_authority.last_error or "rejected"
+        return None
+
+    def _target(self, action: Action, context: "TaskContext") -> ActuatorTarget | str:
+        if self.targets is None:
+            return ActuatorTarget()
+        try:
+            resolved = self.targets(action, context)
+        except Exception as exc:
+            return f"target resolver failed: {type(exc).__name__}"
+        if resolved is None:
+            return ActuatorTarget()
+        if not isinstance(resolved, ActuatorTarget):
+            return "target resolver returned an invalid target"
+        return resolved
+
+    @staticmethod
+    def _map_status(outcome: Any) -> tuple[str, str]:
+        status = str(getattr(outcome, "status", "") or "")
+        if status == "executed":
+            return "executed", "executed"
+        if status == "dry_run":
+            return "dry_run", "dry_run"
+        if status == "needs_approval":
+            return "needs_approval", "approval_required"
+        if status == "blocked":
+            code = _blocked_code(str(getattr(outcome, "reason", "")))
+            # A device/executor error is a failure, not a safety block: the
+            # task must fail with an explicit code and never be retried.
+            if code in ("actuator_error", "executor_unavailable"):
+                return "failed", code
+            return "blocked", code
+        if status in ("verify_failed", "identity_failed", "readback_failed"):
+            return "failed", status
+        return "failed", "unknown_actuator_status"
+
+    def _finish(
+        self,
+        action: Action,
+        status: str,
+        reason_code: str,
+        *,
+        reason: str = "",
+        approved: bool = False,
+        approval_id: str | None = None,
+        receipt_hash: str = "",
+        readback: Any = None,
+        identity: Any = None,
+    ) -> dict[str, Any]:
+        """Receipt one adapter outcome (hashes only, never action text)."""
+        digest = action_hash(action)
+        result = {
             "status": status,
-            "reason": outcome.reason,
+            "reason": reason,
             "reason_code": reason_code,
-            "receipt_hash": outcome.receipt_hash,
+            "receipt_hash": receipt_hash,
         }
+        readback_ok = (bool(readback.ok) if readback is not None else None)
+        identity_ok = (bool(identity.ok) if identity is not None else None)
+        if readback is not None:
+            result["readback_ok"] = readback_ok
+            result["readback_reason"] = str(getattr(readback, "reason_code", ""))
+            result["readback_attempts"] = int(getattr(readback, "attempts", 0) or 0)
+        if identity is not None:
+            result["identity_ok"] = identity_ok
+            result["identity_reason"] = str(getattr(identity, "reason_code", ""))
+        if self.receipts is not None:
+            payload: dict[str, Any] = {
+                "action_kind": action.kind,
+                "action_hash": digest,
+                "status": status,
+                "reason_code": reason_code,
+                "approved": bool(approved),
+                "mode": self.actuator.mode.value,
+                "actuator_receipt_hash": receipt_hash,
+            }
+            if approval_id:
+                payload["approval_id"] = str(approval_id)
+            if readback is not None:
+                payload["readback_ok"] = readback_ok
+                payload["readback_reason"] = str(getattr(readback, "reason_code", ""))
+            if identity is not None:
+                payload["identity_ok"] = identity_ok
+                payload["identity_reason"] = str(getattr(identity, "reason_code", ""))
+            self.receipts.append("task.actuator", payload)
+        return result
 
     def capture(self, context: "TaskContext") -> bytes:
         raise ScreenshotUnsupported(
             "screenshot_unsupported: ActuatorTaskAdapter cannot capture the screen; "
             "inject an adapter with capture()"
         )
+
+
+def build_task_adapter(kind: str, receipts: ReceiptLog) -> ActuatorTaskAdapter:
+    """Build the named task adapter: ``dry-run`` (default) or live ``actuator``.
+
+    ``actuator`` selects the live ladder. Core injects no ``DeviceExecutor``,
+    so approved writes fail closed with ``executor_unavailable`` instead of
+    silently planning; an embedding product injects an executor itself.
+    """
+    if kind not in ("dry-run", "actuator"):
+        raise ValueError(f"unknown task adapter {kind!r}")
+    mode = ActuationMode.DRY_RUN if kind == "dry-run" else ActuationMode.DRIVE
+    return ActuatorTaskAdapter(Actuator(receipts, mode=mode), receipts=receipts)
 
 
 @dataclass
@@ -440,6 +729,15 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _adapter_name(adapter: TaskAdapter) -> str:
+    """Stable, secret-free label for the configured adapter."""
+    if isinstance(adapter, ActuatorTaskAdapter):
+        return "dry-run" if adapter.actuator.mode is ActuationMode.DRY_RUN else "actuator"
+    if isinstance(adapter, NullTaskAdapter):
+        return "null"
+    return type(adapter).__name__
+
+
 class TaskService:
     """Persistent task state machine + event log + receipts + approvals."""
 
@@ -448,6 +746,7 @@ class TaskService:
         state_dir: str | Path,
         *,
         adapter: TaskAdapter | None = None,
+        adapter_kind: str = "dry-run",
         receipts: ReceiptLog | None = None,
         approval_authority: ApprovalAuthority | None = None,
         approval_ttl_s: int = 120,
@@ -484,10 +783,13 @@ class TaskService:
         self.receipts = receipts if receipts is not None else ReceiptLog(self.receipts_path)
         self.artifacts = ArtifactStore(self.artifacts_dir)
         if adapter is None:
-            adapter = ActuatorTaskAdapter(
-                Actuator(self.receipts, mode=ActuationMode.DRY_RUN)
-            )
+            adapter = build_task_adapter(adapter_kind, self.receipts)
+        elif isinstance(adapter, ActuatorTaskAdapter) and adapter.receipts is None:
+            # The service owns the receipt chain; an injected actuator adapter
+            # must write its per-action receipt into the same chain.
+            adapter.receipts = self.receipts
         self.adapter = adapter
+        self.adapter_name = _adapter_name(adapter)
         if approval_authority is None:
             try:
                 secret = self.persistence.get_secret()
@@ -747,6 +1049,7 @@ class TaskService:
             "answered_requests": sorted(task.answered_requests),
             "action_count": task.action_count,
             "screenshot_count": task.screenshot_count,
+            "adapter": self.adapter_name,
         }
 
     def list_tasks(self) -> list[dict[str, Any]]:
@@ -1452,6 +1755,13 @@ class TaskService:
                     "risk": risk.value,
                 })
 
+            self._append_event(task, "action.started", {
+                "action_kind": action.kind,
+                "action_hash": digest,
+                "risk": risk.value,
+                "approved": bool(approved),
+                "adapter": self.adapter_name,
+            })
             goal = task.goal
             cancel_event = task.cancel_event
             context = TaskContext(
@@ -1494,6 +1804,7 @@ class TaskService:
                     "action_kind": action.kind,
                     "action_hash": digest,
                     "status": status,
+                    "outcome": _outcome_label(status),
                     "reason_code": reason_code,
                     "reason": redact_for_model(reason)[:512],
                 })
@@ -1502,6 +1813,7 @@ class TaskService:
                     "action_kind": action.kind,
                     "action_hash": digest,
                     "status": status,
+                    "outcome": _outcome_label(status),
                     "reason_code": reason_code,
                 })
                 if status in ("failed", "unsupported"):
@@ -1555,10 +1867,17 @@ class TaskService:
                 "action_kind": action.kind,
                 "action_hash": digest,
                 "status": result.status,
+                "outcome": _outcome_label(result.status),
                 "reason_code": reason_code,
             }
             if result.reason:
                 event_data["reason"] = redact_for_model(result.reason)[:512]
+            if result.readback_ok is not None:
+                event_data["readback_ok"] = result.readback_ok
+                event_data["readback_reason"] = result.readback_reason
+            if result.identity_ok is not None:
+                event_data["identity_ok"] = result.identity_ok
+                event_data["identity_reason"] = result.identity_reason
             if stored_artifacts:
                 event_data["artifacts"] = [
                     {
@@ -1569,16 +1888,25 @@ class TaskService:
                     for item in stored_artifacts
                 ]
             event = self._append_event(task, "action.result", event_data)
-            self._receipt("task.action", {
+            receipt_payload: dict[str, Any] = {
                 "task_id": task.task_id,
                 "action_kind": action.kind,
                 "action_hash": digest,
                 "status": result.status,
+                "outcome": _outcome_label(result.status),
                 "reason_code": reason_code,
                 "adapter_receipt_hash": result.receipt_hash,
                 "artifact_count": len(stored_artifacts),
-            })
-            if result.status in ("failed", "blocked", "unsupported"):
+            }
+            if result.readback_ok is not None:
+                receipt_payload["readback_ok"] = result.readback_ok
+                receipt_payload["readback_reason"] = result.readback_reason
+            if result.identity_ok is not None:
+                receipt_payload["identity_ok"] = result.identity_ok
+                receipt_payload["identity_reason"] = result.identity_reason
+            self._receipt("task.action", receipt_payload)
+            if result.status in ("failed", "blocked", "unsupported",
+                                 "approval_denied"):
                 self._fail_if_running(task, reason_code)
             elif result.status == "needs_approval":
                 self._append_event(task, "approval.required", {
@@ -1591,7 +1919,8 @@ class TaskService:
                 "task_id": task.task_id,
                 "state": task.state.value,
                 "status": result.status,
-                "code": reason_code if result.status != "executed" else "",
+                "code": reason_code if result.status not in ("executed", "dry_run") else "",
+                "outcome": _outcome_label(result.status),
                 "reason_code": reason_code,
                 "reason": redact_for_model(result.reason),
                 "action_hash": digest,
@@ -1599,6 +1928,12 @@ class TaskService:
                 "receipt_hash": result.receipt_hash,
                 "event": event,
             }
+            if result.readback_ok is not None:
+                outcome["readback_ok"] = result.readback_ok
+                outcome["readback_reason"] = result.readback_reason
+            if result.identity_ok is not None:
+                outcome["identity_ok"] = result.identity_ok
+                outcome["identity_reason"] = result.identity_reason
             if stored_artifacts:
                 outcome["artifacts"] = stored_artifacts
             return outcome

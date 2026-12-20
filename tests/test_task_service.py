@@ -165,8 +165,10 @@ class ServiceLifecycleTests(unittest.TestCase):
         self.assertEqual([c[:2] for c in adapter.calls],
                          [("observe", ""), ("read", "")])
         kinds = [e["kind"] for e in svc.events("s1")["events"]]
-        self.assertEqual(kinds, ["task.created", "task.started", "action.result",
-                                 "action.result", "task.completed"])
+        self.assertEqual(kinds, ["task.created", "task.started",
+                                 "action.started", "action.result",
+                                 "action.started", "action.result",
+                                 "task.completed"])
 
     def test_stop_cancels_in_flight_worker(self):
         adapter = FakeAdapter()
@@ -275,8 +277,9 @@ class OperatorControlTests(unittest.TestCase):
                          [("read", ""), ("answer", "report.csv")])
         kinds = [e["kind"] for e in svc.events("r1")["events"]]
         self.assertEqual(kinds, ["task.created", "task.started",
-                                 "task.input_requested", "task.responded",
-                                 "action.result", "task.completed"])
+                                 "action.started", "task.input_requested",
+                                 "task.responded", "action.result",
+                                 "task.completed"])
 
     def test_respond_with_single_pending_request_without_id(self):
         svc = TaskService(self.state, adapter=FakeAdapter(), clock=FakeClock())
