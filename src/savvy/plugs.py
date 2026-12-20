@@ -235,6 +235,16 @@ def _phone_wda(*args, **kwargs):
     return WdaPhoneExecutor(*args, **kwargs)
 
 
+def _noca_plug(service: str):
+    """One NOCA controller plug; the module is imported only when created."""
+    def factory(*args, **kwargs):
+        from .noca_plug import NocaPlug
+
+        return NocaPlug(service, *args, **kwargs)
+
+    return factory
+
+
 #: ``(kind, name, lazy factory)`` for the built-ins that exist today.
 _BUILTINS = (
     ("decider", "rules", _rules_decider),
@@ -243,6 +253,9 @@ _BUILTINS = (
     ("tts", "phonon-31m", _phonon_tts),
     ("driver", "uia", _uia_driver),
     ("exec", "cli-hub", _cli_hub_executor),
+    ("noca", "computer", _noca_plug("computer")),
+    ("noca", "browser", _noca_plug("browser")),
+    ("noca", "terminal", _noca_plug("terminal")),
     ("browser-executor", "cdp", _browser_cdp_executor),
     ("phone", "android-adb", _phone_adb),
     ("phone", "ios-wda", _phone_wda),

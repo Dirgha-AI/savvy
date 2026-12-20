@@ -47,7 +47,8 @@ registry.describe()         # {'stt': ['word-count']}
 registry.unregister("stt", "word-count")               # True if it existed
 
 default_registry()  # decider/rules, stt/faster-whisper, tts/phonon-31m,
-                    # driver/uia, exec/cli-hub, phone/android-adb, phone/ios-wda,
+                    # driver/uia, exec/cli-hub, noca/computer, noca/browser,
+                    # noca/terminal, phone/android-adb, phone/ios-wda,
                     # browser-executor/cdp, vault/memory, vault/file-encrypted,
                     # desktop/* - all lazy
 register_entry_points(registry)  # add installed savvy.plug.<kind> entry points
@@ -85,6 +86,8 @@ tree.
 | `identity` | `savvy.identity_gate.ContextProvider` (`snapshot(timeout_ms=500) -> FreshEvidence`) | `ObservationContextProvider` (observer + window probe) | `src/savvy/identity_gate.py` |
 | `readback` | `savvy.readback.ReadBackProbe` (`capture(action, element) -> ReadBackSnapshot`) | `WriteReadBack` (polling engine over a probe) | `src/savvy/readback.py` |
 | `executor` | `savvy.actuator.DeviceExecutor` (`run(command) -> str`) | none in-tree - `Actuator` dispatches to it | `src/savvy/actuator.py` |
+| `noca` | `savvy.noca_plug.NocaPlug` (`act(method, path, ...) -> NocaPlugOutcome`) | `noca/computer`, `noca/browser`, `noca/terminal` | `src/savvy/noca_plug.py` |
+| `noca-transport` | `savvy.noca_transport.NocaTransport` (`request(method, path, json_body=..., params=...) -> NocaResponse`) | `UrllibNocaTransport` | `src/savvy/noca_transport.py` |
 | `phone` | `savvy.phone_executor` (`act(action, approval) -> PhoneOutcome`) | `phone/android-adb` -> `AndroidPhoneExecutor`; `phone/ios-wda` -> `WdaPhoneExecutor` | `src/savvy/phone_executor.py` |
 | `vault` | `savvy.vault.SecretVault` (`names()`, `resolve(name, scope=, action=) -> str`) | `vault/memory` -> `InMemoryVault`; `vault/file-encrypted` -> `EncryptedFileVault` | `src/savvy/vault.py` |
 | `desktop` | `savvy.desktop.DesktopExecutor` (`capabilities()`, `observe()`, `locate()`, `act()`, `readback()`) | `desktop/fake` -> `FakeDesktopExecutor`; `desktop/auto` -> `AutoDesktopExecutor`; `desktop/windows-uia` -> `WindowsUiaExecutor`; `desktop/macos-ax` -> `MacosAxExecutor`; `desktop/linux-atspi` -> `LinuxAtspiExecutor`; `desktop/pyautogui` -> `PyAutoGuiExecutor` | `src/savvy/desktop.py` |

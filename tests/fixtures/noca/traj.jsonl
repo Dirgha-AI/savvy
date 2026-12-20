@@ -1,0 +1,5 @@
+{"body": {"state_id": "state-1"}, "kind": "task.start", "method": "GET", "mutating": false, "path": "/v1/computer/state", "route": "computer.state", "seq": 0, "service": "computer", "status_code": 200}
+{"authorization": "Bearer super-secret-token-123", "body": {"state_id": "state-1", "x": 10, "y": 20}, "kind": "tool.request", "method": "POST", "mutating": true, "path": "/v1/computer/click", "route": "computer.click", "seq": 1, "service": "computer", "status_code": 200}
+{"kind": "tool.response", "method": "GET", "mutating": false, "path": "/v1/computer/screen", "route": "computer.screenshot", "screenshot": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "seq": 2, "service": "computer", "status_code": 200}
+{"body": {"command": "echo hello", "token": "tok_live_abcdef"}, "kind": "tool.request", "method": "POST", "mutating": true, "path": "/v1/terminal/exec", "route": "terminal.exec", "seq": 3, "service": "terminal", "status_code": 200}
+{"feedback": "done", "kind": "task.finish", "notes": "user@example.com", "seq": 4, "status": "success"}
