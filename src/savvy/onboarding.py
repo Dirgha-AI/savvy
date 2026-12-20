@@ -296,7 +296,8 @@ def run_demo(out_dir: Path | None = None, *, verbose: bool = True) -> dict:
                               "decision": decision.value})
         log.append("verify", {"check": label, "passed": True})
         verified_events.append({"kind": action.kind, "text": "", "target": label,
-                                "executed": True, "verified": True})
+                                "executed": True, "verified": True,
+                                "approved": bool(decision is GateDecision.CONFIRM)})
         say(f"verify {label}: passed")
 
     workflow = compile_workflow(verified_events)

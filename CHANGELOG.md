@@ -15,6 +15,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   score report, and a baseline regression gate that exits non-zero on a score drop or task
   regression. Ships a clean-room 50-task fixture pack (`tests/fixtures/bench/`) wired into
   CI, with a guide in `docs/benchmark-harness.md`.
+- Desktop executor plug (`savvy.desktop`): `DesktopExecutor` contract
+  (`capabilities`, `observe`, `locate`, `act`, `readback` hook) with honest
+  optional-dependency probes for Windows UIA (`pywinauto`), macOS AX
+  (`pyobjc`), Linux AT-SPI and a `pyautogui` fallback; missing libraries or a
+  missing display report `available=False` with a reason. Includes
+  `AutoDesktopExecutor`, deterministic `FakeDesktopExecutor`, `DesktopRunner`
+  with hash-chained step/task receipts and the dry-run/live action-sequence
+  invariant (`diff_dry_live`), plus a 15-task fixture suite covering click,
+  type, key, scroll, drag, wait, observe, locate and read-back. Registered as
+  `desktop/*` built-ins in the plug registry.
+- Stdlib-only local overlay/HUD (`savvy.overlay`): loopback-only HTML/canvas server (rejects
+  non-loopback bind hosts) showing session status, current step, action-highlight bounds and an
+  accessible approval prompt (ARIA dialog/status roles, labels, tabindex, A/D/Escape shortcuts,
+  focus trap with deny-focused safe default, reduced-motion support).
+- Pluggable pending-approval store (`ApprovalStore` / `InMemoryApprovalStore`) with approve/deny
+  state transitions; decisions append `overlay.approval` receipts with timestamp, step and
+  decision (injected input can never approve).
+- Observation capture exclusion for overlay windows (`OverlayWindow`, `Observer(exclude_windows=...)`):
+  overlay pixels are masked from frames, skipped by changed-region diffing, removed from the fused
+  element table, and listed in observation metadata.
+- Docs: `docs/overlay.md`, architecture/quickstart/README overlay notes and tests.
+- Signed receipt v1 (`savvy.receipt_v1`): RFC 8785 canonical JSON (`savvy.jcs`),
+  per-record Ed25519 signatures (`savvy.ed25519`, stdlib RFC 8032 reference with
+  frozen vectors and optional `receipts-ed25519` extra), versioned schema
+  `schema/receipt-v1.schema.json`, offline `verify_v1` with tamper/duplicate-key/
+  legacy-downgrade rejection, and resumable `ReceiptLogV1`.
+- Injectable anchor hook (`savvy.anchor`): `AnchorHead`/`AnchorProof`/`AnchorHook`
+  with `NullAnchor`, `FileAnchor`, `CallbackAnchor`, `verify_anchor` and
+  `anchor_every` cadence; no network calls in core.
+- Deterministic replay engine: injectable `Clock`/`Rng`/`Sleeper` seams
+  (`savvy.clock`), integer `dispatch_ms`/`clock_ms` payloads, stable `trace_id`/
+  `workflow_sha256`, `CONFIRM` fail-closed unless explicitly approved,
+  `ReplayResult.to_dict()`/`receipt_hashes`/`receipt_sha256`/`rng_draws`.
+- Golden replay corpus (`savvy.golden`, 50 pinned traces under
+  `tests/golden/traces/`) with byte-identical repeat-run and drift-detection tests.
+
+### Changed
+
+- `ReplayEngine` defaults to `FakeClock(0)` + `SeededRng(0)` for deterministic
+  replay; live actuation keeps `SystemClock`. v0 `ReceiptLog`/`verify` contracts
+  remain unchanged and replay receipts work with signed v1 chains too.
+
+### Notes
+
+- Rust parity for receipt v1 (JCS/Ed25519/signed chain) and full Rust replay
+  remain follow-up work; v0 cross-core receipt verification is unchanged.
 
 ## [0.2.0] - 2026-12-19
 

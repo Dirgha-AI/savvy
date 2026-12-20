@@ -170,7 +170,15 @@ def compile_workflow(events: list[dict]) -> dict:
     steps, dropped = [], 0
     for ev in events:
         if ev.get("executed") is True and ev.get("verified") is True:
-            steps.append({"kind": ev.get("kind", ""), "text": ev.get("text", ""), "target": ev.get("target", "")})
+            step = {"kind": ev.get("kind", ""), "text": ev.get("text", ""), "target": ev.get("target", "")}
+            # Explicit approval and S4 evidence flags survive compilation only
+            # when the recorded event carries them; replay never invents them.
+            if ev.get("approved") is True:
+                step["approved"] = True
+            for flag in ("identity_ok", "readback_ok"):
+                if isinstance(ev.get(flag), bool):
+                    step[flag] = ev[flag]
+            steps.append(step)
         else:
             dropped += 1
     return {"version": 1, "steps": steps, "dropped_unverified": dropped}

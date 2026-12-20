@@ -32,8 +32,9 @@ choose a live mode and wire an executor.
 - **Plugs, not shipped runtime.** Device executors (desktop, browser, phone), voice models
   and UI runtime are injected or installed as optional extras. Phone control ships as action
   mapping and an ADB/WDA client; the real device executor is not built. The overlay is an HTML
-  canvas, not yet a native always-on-top window. Signed installers and native mobile apps are
-  pending.
+  canvas plus a stdlib loopback HUD (`savvy.overlay`, see `docs/overlay.md`) with an approval
+  prompt and capture exclusion; a native always-on-top window is not built yet. Signed installers
+  and native mobile apps are pending.
 
 See [`ROADMAP.md`](https://github.com/Dirgha-AI/savvy/blob/main/ROADMAP.md) for what is still open.
 
@@ -165,6 +166,7 @@ Savant did the work.
 | [`docs/devices.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/devices.md) | Device matrix and the one-grammar device layer |
 | [`docs/browser.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/browser.md) | Browser control: DOM driver, CDP transport, extension bridge |
 | [`docs/receipts.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/receipts.md) | Receipt format, verification, schema and trust limits |
+| [`docs/overlay.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/overlay.md) | Loopback HUD, approval prompt, keyboard/a11y and capture exclusion |
 | [`docs/evaluation.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/evaluation.md) | Evaluation suites and target gates |
 | [`docs/benchmarks.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/benchmarks.md) | Measured results, receipts and caveats |
 | [`docs/benchmark-harness.md`](https://github.com/Dirgha-AI/savvy/blob/main/docs/benchmark-harness.md) | Task-pack benchmark harness, replay conformance and regression gate |
