@@ -1,0 +1,196 @@
+# Task API (computer-use surface)
+
+The task surface gives the Dirgha CLI, desktop app and mobile bridge one
+governed way to start, watch and control a computer-use task. It is a small
+state machine over an append-only event log, exposed two ways:
+
+- `savvy task ...` CLI verbs (JSON output on stdout, clear exit codes);
+- a loopback-only HTTP API with an SSE event stream (`savvy task serve`).
+
+Both share the same in-process `TaskService` and state directory
+(`$SAVVY_TASK_STATE_DIR`, default `$SAVVY_HOME/task`, default
+`~/.savvy/task`).
+
+## Modules
+
+| Module | Role |
+|---|---|
+| `src/savvy/task_service.py` | State machine (`pending/running/paused/stopped/failed/completed`), cancellation, event log (reuses `noca_tasks.TaskStore`), approvals via `approval.ApprovalAuthority`, actions via `gate.classify` + injected `TaskAdapter`, screenshots as receipt-referenced `ArtifactStore` artifacts |
+| `src/savvy/task_http.py` | Loopback-only `ThreadingHTTPServer` (127.0.0.1), 0600 token-file auth with constant-time compare, request size limits, JSON errors, SSE, stdlib `TaskHttpClient` |
+| `src/savvy/task_cli.py` | `savvy task start|status|pause|resume|stop|inject|respond|events|screenshots` plus `action`, `approve`, `serve` |
+
+## State machine
+
+```
+pending --start--> running --complete--> completed
+   |                 |  \--fail---------> failed
+   |                 v
+   |               paused --resume--> running
+   |                 |
+   +----stop--> stopped <----stop------+
+```
+
+Terminal states are `stopped`, `failed` and `completed`. Every other
+transition is refused with `invalid_transition` (HTTP 409, CLI exit 1), never a
+silent no-op.
+
+- `stop` cancels a pending/running/paused task and sets the cancellation event
+  handed to the adapter. Cancellation is **cooperative**: a running adapter
+  should check `context.cancelled` / `context.wait_cancel()`; core does not
+  kill threads.
+- `pause` holds the next queued step until `resume`; an in-flight step is
+  allowed to finish.
+- Events carry a monotonic per-task `seq` (0, 1, 2, ...) and are sanitized and
+  truncated by `TaskStore`. Lifecycle transitions, actions, approvals and
+  artifacts also append hash-chained receipts (`task.lifecycle`, `task.action`,
+  `task.approval`, `task.artifact`).
+
+## CLI
+
+```bash
+savvy task start --goal "open the inbox" --task-id t1
+savvy task start --goal "dry run" --steps-file steps.json --wait
+# (in-process CLI runs queued steps synchronously; --wait polls an HTTP server)
+savvy task status --task-id t1
+savvy task pause --task-id t1
+savvy task resume --task-id t1
+savvy task inject --task-id t1 "focus the address bar"
+savvy task respond --task-id t1 --request-id req-1 "report.csv"
+savvy task events --task-id t1 --after 1
+savvy task screenshots --task-id t1
+savvy task screenshots --task-id t1 --capture   # fails closed unless adapter supports capture
+savvy task stop --task-id t1
+savvy task serve --token-file ~/.savvy/task/token --port 0
+```
+
+Common options may be given before or after the verb: `--state-dir`, `--url`,
+`--token-file`, `--timeout`.
+
+**Transport.** With `--url` / `SAVVY_TASK_URL`, or a reachable
+`<state-dir>/server.json` written by `savvy task serve`, the CLI calls the
+authenticated HTTP API. Without a running server it uses the in-process
+`TaskService`. Discovery falls back only on an unreachable server; an auth
+failure or token-file error never falls back.
+
+**Exit codes.**
+
+| Code | Meaning |
+|---|---|
+| `0` | success |
+| `1` | task operation refused/failed: invalid transition, approval required or denied, gate block, unsupported capability, not found, invalid input |
+| `2` | argparse usage error / unknown verb |
+| `3` | auth failure, missing/unsafe token file, bad discovery file, transport error |
+
+Successful output is JSON on stdout. Errors print
+`{"error": "...", "code": "..."}` on stderr.
+
+## HTTP API
+
+Bound to `127.0.0.1` only (`localhost` is normalized to it); every other host,
+including `0.0.0.0` and LAN addresses, raises `ValueError` before a socket is
+opened. Endpoints are available under `/task/...` and `/v1/task/...`.
+
+| Method | Path | Body / query | Result |
+|---|---|---|---|
+| POST | `/task/start` | `{goal?, task_id?, steps?}` | task status (running) |
+| GET/POST | `/task/status` | `task_id?` | task status |
+| POST | `/task/pause` | `{task_id?}` | task status (paused) |
+| POST | `/task/resume` | `{task_id?}` | task status (running) |
+| POST | `/task/stop` | `{task_id?}` | task status (stopped) |
+| POST | `/task/inject` | `{task_id?, message}` | event + state |
+| POST | `/task/respond` | `{task_id?, request_id?, message}` | event + state |
+| POST | `/task/request-input` | `{task_id?, prompt}` | `request_id` (adapter/host handshake) |
+| GET/POST | `/task/events` | `task_id?, after?, limit?` | ordered events |
+| GET | `/task/events/stream` | `task_id?, after?`, `Last-Event-ID` | SSE stream |
+| GET | `/task/screenshots` | `task_id?` | screenshot artifact list |
+| POST | `/task/screenshots` | `{task_id?, name?}` | capture one screenshot artifact |
+| POST | `/task/action` | `{task_id?, action, approval_id?}` | action outcome |
+| POST | `/task/approval` | `{task_id?, action, source?}` | host approval id |
+
+Omitted `task_id` resolves to the latest task. Action outcomes map to HTTP
+status: `executed`/`dry_run` 200, `approval_required` 409, `approval_denied`
+and `gate_block` 403, `unsupported` 501.
+
+Errors are JSON `{"error": "...", "code": "..."}` with stable codes:
+`unauthorized`, `invalid_token_file`, `task_not_found`, `task_exists`,
+`invalid_transition`, `invalid_action`, `invalid_request`, `invalid_json`,
+`invalid_body`, `payload_too_large` (413), `length_required` (411),
+`unsupported_transfer_encoding`, `approval_required`, `approval_denied`,
+`gate_block`, `unknown_request`, `request_already_answered`,
+`unsupported_action`, `screenshot_unsupported`, `not_found`,
+`method_not_allowed`.
+
+### Authentication and limits
+
+- Bearer token from a regular, non-symlink, **0600** file (`Authorization:
+  Bearer <token>` or `X-Savvy-Token: <token>`), compared with
+  `hmac.compare_digest`.
+- Missing/unsafe token file fails server construction before binding; the file
+  is re-validated on every request, so deleting or loosening it returns 401.
+- Request bodies are JSON objects capped at 64 KiB (`Content-Length` required;
+  chunked bodies rejected). URLs are capped at 8 KiB.
+- No shell, subprocess, `eval`/`exec` or arbitrary file read exists in the
+  task modules. Artifact paths are generated by the content-addressed
+  `ArtifactStore`.
+
+### SSE
+
+`GET /task/events/stream?task_id=t1&after=1` (or `Last-Event-ID: 1`) emits:
+
+```
+id: 2
+event: task.injected
+data: {"data": {...}, "kind": "task.injected", "seq": 2, "task_id": "t1", "ts": ...}
+```
+
+Events are written in ascending `seq` order, including the backlog after
+`after`, with a `: keepalive` comment every 15 s.
+
+## Approvals
+
+Every action is classified by `savvy.gate.classify` before dispatch:
+
+- `BLOCK` (hard rules, credentials, unsafe targets) never reaches the adapter;
+  the task fails closed with `gate_block`.
+- Read-only actions (`observe`, `read`, `wait`, ...) run without approval.
+- **Mutating actions** (write, spend, destructive, send) require an
+  `approval_id`. Destructive/send/spend actions additionally require the id
+  because `classify` returns `CONFIRM`; a missing id returns `needs_approval` /
+  `approval_required` and dispatches nothing.
+- An `approval_id` is minted by the host with `ApprovalAuthority` from
+  `savvy.approval`: only `source="human"` may issue (`injected` is denied),
+  and the token is bound to the exact action hash, expires, and is single-use
+  (`action mismatch`, `expired`, `already used`, unknown id all deny).
+
+Approvals are process-local host capabilities: restarting the service drops
+the secret and existing ids fail closed (`approval_denied`). Use the running
+server mode for multi-request approval flows.
+
+## Screenshots as receipt artifacts
+
+`capture_screenshot` asks the injected adapter for bytes, stores them with
+`browser_executor.ArtifactStore` under `<state-dir>/artifacts/screenshots/`,
+appends a `task.artifact` receipt (`artifact_sha256`, `artifact_size`,
+`artifact_path`, `media_type` — never raw bytes and never a forbidden
+`screenshot` payload key) and an `artifact.stored` event referencing
+`receipt_hash`. `GET /task/screenshots` returns those references.
+
+## What the actuator cannot do (honest limits)
+
+- **Default adapter is dry-run.** Without an injected `TaskAdapter`,
+  `TaskService` wraps `Actuator(..., mode=DRY_RUN)`: actions are gated and
+  planned/receipted but never dispatched. There is no live screen control in
+  core.
+- **Screenshot capture is unsupported by default.** `ActuatorTaskAdapter` and
+  `NullTaskAdapter` have no `capture()`; `savvy task screenshots --capture`
+  and `POST /task/screenshots` fail closed with code `screenshot_unsupported`
+  (CLI exit 1, HTTP 501). An embedding product must inject a real capture
+  backend.
+- **No planner in the task service.** Callers supply `steps` or submit actions;
+  the service does not invent a plan.
+- **Cooperative cancellation.** `stop` cannot interrupt a blocking adapter call;
+  adapters must honour `TaskContext.cancelled`.
+- **Approvals are in-memory.** Per-service host authority; restart/separate
+  in-process CLI invocation loses issued ids (fail closed).
+- **Loopback plain HTTP.** No TLS; intended for local bridge processes only.
+  Do not expose the port or token file to other users.

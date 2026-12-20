@@ -65,6 +65,17 @@ class TaskStoreTests(unittest.TestCase):
         self.assertNotIn("response_body", cleaned)
         self.assertNotIn("never stored", json.dumps(cleaned))
 
+    def test_sanitize_preserves_hex_digests_but_scrubs_free_text(self):
+        digest = "a" * 30 + "123456789012" + "b" * 22
+        cleaned = sanitize_event_data({
+            "receipt_hash": digest,
+            "artifact_sha256": digest,
+            "note": digest,
+        })
+        self.assertEqual(cleaned["receipt_hash"], digest)
+        self.assertEqual(cleaned["artifact_sha256"], digest)
+        self.assertNotEqual(cleaned["note"], digest)
+
     def test_corrupt_store_fails_closed(self):
         self.path.write_text("{not json\n", encoding="utf-8")
         with self.assertRaises(TaskStoreError):

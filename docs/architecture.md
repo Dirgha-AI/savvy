@@ -19,7 +19,8 @@ Paths below are relative to the repository root. Sibling documents:
 [quickstart](quickstart.md), [plugs](plugs.md), [a11y](a11y.md),
 [devices](devices.md), [browser](browser.md), [receipts](receipts.md),
 [overlay](overlay.md), [identity and read-back](identity-and-readback.md),
-[testing](testing.md), [packaging](packaging.md), [prior art](prior-art.md).
+[task API](task-api.md), [testing](testing.md), [packaging](packaging.md),
+[prior art](prior-art.md).
 
 ## Repository layout
 
@@ -81,6 +82,7 @@ Paths below are relative to the repository root. Sibling documents:
 | Exec | `rust/src/main.rs` (CLI) | `src/savvy/exec_cli.py`, `src/savvy/exec_terminal.py` | Command execution rungs: generated CLI as a device, terminal commands, and the CLI entry point. | argv lists only, never a shell; the gate classifies before spawn; sanitized env with `PYTHONPATH` stripped; bounded timeout. |
 | Onboarding / help | `rust/src/demo.rs` | `src/savvy/cli.py`, `src/savvy/onboarding.py`, `src/savvy/diagnostics.py`, `src/savvy/helpdocs.py` | `savvy doctor` environment checks, offline `savvy demo`, read-only diagnostics, per-app help documents built from accessibility snapshots. | Checks never capture, click, open a microphone or touch the network. |
 | Facade / plugins | - | `src/savvy/api.py`, `src/savvy/plugs.py`, `src/savvy/checkpoint.py` | One embeddable `Savvy` object with every plug injectable; named `kind/name` plug registry; resumable atomic checkpoints. | Absent plugs fail closed; registry resolves exactly one factory or raises `KeyError`. |
+| Task API | - | `src/savvy/task_service.py`, `src/savvy/task_http.py`, `src/savvy/task_cli.py` | Persistent task state machine + event log, approval-gated actions, screenshot receipt artifacts, loopback HTTP/SSE server and `savvy task` CLI. | Binds 127.0.0.1 only; 0600 token file with constant-time compare; mutating actions need host approval ids; unsupported capabilities fail closed. |
 | Training / eval helpers | `rust/src/sha256.rs`, `rust/src/mcp_tools.rs` | `src/savvy/grounding_prompts.py`, `src/savvy/sft_rows.py`, `src/savvy/adapter_ref.py`, `src/savvy/resume.py`, `modal/*.py` | Native grounding prompt builders/parsers, SFT row conversion, adapter reference parsing, dataset preparation and evaluation harnesses. | Pure helpers are stdlib-only; GPU jobs run on Modal and emit receipts. |
 
 ## One governed step

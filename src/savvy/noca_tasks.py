@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any, Callable, Mapping
@@ -68,14 +69,28 @@ def _truncate(value: Any) -> Any:
     return value
 
 
-def _scrub_strings(value: Any) -> Any:
-    """Apply the privacy boundary (identifiers, secret assignments) to strings."""
+# Cryptographic digest field names (``*_sha256``, ``*_hash``) and hex shape.
+# Textual identifier redaction must not corrupt a 64-hex digest that happens
+# to contain a 10/12-digit substring.
+_HASH_KEY = re.compile(r"(?:^|_)(?:hash|sha256)$", re.IGNORECASE)
+_HEX_DIGEST = re.compile(r"^[0-9a-fA-F]{16,128}$")
+
+
+def _scrub_strings(value: Any, key: str = "") -> Any:
+    """Apply the privacy boundary (identifiers, secret assignments) to strings.
+
+    Digest fields holding a pure hex string are preserved verbatim: redaction
+    patterns are for user identifiers, not content hashes, and a random digest
+    can accidentally contain a phone/Aadhaar-shaped digit run.
+    """
     if isinstance(value, str):
+        if _HASH_KEY.search(key) and _HEX_DIGEST.match(value):
+            return value
         return redact_for_model(value)
     if isinstance(value, Mapping):
-        return {key: _scrub_strings(item) for key, item in value.items()}
+        return {k: _scrub_strings(item, key=str(k)) for k, item in value.items()}
     if isinstance(value, list):
-        return [_scrub_strings(item) for item in value]
+        return [_scrub_strings(item, key="") for item in value]
     return value
 
 

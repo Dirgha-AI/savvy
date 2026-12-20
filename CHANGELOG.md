@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Computer-use task surface (`savvy.task_service`, `savvy.task_http`,
+  `savvy.task_cli`): pending/running/paused/stopped/failed/completed state
+  machine with cooperative cancellation, append-only event log (reusing
+  `noca_tasks.TaskStore`), operator `inject`/`respond` handshake and
+  `savvy task start|status|pause|resume|stop|inject|respond|events|screenshots`
+  CLI with JSON output and documented exit codes. Loopback-only (`127.0.0.1`)
+  HTTP API with bearer-token auth from a 0600 file (constant-time compare,
+  re-validated per request), request size limits, SSE event stream, mutating
+  action gating via `approval.ApprovalAuthority` approval ids, and screenshots
+  stored as receipt-referenced content-addressed artifacts. Unsupported
+  capabilities (default dry-run actuator, screenshot capture without an
+  injected backend) fail closed with `unsupported_action` /
+  `screenshot_unsupported`. Docs: `docs/task-api.md`; tests:
+  `tests/test_task_service.py`, `tests/test_task_http.py`,
+  `tests/test_task_cli.py`.
 - Browser executor plug (`savvy.browser_executor.BrowserExecutor`, registered as
   `browser-executor/cdp`): gate-first `navigate`, `click`, `type`, `select`, `upload`,
   `scroll`, `screenshot` and `snapshot` over an injectable CDP transport; dry-run is the
