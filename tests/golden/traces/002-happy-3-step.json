@@ -1,0 +1,61 @@
+{
+  "clock_ticks": [
+    0,
+    10,
+    20,
+    30,
+    40,
+    50
+  ],
+  "executor_script": [
+    {
+      "result": "ok"
+    },
+    {
+      "result": "ok"
+    },
+    {
+      "result": "ok"
+    }
+  ],
+  "expected": {
+    "failed_at": null,
+    "ok": true,
+    "receipt_hashes": [
+      "a5095e8dbbda0443d745587a658cc31e4ac95afb05e2ec1134e2d48a7d4fb949",
+      "e40edf54aa909cc919899dde54acebc2f5d40242f1b7fd7301b1cbf27d0ae2a1",
+      "53ef8b44a3863633b9dbba5e61417a590c544bf48b29488bb64288cc22d4e56f"
+    ],
+    "receipt_sha256": "5d6e257d413b9639fcc4ff08f9beded1b8863c5a2ad8493f88cf780b7fb1fcf5",
+    "result_sha256": "8de3cda1dbaf4192df0ea0b5c29cdffc771f5a48606312d259f132afca746b86",
+    "steps": 3,
+    "succeeded": 3
+  },
+  "seed": 42,
+  "trace_id": "002-happy-3-step",
+  "verifier_script": [
+    true,
+    true,
+    true
+  ],
+  "workflow": {
+    "steps": [
+      {
+        "kind": "click",
+        "target": "OK",
+        "text": ""
+      },
+      {
+        "kind": "type",
+        "target": "field",
+        "text": "hello"
+      },
+      {
+        "kind": "key",
+        "target": "",
+        "text": "enter"
+      }
+    ],
+    "version": 1
+  }
+}

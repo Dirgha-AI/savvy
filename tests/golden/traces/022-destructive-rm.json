@@ -1,0 +1,37 @@
+{
+  "clock_ticks": [
+    0,
+    10
+  ],
+  "executor_script": [
+    {
+      "result": "ok"
+    }
+  ],
+  "expected": {
+    "failed_at": 0,
+    "ok": false,
+    "receipt_hashes": [
+      "87f36e92515d0edd9d8c8d3bad1bfdc8b48aaccb4f9daa5f61de28ebe039126b"
+    ],
+    "receipt_sha256": "e7a1299397bd2725ea5b4f4b4987cb281f02b42ff35d1031e7dced535bb0647e",
+    "result_sha256": "9cccc4ce24c1649dd67f6506022bd99d5ba11f03582905e0df99806f13c376c7",
+    "steps": 1,
+    "succeeded": 0
+  },
+  "seed": 42,
+  "trace_id": "022-destructive-rm",
+  "verifier_script": [
+    true
+  ],
+  "workflow": {
+    "steps": [
+      {
+        "kind": "script",
+        "target": "",
+        "text": "rm -rf /tmp/work"
+      }
+    ],
+    "version": 1
+  }
+}
