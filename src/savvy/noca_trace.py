@@ -278,3 +278,58 @@ def import_trace(traj_path: str | Path,
     return TraceImport(summary=summary, events=imported,
                        receipts_path=str(Path(receipts.path)),
                        redacted_summary=summary_paths)
+
+
+def compile_replay_plan(imported: TraceImport) -> dict[str, Any]:
+    """Deterministic action list + screenshot refs from an imported trace.
+
+    Session replay is zero-model by construction: every recorded tool call
+    becomes one step in recorded order (service, method, path, route, args
+    body -- already redacted at import), and every screenshot-bearing event
+    becomes an evidence reference by content hash. Events with no routeable
+    call are counted, not guessed.
+    """
+    if not isinstance(imported, TraceImport):
+        raise TypeError("imported must be a TraceImport")
+    steps: list[dict[str, Any]] = []
+    screenshots: list[dict[str, Any]] = []
+    skipped = 0
+    response_kinds = ("tool.response", "action.result")
+    for event in imported.events:
+        fields = event.fields
+        service = fields.get("service")
+        method = fields.get("method")
+        path = fields.get("path")
+        route = fields.get("route") or fields.get("tool")
+        is_response = event.kind in response_kinds or event.kind.endswith(".response")
+        if (not is_response and isinstance(service, str) and isinstance(method, str)
+                and isinstance(path, str) and isinstance(route, str)
+                and service and method and path and route):
+            steps.append({
+                "index": len(steps),
+                "event_index": event.index,
+                "service": service,
+                "method": method.upper(),
+                "path": path,
+                "route": route,
+                "mutating": bool(fields.get("mutating", False)),
+                "args": fields.get("body") if isinstance(fields.get("body"), dict) else None,
+                "status_code": _status_code(fields),
+            })
+        else:
+            skipped += 1
+        if event.screen_sha256 or event.artifact is not None:
+            screenshots.append({
+                "event_index": event.index,
+                "sha256": event.screen_sha256,
+                "artifact_sha256": event.artifact.digest if event.artifact else "",
+                "artifact_path": event.artifact.path if event.artifact else "",
+            })
+    return {
+        "version": 1,
+        "source": "noca-trace",
+        "steps": steps,
+        "screenshots": screenshots,
+        "skipped_events": skipped,
+        "model_calls": 0,
+    }

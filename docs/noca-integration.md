@@ -35,8 +35,13 @@ savvy.receipts.ReceiptLog        hash-chained audit trail
 |---|---|
 | `src/savvy/noca_transport.py` | `NocaTransport` protocol; `UrllibNocaTransport`; `NocaResponse`; typed errors |
 | `src/savvy/noca_controllers.py` | `RouteCatalog`, `Route`, path validation, `NocaController`, `ArtifactStore` |
-| `src/savvy/noca_trace.py` | trace import, secret redaction, per-event receipts |
+| `src/savvy/noca_state.py` | `{param}` route templates (1-128 of `[A-Za-z0-9_.:-]`); `StateIdTracker` freshness epochs |
+| `src/savvy/noca_lite.py` | `LiteClient`: one running session, `view()`, `send()`, `status()`, `terminate()` |
+| `src/savvy/noca_tasks.py` | append-only task event store, pause/stop/inject/respond/feedback, `traj.jsonl` + `summary.json` export |
+| `src/savvy/noca_trace.py` | trace import, secret redaction, per-event receipts, deterministic replay plan |
 | `src/savvy/noca_plug.py` | `NocaPlug` behind the `noca/computer`, `noca/browser`, `noca/terminal` plugs |
+| `src/savvy/noca_adapter.py` | `SavvyLiteAdapter`: expose a Savvy `ToolRegistry` as an in-process NOCA-style target |
+| `src/savvy/noca_cli.py` | `savvy noca tools|health|send|import|export` |
 
 ## Compatibility
 
@@ -51,12 +56,16 @@ The studied contract and what this integration implements:
 | Response envelope `session_id, seq, service, method, path, route, mutating, status_code, headers, body` | `NocaResult` keeps all of it; HTTP statuses other than 401/403/404 are data, not exceptions |
 | Computer screen actions need a `state_id` from a view | `StateIdRequired` unless a `state_id` (argument or body field) is present |
 | `/health/live` + `/health/ready` (computer), `/health` (browser/terminal) | `NocaController.health()` / `NocaPlug.probe()`: one attempt per route |
-| Task traces `traj.jsonl` + `summary.json` | `import_trace(...)` -> redacted events, observations, receipts |
+| Task traces `traj.jsonl` + `summary.json` | `import_trace(...)` -> redacted events, observations, receipts; `export_trace(...)` writes the same shape from a `TaskStore`; `compile_replay_plan(...)` yields deterministic steps + screenshot refs |
+| Lite sessions (`start`/`view`/`send`/`status`/`terminate`, one session, `session_running`/`session_exists`) | `LiteClient` in `savvy.noca_lite`; `SavvyLiteAdapter` serves the same semantics in-process for NOCA-style clients driving Savvy |
+| Fresh `state_id` from a view for screen actions (stale refused) | `StateIdTracker` in `savvy.noca_state`: every view issues a new epoch; an older or never-issued id fails `stale_state_id` |
+| Path parameters 1-128 of `[A-Za-z0-9_.:-]` | `resolve_pattern(...)` in `savvy.noca_state`; invalid captures fail `invalid_path` |
+| Task events, feedback, pause/stop/inject/respond | `TaskStore` + `TaskControl` in `savvy.noca_tasks` (append-only JSONL; request bodies redacted/truncated, response bodies never stored) |
 
 Not implemented (honestly out of scope): VM provisioning, the Go CLI, the
-Pydantic agent loop, OpenShell sandbox policy, and task pause/inject/respond.
-Savvy consumes the controllers as plugs; Dirgha's Computer Use module supplies
-the surrounding orchestration.
+Pydantic agent loop and OpenShell sandbox policy. Live VM/device verification
+is still required before claiming production readiness; tests use an injected
+transport and a loopback fake service.
 
 ## Security model
 
@@ -157,5 +166,20 @@ python3 tests/test_noca_transport.py
 python3 tests/test_noca_controllers.py
 python3 tests/test_noca_trace.py
 python3 tests/test_noca_plugs.py
+python3 tests/test_noca_lite.py
+python3 tests/test_noca_tasks.py
+python3 tests/test_noca_adapter.py
 python3 tests/test_plugs.py
+```
+
+CLI usage:
+
+```bash
+savvy noca tools --local
+savvy noca tools --base-url https://target-vm:8000 --token "$TOKEN" --ca ca.pem
+savvy noca health --base-url https://target-vm:8000 --service computer --token "$TOKEN"
+savvy noca send --base-url https://target-vm:8000 --service browser --method POST \
+  --path /v1/browser/navigate --json '{"url":"https://example.com"}' --mode dry-run
+savvy noca import --traj traj.jsonl --summary summary.json --receipts receipts.jsonl
+savvy noca export --store events.jsonl --task-id t1 --out ./export
 ```
