@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - 2026-12-20
 
+### Fixed
+- Live acceptance scripts run again in CI: `scripts/macos_ax_acceptance.sh`
+  was committed with CRLF line endings, so `set -euo pipefail` parsed as
+  `pipefail\r` and the macOS AX job died on line 14
+  (`set: pipefail: invalid option name`); and
+  `scripts/linux_atspi_acceptance.sh` re-execs itself through
+  `dbus-run-session`, which failed with `EACCES` because the checkout has no
+  executable bit on the script. The macOS script is now LF and the Linux
+  script re-execs through `bash "$0"` instead of `"$0"`.
+
 ### Added
 - Fail-closed egress domain guard (`savvy.egress`): a per-session allowlist of
   exact hosts plus explicit `*.example.com` subdomain wildcards (a bare `*` is
