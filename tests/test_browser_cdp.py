@@ -4,14 +4,18 @@ No network beyond loopback: a scripted fake Chrome answers ``/json/list`` and
 speaks the WebSocket upgrade on the same port. The fake decodes client frames
 with its own parser, so a masking bug in the client fails the round trip.
 """
+import base64
 import json
+import os
 import socket
 import struct
 import sys
+import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -23,11 +27,14 @@ from savvy.browser_cdp import (  # noqa: E402
     OPCODE_TEXT,
     CdpError,
     CdpTransport,
+    ChromiumProcess,
     WebSocket,
     accept_key,
     decode_frame,
     encode_frame,
+    find_chromium,
     key_payload,
+    launch_chromium,
 )
 from savvy.browser_dom import DomDriver, DomError  # noqa: E402
 
@@ -757,6 +764,256 @@ class DriverIntegrationTests(unittest.TestCase):
         mixed = ELEMENTS + [None, {}, {"role": ""}]
         server, driver = self.make(elements=mixed)
         self.assertEqual([e["ref"] for e in driver.snapshot()], [1, 2, 3])
+
+
+def _result_frame(message, result):
+    reply = {"id": message.get("id"), "result": result}
+    return [encode_frame(json.dumps(reply).encode(), OPCODE_TEXT, mask=False)]
+
+
+class MethodChrome(FakeChrome):
+    """FakeChrome with per-CDP-method result handlers (or [] to stay silent)."""
+
+    def __init__(self, handlers=None, **kwargs):
+        self.handlers = dict(handlers or {})
+        super().__init__(reply_hook=self._hook, **kwargs)
+
+    def _hook(self, server, message):
+        method = message.get("method")
+        if method not in self.handlers:
+            return None
+        handler = self.handlers[method]
+        result = handler(message.get("params") or {})
+        if result is None:
+            return None
+        if isinstance(result, list):
+            return result
+        return _result_frame(message, result)
+
+
+AX_NODES = [
+    {"nodeId": "0", "ignored": True, "role": {"value": "none"},
+     "name": {"value": ""}},
+    {"nodeId": "1", "ignored": False, "role": {"value": "button"},
+     "name": {"value": "Sign in"}, "value": {"value": ""},
+     "properties": [], "backendDOMNodeId": 10},
+    {"nodeId": "2", "ignored": False, "role": {"value": "textbox"},
+     "name": {"value": "Email"}, "value": {"value": ""},
+     "properties": [{"name": "disabled", "value": {"value": False}}],
+     "backendDOMNodeId": 11},
+    {"nodeId": "3", "ignored": False, "role": {"value": "combobox"},
+     "name": {"value": "Country"}, "value": {"value": "India"},
+     "properties": [], "backendDOMNodeId": 12},
+    {"nodeId": "4", "ignored": False, "role": {"value": "button"},
+     "name": {"value": "Upload file"}, "value": {"value": ""},
+     "properties": [{"name": "disabled", "value": {"value": True}}],
+     "backendDOMNodeId": 13},
+]
+
+
+class A11yTransportTests(unittest.TestCase):
+    def make(self, handlers=None):
+        server = MethodChrome(handlers or {})
+        self.addCleanup(server.stop)
+        transport = CdpTransport(port=server.port, timeout=2.0)
+        self.addCleanup(transport.close)
+        return server, transport
+
+    def test_a11y_snapshot_filters_ignored_and_assigns_stable_ids(self):
+        server, transport = self.make({
+            "Accessibility.getFullAXTree": lambda params: {"nodes": AX_NODES},
+        })
+        payload = transport.call("a11y_snapshot", {})
+        elements = payload["elements"]
+        self.assertEqual([e["ref"] for e in elements], [1, 2, 3, 4])
+        self.assertEqual([e["role"] for e in elements],
+                         ["button", "textbox", "combobox", "button"])
+        self.assertEqual([e["backend_node_id"] for e in elements],
+                         [10, 11, 12, 13])
+        self.assertTrue(elements[0]["enabled"])
+        self.assertFalse(elements[3]["enabled"])
+        self.assertTrue(all(e["id"].startswith("a11y-") for e in elements))
+        again = transport.call("a11y_snapshot", {})["elements"]
+        self.assertEqual([e["id"] for e in elements], [e["id"] for e in again])
+
+    def test_a11y_click_uses_backend_box_model_and_mouse_events(self):
+        server, transport = self.make({
+            "Accessibility.getFullAXTree": lambda params: {"nodes": AX_NODES},
+            "DOM.getBoxModel": lambda params: {
+                "model": {"content": [10, 20, 110, 20, 110, 40, 10, 40]}},
+            "Input.dispatchMouseEvent": lambda params: {},
+        })
+        transport.call("a11y_snapshot", {})
+        result = transport.call("click", {"ref": 1})
+        self.assertEqual(result, {"ok": True, "ref": 1, "x": 60, "y": 30})
+        events = [r for r in server.requests
+                  if r["method"] == "Input.dispatchMouseEvent"]
+        self.assertEqual([e["params"]["type"] for e in events],
+                         ["mousePressed", "mouseReleased"])
+
+    def test_a11y_fill_select_and_upload_are_selector_free(self):
+        calls = []
+
+        def call_fn(params):
+            calls.append(params)
+            fn = params.get("functionDeclaration", "")
+            value = (params.get("arguments") or [{}])[0].get("value", "")
+            if "options" in fn:
+                return {"result": {"value": {"ok": True, "value": value}}}
+            return {"result": {"value": {"ok": True, "value": value}}}
+
+        server, transport = self.make({
+            "Accessibility.getFullAXTree": lambda params: {"nodes": AX_NODES},
+            "DOM.resolveNode": lambda params: {
+                "object": {"objectId": f"obj-{params.get('backendNodeId')}"}},
+            "Runtime.callFunctionOn": call_fn,
+            "DOM.setFileInputFiles": lambda params: {},
+        })
+        transport.call("a11y_snapshot", {})
+        filled = transport.call("fill", {"ref": 2, "text": "a@b.c"})
+        self.assertEqual(filled["value"], "a@b.c")
+        selected = transport.call("select", {"ref": 3, "value": "Germany"})
+        self.assertEqual(selected["value"], "Germany")
+        uploaded = transport.call("upload", {"ref": 4, "path": "/tmp/report.txt"})
+        self.assertEqual(uploaded["value"], "report.txt")
+        self.assertEqual(uploaded["files"], 1)
+        file_calls = [r for r in server.requests
+                      if r["method"] == "DOM.setFileInputFiles"]
+        self.assertEqual(file_calls[0]["params"],
+                         {"files": ["/tmp/report.txt"], "backendNodeId": 13})
+        self.assertTrue(all("selector" not in json.dumps(r).lower()
+                            for r in server.requests if r["method"] != "Runtime.evaluate"))
+
+    def test_a11y_actions_require_a11y_snapshot_first(self):
+        _, transport = self.make()
+        with self.assertRaises(CdpError) as caught:
+            transport.call("click", {"ref": 1})
+        self.assertIn("snapshot", str(caught.exception))
+        with self.assertRaises(CdpError) as caught:
+            transport.call("upload", {"ref": 1, "path": "/tmp/a.txt"})
+        self.assertIn("a11y_snapshot", str(caught.exception))
+
+    def test_navigate_scroll_and_screenshot(self):
+        png = b"\x89PNG\r\n\x1a\nfake-image"
+        server, transport = self.make({
+            "Page.navigate": lambda params: {"frameId": "FRAME1"},
+            "Runtime.evaluate": lambda params: {
+                "result": {"value": {"x": 0, "y": 140}}},
+            "Page.captureScreenshot": lambda params: {
+                "data": base64.b64encode(png).decode("ascii")},
+        })
+        nav = transport.call("navigate", {"url": "https://example.test/page"})
+        self.assertTrue(nav["ok"])
+        self.assertEqual(nav["frame_id"], "FRAME1")
+        with self.assertRaises(CdpError) as caught:
+            transport.call("navigate", {"url": "javascript:alert(1)"})
+        self.assertEqual(caught.exception.method, "navigate")
+        scroll = transport.call("scroll", {"dx": 0, "dy": 140})
+        self.assertEqual(scroll["y"], 140)
+        shot = transport.call("screenshot", {})
+        self.assertEqual(shot["format"], "png")
+        self.assertEqual(base64.b64decode(shot["data"]), png)
+
+    def test_screenshot_rejects_bad_base64(self):
+        _, transport = self.make({
+            "Page.captureScreenshot": lambda params: {"data": "not-base64!!"},
+        })
+        with self.assertRaises(CdpError) as caught:
+            transport.call("screenshot", {})
+        self.assertEqual(caught.exception.method, "screenshot")
+
+    def test_timeout_is_reported_with_method_and_message(self):
+        server, transport = self.make({"Runtime.evaluate": lambda params: []})
+        transport.timeout = 0.2
+        started = time.time()
+        with self.assertRaises(CdpError) as caught:
+            transport.call("scroll", {"dy": 10})
+        self.assertEqual(caught.exception.method, "scroll")
+        self.assertIn("timed out", str(caught.exception))
+        self.assertLess(time.time() - started, 2.0)
+        transport.close()
+
+
+class FakeProcess:
+    def __init__(self, poll_value=None):
+        self.args = None
+        self.poll_value = poll_value
+        self.terminated = False
+        self.killed = False
+        self.wait_timeouts = []
+
+    def poll(self):
+        return self.poll_value
+
+    def terminate(self):
+        self.terminated = True
+        self.poll_value = 0
+
+    def kill(self):
+        self.killed = True
+        self.poll_value = -9
+
+    def wait(self, timeout=None):
+        self.wait_timeouts.append(timeout)
+        return self.poll_value
+
+
+class ChromiumLaunchTests(unittest.TestCase):
+    def test_find_chromium_prefers_env_override(self):
+        with mock.patch.dict(os.environ, {"SAVVY_CHROMIUM": "/custom/chrome"}, clear=False), \
+                mock.patch("savvy.browser_cdp.os.path.isfile",
+                           side_effect=lambda path: path == "/custom/chrome"), \
+                mock.patch("savvy.browser_cdp.os.access", return_value=True):
+            self.assertEqual(find_chromium(), "/custom/chrome")
+
+    def test_launch_success_and_close_cleans_profile(self):
+        proc = FakeProcess(poll_value=None)
+        seen = {}
+
+        def popen(args, **kwargs):
+            seen["args"] = args
+            seen["kwargs"] = kwargs
+            return proc
+
+        launched = launch_chromium(
+            binary="/usr/bin/chromium-browser", timeout=1.0,
+            popen=popen, probe=lambda port: True, sleep=lambda _: None)
+        self.assertIsInstance(launched, ChromiumProcess)
+        self.assertIn("--remote-debugging-port=%d" % launched.port, seen["args"])
+        self.assertIn("--headless=new", seen["args"])
+        self.assertTrue(os.path.isdir(launched.profile_dir))
+        launched.close()
+        self.assertTrue(proc.terminated)
+        self.assertFalse(os.path.exists(launched.profile_dir))
+        launched.close()  # idempotent
+        self.assertTrue(proc.terminated)
+
+    def test_launch_timeout_kills_child_and_removes_profile(self):
+        proc = FakeProcess(poll_value=None)
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = os.path.join(tmp, "profile")
+            os.makedirs(profile)
+            ticks = iter([0.0, 0.0, 1.0, 2.0])
+            with mock.patch("savvy.browser_cdp.tempfile.mkdtemp",
+                            return_value=profile):
+                with self.assertRaises(CdpError) as caught:
+                    launch_chromium(
+                        binary="/usr/bin/chromium-browser", timeout=0.05,
+                        popen=lambda args, **kwargs: proc,
+                        probe=lambda port: False,
+                        sleep=lambda _: None,
+                        monotonic=lambda: next(ticks, 99.0))
+            self.assertEqual(caught.exception.method, "launch")
+            self.assertIn("within", str(caught.exception))
+            self.assertTrue(proc.terminated)
+            self.assertFalse(os.path.exists(profile))
+
+    def test_launch_missing_binary_is_honest(self):
+        with mock.patch("savvy.browser_cdp.find_chromium", return_value=None):
+            with self.assertRaises(CdpError) as caught:
+                launch_chromium(timeout=0.1)
+        self.assertEqual(caught.exception.method, "launch")
+        self.assertIn("SAVVY_CHROMIUM", str(caught.exception))
 
 
 if __name__ == "__main__":

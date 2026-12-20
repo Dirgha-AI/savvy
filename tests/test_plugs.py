@@ -31,6 +31,8 @@ LAZY_MODULES = (
     "savvy.voice_local",
     "savvy.drivers.uia",
     "savvy.exec_cli",
+    "savvy.browser_cdp",
+    "savvy.browser_executor",
     "savvy.desktop",
 )
 
@@ -176,6 +178,7 @@ class DefaultRegistryTests(unittest.TestCase):
         reg = default_registry()
         self.assertIsInstance(reg, PlugRegistry)
         self.assertEqual(reg.describe(), {
+            "browser-executor": ["cdp"],
             "decider": ["rules"],
             "judge": ["deterministic"],
             "desktop": ["auto", "fake", "linux-atspi", "macos-ax", "pyautogui",
@@ -195,6 +198,15 @@ class DefaultRegistryTests(unittest.TestCase):
 
     def test_create_rules_decider(self):
         self.assertIsInstance(default_registry().create("decider", "rules"), RulesDecider)
+
+    def test_create_browser_cdp_executor_is_dry_run_by_default(self):
+        from savvy.browser_executor import BrowserExecutor
+
+        executor = default_registry().create("browser-executor", "cdp")
+        self.addCleanup(executor.close)
+        self.assertIsInstance(executor, BrowserExecutor)
+        self.assertEqual(executor.mode.value, "dry-run")
+        self.assertIsNotNone(executor.transport)
 
     def test_create_deterministic_judge(self):
         from savvy.judge import InjectionJudge

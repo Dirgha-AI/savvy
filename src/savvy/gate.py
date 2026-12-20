@@ -610,7 +610,7 @@ _READ_KINDS = frozenset({
 _WRITE_KINDS = frozenset({
     "click", "tap", "double", "drag", "scroll", "type", "key", "press",
     "hold", "release", "focus", "open", "copy", "swipe", "long_press",
-    "tap_text", "launch", "back", "home", "script", "api",
+    "tap_text", "launch", "back", "home", "script", "api", "navigate",
 })
 _ACTION_RISK: dict[str, Risk] = {
     **{kind: Risk.READ for kind in _READ_KINDS},
