@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased] - 2026-12-20
 
 ### Added
+- Opt-in real OS input adapters behind `savvy.input_adapters` (`savvy.os_input`):
+  Windows `SendInput` via ctypes, macOS `CGEvent` (requires Accessibility trust,
+  which is probed), Linux argv-only `ydotool`/`xdotool`. Each adapter declares
+  availability from a real probe with a reason when the tool/library is absent,
+  raises typed `OsInputError` codes instead of a silent no-op, maps logical
+  points to device pixels through injected `DisplayMetrics`, and is reached
+  through `dispatch_gated`, which applies the same `gate.classify` block and
+  approval path as the actuator. `create_adapter(real=True)` is the only way in;
+  the default adapter remains the dry-run fake.
 - Reconciliation WAL wired into task dispatch (`savvy.wal_dispatch`): every
   action the actuator task adapter actually dispatches is journaled `in_flight`
   before the call and settled `verified`/`failed`/`uncertain` after, keyed by
