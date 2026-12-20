@@ -1,0 +1,149 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "name": "click-button",
+      "steps": [
+        {"kind": "observe"},
+        {"kind": "locate", "target": "Save", "role": "button"},
+        {"kind": "click", "x": 50, "y": 32, "target": "Save"}
+      ]
+    },
+    {
+      "name": "type-into-field",
+      "steps": [
+        {"kind": "observe"},
+        {"kind": "click", "x": 120, "y": 70, "target": "Name"},
+        {"kind": "type", "text": "hello world"},
+        {"kind": "readback", "target": "Name", "text": "hello world"}
+      ]
+    },
+    {
+      "name": "key-navigation",
+      "steps": [
+        {"kind": "observe"},
+        {"kind": "locate", "target": "Save", "role": "button"},
+        {"kind": "click", "x": 50, "y": 32},
+        {"kind": "key", "text": "enter"},
+        {"kind": "wait", "duration_ms": 10}
+      ]
+    },
+    {
+      "name": "scroll-page",
+      "steps": [
+        {"kind": "observe"},
+        {"kind": "scroll", "x": 500, "y": 300, "amount": 3},
+        {"kind": "scroll", "x": 500, "y": 300, "amount": -2}
+      ]
+    },
+    {
+      "name": "drag-item",
+      "steps": [
+        {"kind": "observe"},
+        {"kind": "locate", "target": "Icon", "role": "image"},
+        {"kind": "drag", "x": 420, "y": 220, "to_x": 520, "to_y": 320},
+        {"kind": "wait", "duration_ms": 5}
+      ]
+    },
+    {
+      "name": "observe-screen",
+      "steps": [
+        {"kind": "observe"},
+        {"kind": "observe"},
+        {"kind": "wait", "duration_ms": 1}
+      ]
+    },
+    {
+      "name": "locate-and-readback",
+      "steps": [
+        {"kind": "observe"},
+        {"kind": "locate", "target": "Status", "role": "text"},
+        {"kind": "readback", "target": "Status"}
+      ]
+    },
+    {
+      "name": "multi-field-form",
+      "steps": [
+        {"kind": "observe"},
+        {"kind": "click", "x": 120, "y": 70, "target": "Name"},
+        {"kind": "type", "text": "Ada"},
+        {"kind": "click", "x": 120, "y": 110, "target": "Notes"},
+        {"kind": "type", "text": "notes"},
+        {"kind": "readback", "target": "Notes", "text": "notes"}
+      ]
+    },
+    {
+      "name": "keyboard-shortcut",
+      "steps": [
+        {"kind": "observe"},
+        {"kind": "click", "x": 120, "y": 70},
+        {"kind": "key", "text": "ctrl+s"},
+        {"kind": "readback", "target": "Name"}
+      ]
+    },
+    {
+      "name": "scroll-and-click",
+      "steps": [
+        {"kind": "observe"},
+        {"kind": "scroll", "x": 500, "y": 300, "amount": 2},
+        {"kind": "click", "x": 50, "y": 32, "target": "Save"},
+        {"kind": "readback", "target": "Save"}
+      ]
+    },
+    {
+      "name": "drag-and-drop",
+      "steps": [
+        {"kind": "observe"},
+        {"kind": "locate", "target": "Icon", "role": "image"},
+        {"kind": "drag", "x": 420, "y": 220, "to_x": 100, "to_y": 100},
+        {"kind": "observe"},
+        {"kind": "readback", "target": "Icon"}
+      ]
+    },
+    {
+      "name": "wait-then-observe",
+      "steps": [
+        {"kind": "wait", "duration_ms": 25},
+        {"kind": "observe"},
+        {"kind": "locate", "target": "Status", "role": "text"},
+        {"kind": "readback", "target": "Status"}
+      ]
+    },
+    {
+      "name": "type-then-backspace",
+      "steps": [
+        {"kind": "observe"},
+        {"kind": "click", "x": 120, "y": 70, "target": "Name"},
+        {"kind": "type", "text": "abc"},
+        {"kind": "key", "text": "backspace"},
+        {"kind": "readback", "target": "Name", "text": "ab"}
+      ]
+    },
+    {
+      "name": "confirm-action",
+      "approved": true,
+      "steps": [
+        {"kind": "observe"},
+        {"kind": "locate", "target": "Delete", "role": "button"},
+        {"kind": "click", "x": 220, "y": 150, "target": "Delete", "text": "Delete"},
+        {"kind": "readback", "target": "Delete"}
+      ]
+    },
+    {
+      "name": "mixed-workflow",
+      "steps": [
+        {"kind": "observe"},
+        {"kind": "locate", "target": "Name", "role": "input"},
+        {"kind": "click", "x": 120, "y": 70, "target": "Name"},
+        {"kind": "type", "text": "report"},
+        {"kind": "key", "text": "tab"},
+        {"kind": "click", "x": 50, "y": 32, "target": "Save"},
+        {"kind": "scroll", "x": 500, "y": 300, "amount": -1},
+        {"kind": "drag", "x": 420, "y": 220, "to_x": 440, "to_y": 240},
+        {"kind": "wait", "duration_ms": 5},
+        {"kind": "observe"},
+        {"kind": "readback", "target": "Name", "text": "report"}
+      ]
+    }
+  ]
+}

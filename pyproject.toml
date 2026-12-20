@@ -39,6 +39,9 @@ voice-mic = ["sounddevice"]
 voice-phonon = []  # weights via HF cache / xn-ptts runtime; user-managed download
 realtime = ["livekit-agents", "pipecat-ai"]
 ui = ["playwright"]
+# Optional constant-time Ed25519 signing for receipt v1; verification and the
+# stdlib reference signer need no dependency.
+receipts-ed25519 = ["cryptography>=42"]
 dev = ["pytest"]
 
 [project.scripts]

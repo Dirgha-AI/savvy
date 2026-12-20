@@ -27,6 +27,14 @@ PYTHONPATH=src python -m unittest tests.test_savvy -v
 PYTHONPATH=src python -m unittest tests.test_parity -v
 ```
 
+Gate hardening and the red-team corpus:
+
+```bash
+PYTHONPATH=src python3 tests/test_gate_hardening.py
+PYTHONPATH=src python3 tests/test_gate_redteam.py
+PYTHONPATH=src python3 tests/test_adversarial_gate.py
+```
+
 **Rust suite:**
 
 ```bash
@@ -38,6 +46,16 @@ cargo test --manifest-path rust/Cargo.toml
 ```bash
 cargo clippy --manifest-path rust/Cargo.toml -- -D warnings
 ```
+
+**Benchmark regression gate** (the same command CI runs; exits non-zero on a score drop
+or a task regression):
+
+```bash
+PYTHONPATH=src python -m savvy.benchmark tests/fixtures/bench/pack-50.jsonl \
+    --baseline tests/fixtures/bench/baseline.json
+```
+
+See [benchmark-harness.md](benchmark-harness.md) for the pack format and scoring rules.
 
 **Contract tests against the release binary:** `tests/integration/mcp_contract.py` and
 `tests/test_mcp_cross.py` spawn the release binary and skip themselves if it is absent.
@@ -80,8 +98,11 @@ alone before treating a failure as a regression.
 |---|---|
 | Plug registry, new plug kind | `tests/test_plugs.py` (slug validation, duplicate, `replace`, entry points, laziness); protocol-specific test with a fake |
 | Gate rule, risk class, mode allowlist, credential detection | `tests/test_adversarial_gate.py`, `tests/test_exec_terminal.py`, `tests/test_e2e_dryrun.py`; mirror in `rust/src/gate.rs` and `rust/tests/security.rs` / `fuzz.rs` when core parity applies |
+| Judge injection/bot-block signals or corpus cases | `tests/test_judge.py`, `tests/fixtures/injection-corpus.jsonl`, `tests/test_api.py`, `tests/test_actuator.py`, `tests/test_observe.py`; keep the adversarial detection rate >=90% and benign false positives low |
 | Grammar verb, alias or normalization | `tests/fixtures/parity.tsv` (consumed by `tests/test_parity.py` and `rust/tests/parity.rs`), `tests/test_planner.py`, inline tests in `rust/src/grammar.rs` |
 | Receipt fields, payload filter, hashing, schema | `tests/test_savvy.py` (`ReceiptTests`), `tests/test_receipts_nested.py`, `tests/test_receipt_schema.py`, `tests/test_receipts_crosscore.py` (pinned Rust fixture in `tests/fixtures/rust-receipt.jsonl`), `schema/receipt.schema.json`, `rust/src/receipts.rs`; regenerate the fixture with the ignored Rust `write_fixture` test if hashing changes |
+| Receipt v1 (JCS, Ed25519, anchors) | `tests/test_jcs.py`, `tests/test_ed25519.py`, `tests/test_receipt_v1.py`, `tests/test_anchor.py`, `tests/fixtures/{jcs,ed25519,receipt_v1}_vectors.json`, `schema/receipt-v1.schema.json` |
+| Replay determinism / golden traces | `tests/test_clock.py`, `tests/test_replay.py`, `tests/test_replay_golden.py`, `tests/golden/traces/`; run `PYTHONPATH=src python -m savvy.golden` (`--update` only explicitly after review) |
 | MCP server tool, schema or dispatch | `tests/integration/mcp_contract.py`, `tests/test_mcp_server.py`, `rust/tests/mcp_tools.rs`, `rust/tests/cli_contract.rs`, and the Python client tests `tests/test_mcp_client.py` / `tests/test_mcp_cross.py` |
 | MCP client behavior | `tests/test_mcp_client.py` with a `FakeTransport` (malformed JSON, mismatched id, error reply, tool error) |
 | Planner or transport | `tests/test_planner.py` with a fake streaming transport; no real endpoint |
@@ -89,9 +110,10 @@ alone before treating a failure as a regression.
 | Verifier | `tests/test_verify_layer.py`, `tests/test_gui_actor_verify.py`; cross-core parity in `rust/tests/verify_crosscore.rs` |
 | Drivers | `tests/test_drivers_ax.py`, `tests/test_drivers_atspi.py`, `tests/test_uia.py`, `tests/test_wda.py`, `tests/test_android.py`, `tests/test_screen_win.py`; fakes only |
 | Browser paths | `tests/test_browser_dom.py`, `tests/test_browser_device.py`, `tests/test_browser_cdp.py`, `tests/test_browser_extension.py`, `tests/test_browser_executor.py` |
-| Voice loop, barge-in, local backends | `tests/test_voice_loop.py`, `tests/test_voice_backends.py`, `tests/test_voice_local.py`, `tests/test_voice_sherpa.py`, `tests/test_voice_realtime.py`, `tests/test_audio_win.py`, `tests/test_dictation.py` |
+| Voice loop, barge-in, local backends | `tests/test_voice_loop.py`, `tests/test_voice_offline.py`, `tests/test_voice_backends.py`, `tests/test_voice_local.py`, `tests/test_voice_sherpa.py`, `tests/test_voice_realtime.py`, `tests/test_audio_win.py`, `tests/test_dictation.py` |
 | Privacy, memory, skills, macros, app map | `tests/test_privacy.py`, `tests/test_memory.py`, `tests/test_skills.py`, `tests/test_skill_conformance.py`, `tests/test_macros.py`, `tests/test_app_map.py` |
 | Conformance, policy manifest, EnvRisk | `tests/test_conformance.py`, `tests/test_policy_manifest.py`, `tests/test_envrisk.py`, `tests/test_envrisk_runner.py` |
+| Benchmark harness, task packs, fixture executors, regression gate | `tests/test_benchmark.py`; pack and baseline in `tests/fixtures/bench/` |
 | CLI, onboarding, release scripts | `tests/test_cli_onboarding.py`, `tests/test_run_demo.py`, `tests/test_sbom.py`, `rust/tests/cli_contract.rs` |
 
 ## CI workflows

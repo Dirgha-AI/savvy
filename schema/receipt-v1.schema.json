@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://savvy.local/schema/receipt-v1.schema.json",
+  "title": "Savvy signed receipt record v1",
+  "description": "One append-only, hash-chained, Ed25519-signed Savvy receipt (a single canonical RFC 8785 JSONL line).",
+  "type": "object",
+  "required": ["v", "seq", "prev", "kind", "payload", "hash", "sig"],
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "description": "Receipt schema version (const 1).",
+      "type": "integer",
+      "const": 1
+    },
+    "seq": {
+      "description": "Zero-based position in the chain.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "prev": {
+      "description": "Hash of the previous record, or GENESIS for the first record.",
+      "type": "string",
+      "pattern": "^(GENESIS|[0-9a-f]{64})$"
+    },
+    "kind": {
+      "description": "Receipt kind, e.g. action or replay.",
+      "type": "string",
+      "minLength": 1
+    },
+    "payload": {
+      "description": "Decision/evidence data only; never media or secrets.",
+      "type": "object"
+    },
+    "hash": {
+      "description": "SHA-256 of JCS({v, seq, prev, kind, payload}).",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "sig": {
+      "description": "Per-record Ed25519 signature over b\"savvy-receipt-v1\\x00\" + JCS({v, seq, prev, kind, payload, hash}).",
+      "type": "object",
+      "required": ["alg", "key_id", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "alg": {
+          "description": "Signature algorithm.",
+          "const": "Ed25519"
+        },
+        "key_id": {
+          "description": "ed25519: + SHA-256 of the raw 32-byte public key.",
+          "type": "string",
+          "pattern": "^ed25519:[0-9a-f]{64}$"
+        },
+        "value": {
+          "description": "Raw 64-byte Ed25519 signature as 128 lowercase hex characters.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{128}$"
+        }
+      }
+    }
+  }
+}
