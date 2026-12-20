@@ -68,6 +68,55 @@ executable from `scripts/build_release.ps1`). Verify a download with:
 sha256sum -c SHA256SUMS
 ```
 
+## Licence and SBOM audit
+
+`scripts/license_audit.py` is the offline licence gate and the source of the
+dependency SBOM, NOTICE attributions and CREDITS table. It reads declared
+dependencies from `pyproject.toml`, `requirements*.txt`, `uv.lock` /
+`poetry.lock` / `Pipfile.lock` (when present), `rust/Cargo.toml` and
+`rust/Cargo.lock`, and fails closed when a dependency:
+
+- has no recorded licence metadata,
+- is linked under a strong-copyleft / source-available licence (AGPL, GPL,
+  SSPL, BSL, Elastic), or
+- is weak copyleft (LGPL) without a declared external process/D-Bus boundary.
+
+```bash
+python scripts/license_audit.py --root .
+```
+
+Exit codes are `0` clean, `1` policy violations and `2` unreadable or invalid
+input. The same inventory can be written out deterministically:
+
+```bash
+python scripts/license_audit.py --root . \
+  --report dist/license-audit.json \
+  --sbom dist/licenses.cdx.json \
+  --notice NOTICE --credits CREDITS.md
+```
+
+The CycloneDX 1.5 SBOM omits the timestamp unless `--timestamp` (or
+`SOURCE_DATE_EPOCH`) is set, and its serial number is derived from the
+inventory, so identical trees produce identical files. `--report` is the
+machine-checkable JSON audit report (schema version 1) with per-dependency
+licence, classification and linkage plus the violation list.
+
+Licence overrides and weak-copyleft boundaries are declared in
+`pyproject.toml`; an unlisted package is treated as missing metadata, not as
+permissive:
+
+```toml
+[tool.license-audit.overrides]
+some-package = "MIT"
+
+[tool.license-audit.weak-copyleft-boundaries]
+at-spi2-core = "external-dbus-boundary"
+```
+
+Approved boundaries are `external-process-boundary`, `external-dbus-boundary`
+and `external-binary-boundary`. Regenerate `NOTICE` with the `--notice`
+command above whenever a dependency is added or removed; CI runs the gate.
+
 ## PyPI trusted publishing
 
 `.github/workflows/publish-pypi.yml` builds and publishes the distributions:

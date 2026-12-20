@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
+
 ## [Unreleased] - 2026-12-19
 
 ### Added
@@ -28,6 +29,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+
+- Offline licence/SBOM audit gate (`scripts/license_audit.py`): dependency inventory from
+  `pyproject.toml`, requirements files, Python lockfiles and the Rust manifests; copyleft
+  linkage checks with explicit weak-copyleft boundaries; deterministic CycloneDX 1.5 SBOM;
+  NOTICE/CREDITS attribution generation and a machine-checkable JSON report.
+- `NOTICE` now carries third-party attributions for the declared optional components; CI
+  runs the licence audit.
 
 - Code dictation (`savvy.code_dictation`): spoken-code formatter for exact camelCase,
   snake_case, PascalCase and SCREAMING_SNAKE_CASE identifiers, dotted paths, operators,
