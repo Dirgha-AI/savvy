@@ -1,0 +1,1394 @@
+"""Task surface service: task state machine, event log, approvals and artifacts.
+
+This is the in-process engine behind ``savvy task ...`` and the loopback task
+HTTP API. It reuses the existing Savvy primitives instead of forking them:
+
+* :class:`savvy.noca_tasks.TaskStore` persists the append-only, redacted event
+  stream (monotonic per-task ``seq``);
+* :class:`savvy.receipts.ReceiptLog` records task lifecycle, action and
+  artifact receipts (hash-only; screenshots are referenced by artifact hash and
+  path, never embedded in receipts);
+* :class:`savvy.browser_executor.ArtifactStore` stores content-addressed
+  screenshots;
+* :class:`savvy.gate.classify` classifies every action before dispatch;
+* :class:`savvy.approval.ApprovalAuthority` issues single-use, action-bound
+  approval tokens (an ``approval_id`` in the API);
+
+State machine (``TaskState``)::
+
+    pending -> running -> completed
+       |         |  \\-> failed
+       |         v
+       |       paused -> running (resume)
+       |         |
+       v         v
+     stopped <- stopped (also from running/paused)
+
+Terminal states are ``stopped``, ``failed`` and ``completed``.
+
+Execution goes through an injected ``TaskAdapter``. The default adapter wraps a
+dry-run :class:`savvy.actuator.Actuator` (which can classify and plan, but
+never dispatches) and does not support screenshots. Live screen control and
+screenshot capture are only available when an embedding product injects an
+adapter that actually implements them; otherwise actions and captures fail
+closed with a clear code (``unsupported_action`` / ``screenshot_unsupported``).
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import secrets
+import threading
+import time
+from dataclasses import dataclass, field
+from enum import Enum
+from pathlib import Path
+from typing import Any, Callable, Mapping, Protocol
+
+from .actuator import Actuator
+from .approval import Approval, ApprovalAuthority, action_hash
+from .browser_executor import ArtifactStore
+from .gate import Action, ActuationMode, GateDecision, Risk, classify
+from .noca_tasks import TaskStore, TaskStoreError
+from .privacy import redact_for_model
+from .receipts import ReceiptLog
+
+TASK_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
+MAX_GOAL_CHARS = 2048
+MAX_MESSAGE_CHARS = 8192
+MAX_STEPS = 512
+MAX_ARTIFACT_BYTES = 16 * 1024 * 1024
+
+
+class TaskError(RuntimeError):
+    """Base for typed task refusals; ``code`` is the stable machine name."""
+
+    code = "task_error"
+    http_status = 400
+
+
+class TaskNotFound(TaskError):
+    code = "task_not_found"
+    http_status = 404
+
+
+class TaskExists(TaskError):
+    code = "task_exists"
+    http_status = 409
+
+
+class InvalidTransition(TaskError):
+    code = "invalid_transition"
+    http_status = 409
+
+
+class InvalidAction(TaskError):
+    code = "invalid_action"
+    http_status = 400
+
+
+class GateBlocked(TaskError):
+    code = "gate_block"
+    http_status = 403
+
+
+class ApprovalDenied(TaskError):
+    code = "approval_denied"
+    http_status = 403
+
+
+class UnknownRequest(TaskError):
+    code = "unknown_request"
+    http_status = 409
+
+
+class RequestAlreadyAnswered(TaskError):
+    code = "request_already_answered"
+    http_status = 409
+
+
+class UnsupportedAction(TaskError):
+    code = "unsupported_action"
+    http_status = 501
+
+
+class ScreenshotUnsupported(UnsupportedAction):
+    code = "screenshot_unsupported"
+
+
+class TaskCancelled(TaskError):
+    code = "cancelled"
+    http_status = 409
+
+
+class TaskState(str, Enum):
+    PENDING = "pending"
+    RUNNING = "running"
+    PAUSED = "paused"
+    STOPPED = "stopped"
+    FAILED = "failed"
+    COMPLETED = "completed"
+
+
+TERMINAL_STATES = frozenset(
+    {TaskState.STOPPED, TaskState.FAILED, TaskState.COMPLETED}
+)
+LIVE_STATES = frozenset({TaskState.RUNNING, TaskState.PAUSED})
+
+#: Legal transitions keyed by event name.
+_TRANSITIONS: dict[TaskState, dict[str, TaskState]] = {
+    TaskState.PENDING: {
+        "start": TaskState.RUNNING,
+        "stop": TaskState.STOPPED,
+    },
+    TaskState.RUNNING: {
+        "pause": TaskState.PAUSED,
+        "stop": TaskState.STOPPED,
+        "complete": TaskState.COMPLETED,
+        "fail": TaskState.FAILED,
+    },
+    TaskState.PAUSED: {
+        "resume": TaskState.RUNNING,
+        "stop": TaskState.STOPPED,
+        "fail": TaskState.FAILED,
+    },
+    TaskState.STOPPED: {},
+    TaskState.FAILED: {},
+    TaskState.COMPLETED: {},
+}
+
+_EVENT_FOR_TRANSITION = {
+    "start": "task.started",
+    "pause": "task.paused",
+    "resume": "task.resumed",
+    "stop": "task.stopped",
+    "complete": "task.completed",
+    "fail": "task.failed",
+}
+
+
+def transition_state(state: TaskState, event: str) -> TaskState:
+    """Apply one named transition or raise :class:`InvalidTransition`."""
+    if not isinstance(state, TaskState):
+        raise TypeError("state must be a TaskState")
+    nxt = _TRANSITIONS.get(state, {}).get(event)
+    if nxt is None:
+        raise InvalidTransition(
+            f"cannot {event} task in state {state.value!r}"
+        )
+    return nxt
+
+
+@dataclass
+class AdapterResult:
+    """Normalized adapter reply. ``artifacts`` may carry ``{"data": bytes}``."""
+
+    status: str  # executed | dry_run | failed | unsupported | needs_approval | blocked
+    reason: str = ""
+    reason_code: str = ""
+    receipt_hash: str = ""
+    artifacts: tuple[Mapping[str, Any], ...] = ()
+
+
+def _as_mapping(value: Any) -> dict[str, Any]:
+    if isinstance(value, Mapping):
+        return dict(value)
+    if value is None:
+        return {}
+    out: dict[str, Any] = {}
+    for name in ("status", "reason", "reason_code", "receipt_hash", "artifacts"):
+        if hasattr(value, name):
+            out[name] = getattr(value, name)
+    return out
+
+
+def _normalize_result(raw: Any) -> AdapterResult:
+    data = _as_mapping(raw)
+    status = str(data.get("status") or "").strip().lower()
+    if not status:
+        raise TaskError("adapter returned no status")
+    if status not in (
+        "executed", "dry_run", "failed", "unsupported", "needs_approval", "blocked"
+    ):
+        raise TaskError(f"adapter returned unknown status {status!r}")
+    raw_artifacts = data.get("artifacts") or ()
+    if isinstance(raw_artifacts, Mapping):
+        raw_artifacts = (raw_artifacts,)
+    if not isinstance(raw_artifacts, (list, tuple)):
+        raise TaskError("adapter artifacts must be a sequence")
+    artifacts = tuple(item for item in raw_artifacts if isinstance(item, Mapping))
+    return AdapterResult(
+        status=status,
+        reason=str(data.get("reason") or ""),
+        reason_code=str(data.get("reason_code") or ""),
+        receipt_hash=str(data.get("receipt_hash") or ""),
+        artifacts=artifacts,
+    )
+
+
+class TaskAdapter(Protocol):
+    """Pluggable task action/screenshot adapter (fake in tests, injected in live)."""
+
+    def execute(self, action: Action, context: "TaskContext", *,
+                approved: bool = False) -> Any:
+        ...
+
+
+class NullTaskAdapter:
+    """Fail-closed adapter: no action dispatch and no screenshot capture."""
+
+    def execute(self, action: Action, context: "TaskContext", *,
+                approved: bool = False) -> AdapterResult:
+        raise UnsupportedAction(
+            "unsupported_action: no task adapter configured; "
+            "screen control is unavailable in core"
+        )
+
+    def capture(self, context: "TaskContext") -> bytes:
+        raise ScreenshotUnsupported(
+            "screenshot_unsupported: no screenshot capture backend configured"
+        )
+
+
+class ActuatorTaskAdapter:
+    """Adapter over the existing :class:`savvy.actuator.Actuator` ladder.
+
+    Dry-run is the default (the actuator plans and receipts without dispatch).
+    A live actuator still requires its own injected executor, identity gate and
+    read-back probe. Screenshot capture is not implemented by this adapter and
+    fails closed with ``screenshot_unsupported``.
+    """
+
+    def __init__(self, actuator: Actuator) -> None:
+        if not isinstance(actuator, Actuator):
+            raise TypeError("actuator must be an Actuator")
+        self.actuator = actuator
+
+    def execute(self, action: Action, context: "TaskContext", *,
+                approved: bool = False) -> dict[str, Any]:
+        if context.cancelled:
+            raise TaskCancelled("task cancelled")
+        outcome = self.actuator.act(action, None, None, approved=bool(approved))
+        status_map = {
+            "executed": "executed",
+            "dry_run": "dry_run",
+            "needs_approval": "needs_approval",
+            "blocked": "blocked",
+        }
+        status = status_map.get(outcome.status, "failed")
+        reason_code = {
+            "executed": "dispatched",
+            "dry_run": "dry_run",
+            "needs_approval": "approval_required",
+            "blocked": "gate_block",
+        }.get(status, outcome.status)
+        return {
+            "status": status,
+            "reason": outcome.reason,
+            "reason_code": reason_code,
+            "receipt_hash": outcome.receipt_hash,
+        }
+
+    def capture(self, context: "TaskContext") -> bytes:
+        raise ScreenshotUnsupported(
+            "screenshot_unsupported: ActuatorTaskAdapter cannot capture the screen; "
+            "inject an adapter with capture()"
+        )
+
+
+@dataclass
+class _Task:
+    task_id: str
+    goal: str = ""
+    state: TaskState = TaskState.PENDING
+    created_at: float = 0.0
+    updated_at: float = 0.0
+    event_count: int = 0
+    last_event_seq: int = -1
+    pending_requests: set[str] = field(default_factory=set)
+    answered_requests: set[str] = field(default_factory=set)
+    action_count: int = 0
+    screenshot_count: int = 0
+    pending_inputs: dict[str, dict[str, Any]] = field(default_factory=dict)
+    cancel_event: threading.Event = field(default_factory=threading.Event)
+    worker: threading.Thread | None = field(default=None, repr=False)
+
+
+class TaskContext:
+    """Handed to an adapter: cancellation plus input-request handshake."""
+
+    def __init__(self, service: "TaskService", task_id: str, goal: str,
+                 cancel_event: threading.Event, approved: bool = False) -> None:
+        self._service = service
+        self.task_id = task_id
+        self.goal = goal
+        self._cancel_event = cancel_event
+        self.approved = bool(approved)
+
+    @property
+    def cancelled(self) -> bool:
+        return self._cancel_event.is_set()
+
+    def wait_cancel(self, timeout: float | None = None) -> bool:
+        return self._cancel_event.wait(timeout)
+
+    def check_cancelled(self) -> None:
+        if self.cancelled:
+            raise TaskCancelled("task cancelled")
+
+    def request_input(self, prompt: str) -> str:
+        """Block until the operator answers a pending input request."""
+        return self._service._request_input_wait(
+            self.task_id, prompt, self._cancel_event
+        )
+
+
+def _parse_action_payload(payload: Any, *, what: str = "action") -> tuple[Action, str | None]:
+    if not isinstance(payload, Mapping):
+        raise InvalidAction(f"{what} must be a JSON object")
+    if "action" in payload:
+        unknown = set(payload) - {"action", "approval_id"}
+        if unknown:
+            raise InvalidAction(f"{what} has unknown fields: {sorted(unknown)}")
+        inner = payload.get("action")
+        embedded = payload.get("approval_id")
+    else:
+        unknown = set(payload) - {"kind", "text", "target", "approval_id"}
+        if unknown:
+            raise InvalidAction(f"{what} has unknown fields: {sorted(unknown)}")
+        inner = {key: payload[key] for key in ("kind", "text", "target")
+                 if key in payload}
+        embedded = payload.get("approval_id")
+    if not isinstance(inner, Mapping):
+        raise InvalidAction(f"{what} must be a JSON object")
+    unknown_inner = set(inner) - {"kind", "text", "target"}
+    if unknown_inner:
+        raise InvalidAction(f"{what} has unknown fields: {sorted(unknown_inner)}")
+    kind = inner.get("kind")
+    text = inner.get("text", "")
+    target = inner.get("target", "")
+    if not isinstance(kind, str) or not kind.strip():
+        raise InvalidAction(f"{what} kind must be a non-empty string")
+    if not isinstance(text, str):
+        raise InvalidAction(f"{what} text must be a string")
+    if not isinstance(target, str):
+        raise InvalidAction(f"{what} target must be a string")
+    if embedded is not None and not isinstance(embedded, str):
+        raise InvalidAction("approval_id must be a string")
+    return Action(kind=kind.strip(), text=text, target=target), embedded
+
+
+def _parse_steps(steps: Any) -> list[tuple[Action, str | None]]:
+    if steps is None:
+        return []
+    if not isinstance(steps, (list, tuple)):
+        raise InvalidAction("steps must be a list of action objects")
+    if len(steps) > MAX_STEPS:
+        raise InvalidAction(f"steps exceeds the limit of {MAX_STEPS}")
+    parsed: list[tuple[Action, str | None]] = []
+    for index, raw in enumerate(steps):
+        try:
+            parsed.append(_parse_action_payload(raw, what=f"step {index}"))
+        except InvalidAction as exc:
+            raise InvalidAction(f"step {index}: {exc}") from None
+    return parsed
+
+
+def _validate_task_id(task_id: Any) -> str:
+    if not isinstance(task_id, str) or not TASK_ID_RE.match(task_id):
+        raise InvalidAction(
+            "task_id must match [A-Za-z0-9_.-]{1,128}"
+        )
+    return task_id
+
+
+def _validate_text(value: Any, what: str, max_chars: int) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise InvalidAction(f"{what} must be a non-empty string")
+    if len(value) > max_chars:
+        raise InvalidAction(f"{what} exceeds {max_chars} characters")
+    return value
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+class TaskService:
+    """Persistent task state machine + event log + receipts + approvals."""
+
+    def __init__(
+        self,
+        state_dir: str | Path,
+        *,
+        adapter: TaskAdapter | None = None,
+        receipts: ReceiptLog | None = None,
+        approval_authority: ApprovalAuthority | None = None,
+        approval_ttl_s: int = 120,
+        clock: Callable[[], float] | None = None,
+    ) -> None:
+        self.state_dir = Path(state_dir)
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(self.state_dir, 0o700)
+        except OSError:
+            pass
+        self.events_path = self.state_dir / "events.jsonl"
+        self.receipts_path = self.state_dir / "receipts.jsonl"
+        self.artifacts_dir = self.state_dir / "artifacts"
+        self._clock = clock or time.time
+        try:
+            self.store = TaskStore(self.events_path, clock=self._clock)
+        except TaskStoreError as exc:
+            raise TaskError(f"task store corrupt: {exc}") from None
+        self.receipts = receipts if receipts is not None else ReceiptLog(self.receipts_path)
+        self.artifacts = ArtifactStore(self.artifacts_dir)
+        if adapter is None:
+            adapter = ActuatorTaskAdapter(
+                Actuator(self.receipts, mode=ActuationMode.DRY_RUN)
+            )
+        self.adapter = adapter
+        if approval_authority is None:
+            approval_authority = ApprovalAuthority(
+                secrets.token_bytes(32), ttl_s=approval_ttl_s, now=self._clock
+            )
+        self.approval_authority = approval_authority
+        # approval_id -> (Action, Approval); in-memory host capability map.
+        self._approvals: dict[str, tuple[Action, Approval]] = {}
+        self._lock = threading.RLock()
+        self._condition = threading.Condition(self._lock)
+        self._tasks: dict[str, _Task] = {}
+        self._load_tasks()
+
+    # -- persistence --------------------------------------------------------
+
+    def _load_tasks(self) -> None:
+        for event in self.store.events():
+            task_id = str(event.get("task_id") or "")
+            if not task_id:
+                continue
+            task = self._tasks.get(task_id)
+            if task is None:
+                task = _Task(task_id=task_id, created_at=float(event.get("ts", 0.0)))
+                self._tasks[task_id] = task
+            data = event.get("data") or {}
+            kind = event.get("kind", "")
+            seq = int(event.get("seq", 0))
+            task.event_count = max(task.event_count, seq + 1)
+            task.last_event_seq = max(task.last_event_seq, seq)
+            task.updated_at = float(event.get("ts", task.updated_at))
+            if kind == "task.created":
+                task.goal = str(data.get("goal", ""))
+                task.state = TaskState.PENDING
+            elif kind == "task.started":
+                task.state = TaskState.RUNNING
+            elif kind == "task.paused":
+                task.state = TaskState.PAUSED
+            elif kind == "task.resumed":
+                task.state = TaskState.RUNNING
+            elif kind == "task.stopped":
+                task.state = TaskState.STOPPED
+            elif kind == "task.completed":
+                task.state = TaskState.COMPLETED
+            elif kind == "task.failed":
+                task.state = TaskState.FAILED
+            elif kind == "task.input_requested":
+                request_id = str(data.get("request_id", ""))
+                if request_id:
+                    task.pending_requests.add(request_id)
+                    task.pending_inputs[request_id] = {
+                        "prompt": str(data.get("prompt", "")),
+                        "response": None,
+                    }
+            elif kind == "task.responded":
+                request_id = str(data.get("request_id", ""))
+                if request_id:
+                    task.pending_requests.discard(request_id)
+                    task.answered_requests.add(request_id)
+                    entry = task.pending_inputs.get(request_id)
+                    if entry is not None:
+                        entry["response"] = str(data.get("message", ""))
+            elif kind in ("action.requested", "action.result", "action.blocked",
+                          "approval.required", "approval.denied"):
+                task.action_count += 1
+            elif kind == "artifact.stored":
+                if data.get("artifact_kind") == "screenshot":
+                    task.screenshot_count += 1
+
+    # -- event + receipt helpers -------------------------------------------
+
+    def _append_event(self, task: _Task, kind: str, data: Mapping[str, Any]) -> dict[str, Any]:
+        """Append an event; caller holds the lock."""
+        record = self.store.append(task.task_id, kind, data)
+        task.event_count += 1
+        task.last_event_seq = int(record["seq"])
+        task.updated_at = float(record["ts"])
+        return record
+
+    def _receipt(self, kind: str, payload: Mapping[str, Any]) -> dict[str, Any]:
+        return self.receipts.append(kind, dict(payload))
+
+    def _lifecycle(self, task: _Task, event: str, data: Mapping[str, Any] | None = None) -> None:
+        """Append a transition event + receipt; caller validates transition."""
+        task.state = transition_state(task.state, event)
+        payload = {"state": task.state.value}
+        if data:
+            payload.update(data)
+        event_data = {"state": task.state.value}
+        if data:
+            event_data.update(data)
+        event_record = self._append_event(
+            task, _EVENT_FOR_TRANSITION[event], event_data
+        )
+        receipt_payload = {
+            "task_id": task.task_id,
+            "event_seq": int(event_record["seq"]),
+            "transition": event,
+            "state": task.state.value,
+        }
+        for key in ("reason_code",):
+            if payload.get(key):
+                receipt_payload[key] = str(payload[key])
+        self._receipt("task.lifecycle", receipt_payload)
+
+    # -- task lookup --------------------------------------------------------
+
+    def _resolve_task(self, task_id: str | None) -> _Task:
+        if task_id is None:
+            if not self._tasks:
+                raise TaskNotFound("no tasks exist")
+            return list(self._tasks.values())[-1]
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise InvalidAction("task_id must be a non-empty string")
+        task = self._tasks.get(task_id)
+        if task is None:
+            raise TaskNotFound(f"no task {task_id!r}")
+        return task
+
+    def status(self, task_id: str | None = None) -> dict[str, Any]:
+        with self._lock:
+            task = self._resolve_task(task_id)
+            return self._status_dict(task)
+
+    def _status_dict(self, task: _Task) -> dict[str, Any]:
+        return {
+            "task_id": task.task_id,
+            "state": task.state.value,
+            "status": task.state.value,
+            "goal": task.goal,
+            "created_at": task.created_at,
+            "updated_at": task.updated_at,
+            "event_count": task.event_count,
+            "event_seq": task.last_event_seq,
+            "pending_requests": sorted(task.pending_requests),
+            "answered_requests": sorted(task.answered_requests),
+            "action_count": task.action_count,
+            "screenshot_count": task.screenshot_count,
+        }
+
+    def list_tasks(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return [self._status_dict(task) for task in self._tasks.values()]
+
+    # -- lifecycle verbs ----------------------------------------------------
+
+    def start_task(
+        self,
+        goal: str = "",
+        *,
+        task_id: str | None = None,
+        steps: Any = None,
+        wait: bool = False,
+    ) -> dict[str, Any]:
+        """Create and start a task. With ``steps`` and ``wait=True`` run them now."""
+        if not isinstance(goal, str):
+            raise InvalidAction("goal must be a string")
+        safe_goal = redact_for_model(goal)[:MAX_GOAL_CHARS]
+        parsed_steps = _parse_steps(steps) if steps is not None else None
+        if task_id is not None:
+            task_id = _validate_task_id(task_id)
+        with self._condition:
+            if task_id is None:
+                counter = len(self._tasks) + 1
+                while f"task-{counter}" in self._tasks:
+                    counter += 1
+                task_id = f"task-{counter}"
+            elif task_id in self._tasks:
+                raise TaskExists(f"task {task_id!r} already exists")
+            task = _Task(task_id=task_id)
+            self._tasks[task_id] = task
+            created = self._append_event(task, "task.created", {
+                "goal": safe_goal,
+                "step_count": len(parsed_steps or []),
+            })
+            task.goal = safe_goal
+            task.created_at = float(created["ts"])
+            self._receipt("task.lifecycle", {
+                "task_id": task_id,
+                "event_seq": int(created["seq"]),
+                "transition": "create",
+                "state": "pending",
+                "step_count": len(parsed_steps or []),
+            })
+            self._lifecycle(task, "start")
+            if parsed_steps is not None and len(parsed_steps) == 0:
+                self._lifecycle(task, "complete")
+            elif parsed_steps and not wait:
+                worker = threading.Thread(
+                    target=self._run_steps,
+                    args=(task.task_id, parsed_steps),
+                    name=f"savvy-task-{task_id}",
+                    daemon=True,
+                )
+                task.worker = worker
+                worker.start()
+            self._condition.notify_all()
+            task_id_created = task.task_id
+        if parsed_steps and wait:
+            self._run_steps(task_id_created, parsed_steps)
+        with self._condition:
+            task = self._resolve_task(task_id_created)
+            return self._status_dict(task)
+
+    def pause(self, task_id: str | None = None) -> dict[str, Any]:
+        with self._condition:
+            task = self._resolve_task(task_id)
+            self._lifecycle(task, "pause")
+            self._condition.notify_all()
+            return self._status_dict(task)
+
+    def resume(self, task_id: str | None = None) -> dict[str, Any]:
+        with self._condition:
+            task = self._resolve_task(task_id)
+            self._lifecycle(task, "resume")
+            self._condition.notify_all()
+            return self._status_dict(task)
+
+    def stop(self, task_id: str | None = None) -> dict[str, Any]:
+        """Cancel a pending/running/paused task; cooperative for in-flight steps."""
+        with self._condition:
+            task = self._resolve_task(task_id)
+            self._lifecycle(task, "stop", {"reason_code": "cancelled"})
+            task.cancel_event.set()
+            self._condition.notify_all()
+            return self._status_dict(task)
+
+    # -- operator controls --------------------------------------------------
+
+    def inject(self, task_id: str | None, message: str) -> dict[str, Any]:
+        message = _validate_text(message, "message", MAX_MESSAGE_CHARS)
+        with self._condition:
+            task = self._resolve_task(task_id)
+            if task.state not in LIVE_STATES:
+                raise InvalidTransition(
+                    f"cannot inject into task {task.task_id!r} in state {task.state.value!r}"
+                )
+            event = self._append_event(task, "task.injected", {"message": message})
+            self._condition.notify_all()
+            return {
+                "task_id": task.task_id,
+                "state": task.state.value,
+                "status": task.state.value,
+                "event": event,
+            }
+
+    def request_input(self, task_id: str | None, prompt: str) -> str:
+        """Open a pending input request (adapter or host); returns request_id."""
+        prompt = _validate_text(prompt, "prompt", MAX_MESSAGE_CHARS)
+        with self._condition:
+            task = self._resolve_task(task_id)
+            if task.state not in LIVE_STATES:
+                raise InvalidTransition(
+                    f"cannot request input from task {task.task_id!r} "
+                    f"in state {task.state.value!r}"
+                )
+            request_id = self._next_request_id(task)
+            safe_prompt = redact_for_model(prompt)[:MAX_MESSAGE_CHARS]
+            self._append_event(task, "task.input_requested", {
+                "request_id": request_id,
+                "prompt": safe_prompt,
+            })
+            task.pending_requests.add(request_id)
+            task.pending_inputs[request_id] = {
+                "prompt": safe_prompt,
+                "response": None,
+            }
+            self._condition.notify_all()
+            return request_id
+
+    def _next_request_id(self, task: _Task) -> str:
+        used = set(task.pending_requests) | set(task.answered_requests)
+        counter = len(used) + 1
+        while f"req-{counter}" in used:
+            counter += 1
+        return f"req-{counter}"
+
+    def respond(self, task_id: str | None, request_id: str | None,
+                message: str) -> dict[str, Any]:
+        message = _validate_text(message, "message", MAX_MESSAGE_CHARS)
+        with self._condition:
+            task = self._resolve_task(task_id)
+            if task.state not in LIVE_STATES:
+                raise InvalidTransition(
+                    f"cannot respond for task {task.task_id!r} "
+                    f"in state {task.state.value!r}"
+                )
+            if request_id is None or request_id == "":
+                pending = sorted(task.pending_requests)
+                if len(pending) != 1:
+                    raise UnknownRequest(
+                        "request_id is required when there is not exactly one pending request"
+                    )
+                request_id = pending[0]
+            if not isinstance(request_id, str):
+                raise InvalidAction("request_id must be a string")
+            if request_id in task.answered_requests:
+                raise RequestAlreadyAnswered(
+                    f"request {request_id!r} was already answered"
+                )
+            if request_id not in task.pending_requests:
+                raise UnknownRequest(f"no pending input request {request_id!r}")
+            safe_message = redact_for_model(message)[:MAX_MESSAGE_CHARS]
+            task.pending_requests.discard(request_id)
+            task.answered_requests.add(request_id)
+            entry = task.pending_inputs.get(request_id)
+            if entry is not None:
+                entry["response"] = safe_message
+            event = self._append_event(task, "task.responded", {
+                "request_id": request_id,
+                "message": safe_message,
+            })
+            self._condition.notify_all()
+            return {
+                "task_id": task.task_id,
+                "state": task.state.value,
+                "status": task.state.value,
+                "request_id": request_id,
+                "event": event,
+            }
+
+    # -- input wait used by adapters ---------------------------------------
+
+    def _request_input_wait(self, task_id: str, prompt: str,
+                            cancel_event: threading.Event) -> str:
+        request_id = self.request_input(task_id, prompt)
+        with self._condition:
+            while True:
+                if cancel_event.is_set():
+                    raise TaskCancelled("task cancelled while awaiting input")
+                task = self._tasks.get(task_id)
+                if task is None or task.state in TERMINAL_STATES:
+                    raise TaskCancelled("task stopped while awaiting input")
+                entry = task.pending_inputs.get(request_id)
+                if entry is not None and entry.get("response") is not None:
+                    return str(entry["response"])
+                self._condition.wait(timeout=0.5)
+
+    # -- approval authority -------------------------------------------------
+
+    def issue_approval(
+        self,
+        action_payload: Any,
+        *,
+        task_id: str | None = None,
+        source: str = "human",
+    ) -> dict[str, Any]:
+        """Mint a single-use approval id bound to the exact action (host only)."""
+        action, _embedded = _parse_action_payload(action_payload)
+        risk, decision, reason = classify(action)
+        if decision is GateDecision.BLOCK:
+            raise GateBlocked(f"gate block: {reason}")
+        with self._condition:
+            if task_id is not None:
+                self._resolve_task(task_id)
+            try:
+                token = self.approval_authority.issue(action, source=source)
+            except PermissionError as exc:
+                raise ApprovalDenied(str(exc)) from None
+            except ValueError as exc:
+                raise ApprovalDenied(str(exc)) from None
+            approval_id = "ap-" + secrets.token_hex(8)
+            self._approvals[approval_id] = (action, token)
+            payload: dict[str, Any] = {
+                "approval_id": approval_id,
+                "action_hash": token.action_hash,
+                "risk": risk.value,
+                "gate_decision": decision.value,
+                "expires_at": token.expires_at,
+                "source": token.source,
+            }
+            if task_id is not None:
+                task = self._resolve_task(task_id)
+                event = self._append_event(task, "approval.issued", {
+                    "approval_id": approval_id,
+                    "action_hash": token.action_hash,
+                    "risk": risk.value,
+                    "expires_at": token.expires_at,
+                })
+                payload["event"] = event
+                self._receipt("task.approval", {
+                    "task_id": task.task_id,
+                    "decision": "issued",
+                    "action_hash": token.action_hash,
+                    "risk": risk.value,
+                })
+                self._condition.notify_all()
+            return payload
+
+    # -- actions ------------------------------------------------------------
+
+    def submit_action(
+        self,
+        task_id: str | None,
+        action_payload: Any,
+        *,
+        approval_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Gate, approval-check and adapt one action for a running task."""
+        action, embedded_approval = _parse_action_payload(action_payload)
+        if approval_id is not None and embedded_approval is not None \
+                and approval_id != embedded_approval:
+            raise InvalidAction("approval_id conflicts with the action payload")
+        if approval_id is None:
+            approval_id = embedded_approval
+        if approval_id is not None and (not isinstance(approval_id, str)
+                                        or not approval_id.strip()):
+            raise InvalidAction("approval_id must be a non-empty string")
+        with self._condition:
+            task = self._resolve_task(task_id)
+            if task.state is not TaskState.RUNNING:
+                raise InvalidTransition(
+                    f"cannot submit an action to task {task.task_id!r} "
+                    f"in state {task.state.value!r}"
+                )
+            task_id = task.task_id
+        return self._execute_action(task_id, action, approval_id=approval_id)
+
+    def _execute_action(
+        self,
+        task_id: str,
+        action: Action,
+        *,
+        approval_id: str | None = None,
+    ) -> dict[str, Any]:
+        digest = action_hash(action)
+        with self._condition:
+            task = self._resolve_task(task_id)
+            if task.state is not TaskState.RUNNING:
+                raise InvalidTransition(
+                    f"cannot execute an action for task {task_id!r} "
+                    f"in state {task.state.value!r}"
+                )
+            risk, decision, gate_reason = classify(action)
+            task.action_count += 1
+            if decision is GateDecision.BLOCK:
+                event = self._append_event(task, "action.blocked", {
+                    "action_kind": action.kind,
+                    "action_hash": digest,
+                    "risk": risk.value,
+                    "reason_code": "gate_block",
+                    "reason": redact_for_model(gate_reason)[:512],
+                })
+                self._receipt("task.action", {
+                    "task_id": task.task_id,
+                    "action_kind": action.kind,
+                    "action_hash": digest,
+                    "status": "blocked",
+                    "reason_code": "gate_block",
+                })
+                self._fail_if_running(task, "gate_block")
+                self._condition.notify_all()
+                return {
+                    "task_id": task.task_id,
+                    "state": task.state.value,
+                    "status": "blocked",
+                    "code": "gate_block",
+                    "reason_code": "gate_block",
+                    "reason": redact_for_model(gate_reason),
+                    "action_hash": digest,
+                    "action_kind": action.kind,
+                    "event": event,
+                }
+
+            # Mutating (write/spend/destructive) actions need a host approval id.
+            mutating = risk is not Risk.READ or decision is GateDecision.CONFIRM
+            approved = False
+            if mutating:
+                if not approval_id:
+                    reason = (
+                        "approval id required for destructive/send/spend action"
+                        if decision is GateDecision.CONFIRM
+                        else "approval id required for mutating action"
+                    )
+                    event = self._append_event(task, "approval.required", {
+                        "action_kind": action.kind,
+                        "action_hash": digest,
+                        "risk": risk.value,
+                        "reason_code": "approval_required",
+                    })
+                    self._receipt("task.approval", {
+                        "task_id": task.task_id,
+                        "decision": "required",
+                        "action_hash": digest,
+                        "risk": risk.value,
+                        "reason_code": "approval_required",
+                    })
+                    self._condition.notify_all()
+                    return {
+                        "task_id": task.task_id,
+                        "state": task.state.value,
+                        "status": "needs_approval",
+                        "code": "approval_required",
+                        "reason_code": "approval_required",
+                        "reason": reason,
+                        "action_hash": digest,
+                        "action_kind": action.kind,
+                        "risk": risk.value,
+                        "event": event,
+                    }
+                entry = self._approvals.get(approval_id)
+                if entry is None:
+                    return self._deny_approval(
+                        task, action, digest, risk, approval_id,
+                        "unknown approval id",
+                    )
+                _planned_action, token = entry
+                if not self.approval_authority.consume(action, token):
+                    detail = self.approval_authority.last_error or "rejected"
+                    return self._deny_approval(
+                        task, action, digest, risk, approval_id, detail,
+                    )
+                self._approvals.pop(approval_id, None)
+                approved = True
+                self._append_event(task, "approval.granted", {
+                    "approval_id": approval_id,
+                    "action_hash": digest,
+                    "risk": risk.value,
+                })
+                self._receipt("task.approval", {
+                    "task_id": task.task_id,
+                    "decision": "granted",
+                    "action_hash": digest,
+                    "risk": risk.value,
+                })
+
+            goal = task.goal
+            cancel_event = task.cancel_event
+            context = TaskContext(
+                self, task.task_id, goal, cancel_event, approved=approved
+            )
+
+        # Adapter executes outside the lock so pause/stop/inject can proceed.
+        adapter_error: BaseException | None = None
+        raw_result: Any = None
+        try:
+            execute = getattr(self.adapter, "execute", None)
+            if not callable(execute):
+                raise UnsupportedAction(
+                    "unsupported_action: configured adapter has no execute()"
+                )
+            raw_result = execute(action, context, approved=approved)
+        except TaskCancelled:
+            adapter_error = TaskCancelled("task cancelled")
+        except TaskError as exc:
+            adapter_error = exc
+        except Exception as exc:  # fail closed: an adapter error is an outcome
+            adapter_error = TaskError(f"adapter error: {type(exc).__name__}")
+
+        with self._condition:
+            task = self._resolve_task(task_id)
+            if adapter_error is not None:
+                if isinstance(adapter_error, TaskCancelled):
+                    status = "cancelled"
+                    reason_code = "cancelled"
+                    reason = "task cancelled"
+                elif isinstance(adapter_error, UnsupportedAction):
+                    status = "unsupported"
+                    reason_code = adapter_error.code
+                    reason = str(adapter_error)
+                else:
+                    status = "failed"
+                    reason_code = getattr(adapter_error, "code", "adapter_error")
+                    reason = str(adapter_error)
+                event = self._append_event(task, "action.result", {
+                    "action_kind": action.kind,
+                    "action_hash": digest,
+                    "status": status,
+                    "reason_code": reason_code,
+                    "reason": redact_for_model(reason)[:512],
+                })
+                self._receipt("task.action", {
+                    "task_id": task.task_id,
+                    "action_kind": action.kind,
+                    "action_hash": digest,
+                    "status": status,
+                    "reason_code": reason_code,
+                })
+                if status in ("failed", "unsupported"):
+                    self._fail_if_running(task, reason_code)
+                self._condition.notify_all()
+                return {
+                    "task_id": task.task_id,
+                    "state": task.state.value,
+                    "status": status,
+                    "code": reason_code,
+                    "reason_code": reason_code,
+                    "reason": redact_for_model(reason),
+                    "action_hash": digest,
+                    "action_kind": action.kind,
+                    "event": event,
+                }
+
+            try:
+                result = _normalize_result(raw_result)
+            except TaskError as exc:
+                result = AdapterResult(
+                    status="failed", reason=str(exc), reason_code="adapter_invalid_reply"
+                )
+
+            stored_artifacts: list[dict[str, Any]] = []
+            for raw_artifact in result.artifacts:
+                data = raw_artifact.get("data")
+                if isinstance(data, (bytes, bytearray)):
+                    media_type = str(raw_artifact.get("media_type") or "application/octet-stream")
+                    kind = ("screenshot"
+                            if media_type.startswith("image/") else "artifact")
+                    name = str(raw_artifact.get("name") or kind)
+                    try:
+                        stored_artifacts.append(
+                            self._store_artifact_locked(
+                                task, bytes(data), media_type=media_type,
+                                kind=kind, name=name,
+                            )
+                        )
+                    except TaskError as exc:
+                        result = AdapterResult(
+                            status="failed", reason=str(exc),
+                            reason_code=exc.code,
+                        )
+                        break
+
+            reason_code = result.reason_code or result.status
+            if result.status == "needs_approval" and not result.reason_code:
+                reason_code = "approval_required"
+            event_data: dict[str, Any] = {
+                "action_kind": action.kind,
+                "action_hash": digest,
+                "status": result.status,
+                "reason_code": reason_code,
+            }
+            if result.reason:
+                event_data["reason"] = redact_for_model(result.reason)[:512]
+            if stored_artifacts:
+                event_data["artifacts"] = [
+                    {
+                        "artifact_sha256": item["artifact_sha256"],
+                        "receipt_hash": item["receipt_hash"],
+                        "media_type": item["media_type"],
+                    }
+                    for item in stored_artifacts
+                ]
+            event = self._append_event(task, "action.result", event_data)
+            self._receipt("task.action", {
+                "task_id": task.task_id,
+                "action_kind": action.kind,
+                "action_hash": digest,
+                "status": result.status,
+                "reason_code": reason_code,
+                "adapter_receipt_hash": result.receipt_hash,
+                "artifact_count": len(stored_artifacts),
+            })
+            if result.status in ("failed", "blocked", "unsupported"):
+                self._fail_if_running(task, reason_code)
+            elif result.status == "needs_approval":
+                self._append_event(task, "approval.required", {
+                    "action_kind": action.kind,
+                    "action_hash": digest,
+                    "reason_code": "approval_required",
+                })
+            self._condition.notify_all()
+            outcome: dict[str, Any] = {
+                "task_id": task.task_id,
+                "state": task.state.value,
+                "status": result.status,
+                "code": reason_code if result.status != "executed" else "",
+                "reason_code": reason_code,
+                "reason": redact_for_model(result.reason),
+                "action_hash": digest,
+                "action_kind": action.kind,
+                "receipt_hash": result.receipt_hash,
+                "event": event,
+            }
+            if stored_artifacts:
+                outcome["artifacts"] = stored_artifacts
+            return outcome
+
+    def _deny_approval(self, task: _Task, action: Action, digest: str,
+                       risk: Risk, approval_id: str, detail: str) -> dict[str, Any]:
+        """Caller holds the lock."""
+        safe_detail = redact_for_model(str(detail))[:256]
+        event = self._append_event(task, "approval.denied", {
+            "action_kind": action.kind,
+            "action_hash": digest,
+            "risk": risk.value,
+            "reason_code": "approval_denied",
+            "reason": safe_detail,
+        })
+        self._receipt("task.approval", {
+            "task_id": task.task_id,
+            "decision": "denied",
+            "action_hash": digest,
+            "risk": risk.value,
+            "reason_code": "approval_denied",
+        })
+        self._condition.notify_all()
+        return {
+            "task_id": task.task_id,
+            "state": task.state.value,
+            "status": "approval_denied",
+            "code": "approval_denied",
+            "reason_code": "approval_denied",
+            "reason": f"approval rejected: {safe_detail}",
+            "action_hash": digest,
+            "action_kind": action.kind,
+            "risk": risk.value,
+            "event": event,
+        }
+
+    # -- adapter worker -----------------------------------------------------
+
+    def _run_steps(self, task_id: str,
+                   steps: list[tuple[Action, str | None]]) -> None:
+        try:
+            for action, approval_id in steps:
+                if not self._wait_runnable(task_id):
+                    return
+                outcome = self._execute_action(task_id, action, approval_id=approval_id)
+                if outcome["status"] not in ("executed", "dry_run"):
+                    with self._condition:
+                        task = self._tasks.get(task_id)
+                        if task is not None and task.state not in TERMINAL_STATES:
+                            self._fail_if_running(task, outcome.get("reason_code", "action_failed"))
+                            self._condition.notify_all()
+                    return
+                with self._condition:
+                    task = self._tasks.get(task_id)
+                    if task is None or task.state in TERMINAL_STATES \
+                            or task.cancel_event.is_set():
+                        return
+            with self._condition:
+                task = self._tasks.get(task_id)
+                if task is not None and task.state is TaskState.RUNNING:
+                    self._lifecycle(task, "complete")
+                    self._condition.notify_all()
+        except TaskCancelled:
+            return
+        except Exception:
+            with self._condition:
+                task = self._tasks.get(task_id)
+                if task is not None and task.state is TaskState.RUNNING:
+                    self._fail_if_running(task, "worker_error")
+                    self._condition.notify_all()
+
+    def _wait_runnable(self, task_id: str) -> bool:
+        with self._condition:
+            while True:
+                task = self._tasks.get(task_id)
+                if task is None:
+                    return False
+                if task.cancel_event.is_set() or task.state in TERMINAL_STATES:
+                    return False
+                if task.state is TaskState.RUNNING:
+                    return True
+                # pending/paused: wait for start/resume/stop
+                self._condition.wait(timeout=0.5)
+
+    def _is_running(self, task_id: str) -> bool:
+        with self._condition:
+            task = self._tasks.get(task_id)
+            return bool(task is not None
+                        and task.state is TaskState.RUNNING
+                        and not task.cancel_event.is_set())
+
+    def _fail_if_running(self, task: _Task, reason_code: str) -> None:
+        """Caller holds the lock."""
+        if task.state in (TaskState.RUNNING, TaskState.PAUSED):
+            self._lifecycle(task, "fail", {
+                "reason_code": str(reason_code or "failed")[:64],
+            })
+
+    # -- artifacts / screenshots -------------------------------------------
+
+    def _store_artifact_locked(self, task: _Task, data: bytes, *,
+                               media_type: str, kind: str, name: str) -> dict[str, Any]:
+        if len(data) > MAX_ARTIFACT_BYTES:
+            raise TaskError("artifact exceeds the size limit")
+        if not data:
+            raise TaskError("artifact is empty")
+        ext = "png" if media_type == "image/png" else (
+            "jpg" if media_type in ("image/jpeg", "image/jpg") else "bin"
+        )
+        artifact = self.artifacts.save_bytes("screenshots", name, data, ext=ext)
+        receipt = self._receipt("task.artifact", {
+            "task_id": task.task_id,
+            "artifact_kind": kind,
+            "artifact_sha256": artifact.sha256,
+            "artifact_size": artifact.size,
+            "artifact_path": artifact.path,
+            "relative_path": artifact.relative_path,
+            "media_type": media_type,
+        })
+        event = self._append_event(task, "artifact.stored", {
+            "artifact_kind": kind,
+            "artifact_name": artifact.name,
+            "media_type": media_type,
+            "artifact_sha256": artifact.sha256,
+            "artifact_size": artifact.size,
+            "artifact_path": artifact.path,
+            "relative_path": artifact.relative_path,
+            "receipt_hash": receipt["hash"],
+        })
+        if kind == "screenshot":
+            task.screenshot_count += 1
+        return {
+            "task_id": task.task_id,
+            "seq": int(event["seq"]),
+            "ts": event["ts"],
+            "artifact_kind": kind,
+            "artifact_name": artifact.name,
+            "media_type": media_type,
+            "artifact_sha256": artifact.sha256,
+            "sha256": artifact.sha256,
+            "artifact_size": artifact.size,
+            "artifact_path": artifact.path,
+            "path": artifact.path,
+            "relative_path": artifact.relative_path,
+            "receipt_hash": receipt["hash"],
+        }
+
+    def capture_screenshot(self, task_id: str | None = None, *,
+                           name: str = "screenshot") -> dict[str, Any]:
+        """Capture one screenshot through the adapter; fail closed if unsupported."""
+        if not isinstance(name, str) or not name.strip():
+            raise InvalidAction("name must be a non-empty string")
+        with self._condition:
+            task = self._resolve_task(task_id)
+            task_id = task.task_id
+            if task.state not in LIVE_STATES:
+                raise InvalidTransition(
+                    f"cannot capture for task {task_id!r} in state {task.state.value!r}"
+                )
+            goal = task.goal
+            cancel_event = task.cancel_event
+        context = TaskContext(self, task_id, goal, cancel_event)
+        capture = getattr(self.adapter, "capture", None)
+        if not callable(capture):
+            raise ScreenshotUnsupported(
+                "screenshot_unsupported: configured adapter has no capture()"
+            )
+        try:
+            raw = capture(context)
+        except UnsupportedAction:
+            raise
+        except Exception as exc:
+            raise TaskError(
+                f"screenshot capture failed: {type(exc).__name__}"
+            ) from None
+        data: bytes
+        media_type = "image/png"
+        if isinstance(raw, (bytes, bytearray)):
+            data = bytes(raw)
+        elif isinstance(raw, Mapping) and isinstance(raw.get("data"), (bytes, bytearray)):
+            data = bytes(raw["data"])
+            media_type = str(raw.get("media_type") or media_type)
+        else:
+            raise ScreenshotUnsupported(
+                "screenshot_unsupported: adapter capture() returned no image bytes"
+            )
+        with self._condition:
+            task = self._resolve_task(task_id)
+            if task.state in TERMINAL_STATES:
+                raise TaskCancelled("task ended during capture")
+            record = self._store_artifact_locked(
+                task, data, media_type=media_type, kind="screenshot", name=name
+            )
+            self._condition.notify_all()
+            return record
+
+    def screenshots(self, task_id: str | None = None) -> dict[str, Any]:
+        with self._condition:
+            task = self._resolve_task(task_id)
+            items: list[dict[str, Any]] = []
+            for event in self.store.events(task.task_id):
+                if event.get("kind") != "artifact.stored":
+                    continue
+                data = dict(event.get("data") or {})
+                if data.get("artifact_kind") != "screenshot":
+                    continue
+                items.append({
+                    "seq": event["seq"],
+                    "ts": event["ts"],
+                    "artifact_kind": "screenshot",
+                    "artifact_name": data.get("artifact_name", "screenshot"),
+                    "media_type": data.get("media_type", "image/png"),
+                    "artifact_sha256": data.get("artifact_sha256", ""),
+                    "sha256": data.get("artifact_sha256", ""),
+                    "artifact_size": data.get("artifact_size", 0),
+                    "size": data.get("artifact_size", 0),
+                    "artifact_path": data.get("artifact_path", ""),
+                    "path": data.get("artifact_path", ""),
+                    "relative_path": data.get("relative_path", ""),
+                    "receipt_hash": data.get("receipt_hash", ""),
+                })
+            return {"task_id": task.task_id, "screenshots": items}
+
+    # -- event queries / SSE ------------------------------------------------
+
+    def events(self, task_id: str | None = None, *, after: int | None = None,
+               limit: int | None = None) -> dict[str, Any]:
+        with self._condition:
+            task = self._resolve_task(task_id)
+            return {
+                "task_id": task.task_id,
+                "events": self._events_locked(task.task_id, after=after, limit=limit),
+            }
+
+    def _events_locked(self, task_id: str, *, after: int | None = None,
+                       limit: int | None = None) -> list[dict[str, Any]]:
+        events = self.store.events(task_id)
+        if after is not None:
+            if not isinstance(after, int) or isinstance(after, bool) or after < -1:
+                raise InvalidAction("after must be an integer >= -1")
+            events = [event for event in events if int(event["seq"]) > after]
+        if limit is not None:
+            if not isinstance(limit, int) or isinstance(limit, bool) or limit < 0:
+                raise InvalidAction("limit must be an integer >= 0")
+            events = events[:limit]
+        return events
+
+    def wait_for_events(self, task_id: str, after: int, timeout: float) -> list[dict[str, Any]]:
+        """Wait for events with seq > ``after`` (partial SSE primitive)."""
+        with self._condition:
+            task = self._resolve_task(task_id)
+            events = self._events_locked(task.task_id, after=after)
+            if events:
+                return events
+            self._condition.wait(timeout=max(0.0, float(timeout)))
+            return self._events_locked(task.task_id, after=after)
+
+    def notify_waiters(self) -> None:
+        with self._condition:
+            self._condition.notify_all()
+
+    def wait_task(self, task_id: str | None = None, timeout: float = 10.0) -> dict[str, Any]:
+        """Test/CLI helper: block until a task reaches a terminal state or timeout."""
+        with self._condition:
+            task = self._resolve_task(task_id)
+            deadline = time.monotonic() + max(0.0, float(timeout))
+            while task.state not in TERMINAL_STATES:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                self._condition.wait(timeout=min(0.2, remaining))
+            return self._status_dict(task)

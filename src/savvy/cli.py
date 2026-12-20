@@ -73,10 +73,16 @@ def main(argv: list[str] | None = None) -> int:
         from .noca_cli import main as noca_main
 
         return noca_main(args[1:])
+    if args[0] == "task":
+        from .task_cli import main as task_main
+
+        return task_main(args[1:])
     if args[0] in ("-h", "--help", "help"):
         print("usage: savvy [doctor [--fix] [--json] | demo [--out DIR] [--quiet] | mcp] | noca ...")
+        print("       savvy task start|status|pause|resume|stop|inject|respond|events"
+              "|screenshots|serve ...")
         return 0
-    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca)")
+    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task)")
     return 2
 
 
