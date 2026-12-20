@@ -16,6 +16,11 @@ from .gate import (
     Action, ActuationMode, DomainGuard, GateDecision, Risk, classify, classify_json,
     is_credential_text, mode_allows,
 )
+from .egress import (
+    EgressApprovalRequired, EgressBlockedError, EgressDecision, EgressError,
+    EgressGuard, EgressResolutionError, EgressVerdict, InvalidAllowlistEntry,
+    SessionAllowlist, address_class, redact_host, registrable_domain,
+)
 from .grammar import LineParser, ParsedCommand, parse_line
 from .identity_gate import (
     ElementKey, FreshEvidence, IdentityGate, IdentityVerdict,

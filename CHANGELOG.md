@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased] - 2026-12-20
 
 ### Added
+- Fail-closed egress domain guard (`savvy.egress`): a per-session allowlist of
+  exact hosts plus explicit `*.example.com` subdomain wildcards (a bare `*` is
+  rejected at construction), `https` everywhere with `http` allowed to
+  loopback only, and a resolved-address check that refuses private,
+  loopback, link-local, metadata (`169.254.169.254`) and other non-global
+  targets - which is what stops DNS rebinding. Every redirect hop is
+  re-validated, DNS failure fails closed, and log lines are redacted to the
+  registrable domain. `savvy.gate.classify(..., egress=...)` treats a refused
+  host as a hard `BLOCK` and an unlisted host as `CONFIRM` naming the exact
+  host; `SafeModeGate`/`SafeModeSession` accept the same guard. Tests:
+  `tests/test_egress.py`.
+
 - Reconciliation WAL wired into task dispatch (`savvy.wal_dispatch`): every
   action the actuator task adapter actually dispatches is journaled `in_flight`
   before the call and settled `verified`/`failed`/`uncertain` after, keyed by

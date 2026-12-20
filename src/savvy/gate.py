@@ -34,6 +34,13 @@ from enum import Enum
 from typing import Iterable
 from urllib.parse import unquote, urlsplit
 
+from .egress import (
+    EgressDecision,
+    EgressGuard,
+    EgressVerdict,
+    check_url_candidates,
+)
+
 
 class Risk(Enum):
     READ = "read"
@@ -545,16 +552,24 @@ def _looks_like_target_url(target: str) -> bool:
     return bool(_HOST_LIKE_RE.match(text))
 
 
-def domain_guard_reason(text: str, guard: DomainGuard | None = None) -> str | None:
-    """Check every URL-looking token in ``text``; return the first block reason."""
+def _url_candidates(text: str) -> list[str]:
+    """Every URL-looking token in ``text``, deduplicated and trimmed."""
     if not isinstance(text, str) or not text:
-        return None
-    active = guard if guard is not None else DEFAULT_DOMAIN_GUARD
+        return []
     candidates = [_trim_url(m.group(0)) for m in _URL_TOKEN_RE.finditer(text)]
     for pattern in (_BARE_IP_TOKEN_RE, _BARE_HOST_TOKEN_RE):
         candidates.extend(_trim_url(m.group(0)) for m in pattern.finditer(text))
     if not candidates and _looks_like_target_url(text):
         candidates.insert(0, _trim_url(text))
+    return candidates
+
+
+def domain_guard_reason(text: str, guard: DomainGuard | None = None) -> str | None:
+    """Check every URL-looking token in ``text``; return the first block reason."""
+    if not isinstance(text, str) or not text:
+        return None
+    active = guard if guard is not None else DEFAULT_DOMAIN_GUARD
+    candidates = _url_candidates(text)
     seen: set[str] = set()
     for candidate in candidates:
         if not candidate or candidate in seen:
@@ -649,7 +664,8 @@ def _blocked(reason: str) -> tuple[Risk, GateDecision, str]:
     return Risk.DESTRUCTIVE, GateDecision.BLOCK, reason
 
 
-def classify(action: Action, guard: DomainGuard | None = None) -> tuple[Risk, GateDecision, str]:
+def classify(action: Action, guard: DomainGuard | None = None,
+             egress: "EgressGuard | None" = None) -> tuple[Risk, GateDecision, str]:
     if not isinstance(action, Action):
         return _blocked("fail-closed: action must be an Action")
     if not isinstance(action.kind, str):
@@ -700,6 +716,15 @@ def classify(action: Action, guard: DomainGuard | None = None) -> tuple[Risk, Ga
     )
     if domain_reason is not None:
         return _blocked(domain_reason)
+    if egress is not None:
+        # Session egress policy: a refused host is a hard rule; an unlisted one
+        # is a confirmation that names the exact host to the human.
+        verdict = check_url_candidates(
+            _url_candidates(action.target) + _url_candidates(action.text), egress)
+        if verdict is not None:
+            if verdict.decision is EgressDecision.BLOCKED:
+                return _blocked(verdict.block_reason())
+            return Risk.WRITE, GateDecision.CONFIRM, verdict.approval_reason()
     if any(w in low for w in _CONFIRM_WORDS) or any(p.search(low) for p in _CONFIRM_PATTERNS):
         risk = Risk.SPEND if any(w in low for w in _SPEND_WORDS) else Risk.DESTRUCTIVE
         return risk, GateDecision.CONFIRM, "destructive/send/spend surface: human confirmation required"
