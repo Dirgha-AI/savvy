@@ -70,6 +70,10 @@ MAX_GOAL_CHARS = 2048
 MAX_MESSAGE_CHARS = 8192
 MAX_STEPS = 512
 MAX_ARTIFACT_BYTES = 16 * 1024 * 1024
+# Bounded wait for worker threads on close(). Workers are daemons and cancel
+# cooperatively; this only caps a wedged adapter so shutdown still releases the
+# store's file handles instead of hanging on it.
+WORKER_JOIN_TIMEOUT_S = 2.0
 
 
 class TaskError(RuntimeError):
@@ -807,6 +811,9 @@ class TaskService:
         self._lock = threading.RLock()
         self._condition = threading.Condition(self._lock)
         self._tasks: dict[str, _Task] = {}
+        # Set by close(): worker threads must stop touching the store once the
+        # connection is released, or they raise on a closed store.
+        self._closed = False
         try:
             self._load_tasks()
             self._load_approvals()
@@ -815,8 +822,46 @@ class TaskService:
             raise TaskStoreCorrupt(f"task store read failed: {exc}") from None
 
     def close(self) -> None:
-        """Close the durable store connection (in-flight work should be idle)."""
+        """Stop worker threads, then release the store's SQLite handles.
+
+        Order is the whole point: a worker that is mid-write when the connection
+        closes used to leave a half-finished statement behind, and on Windows the
+        still-open handle made the caller's directory unremovable
+        (``[WinError 32]``). Cancel first, join with a *bounded* wait, then close.
+        Idempotent, and safe to call from ``__exit__`` or a test cleanup.
+        """
+        with self._condition:
+            if self._closed:
+                return
+            self._closed = True
+            workers = [
+                task.worker for task in self._tasks.values()
+                if task.worker is not None
+            ]
+            for task in self._tasks.values():
+                task.cancel_event.set()
+            self._condition.notify_all()
+        deadline = time.monotonic() + WORKER_JOIN_TIMEOUT_S
+        for worker in workers:
+            if not worker.is_alive():
+                continue
+            worker.join(timeout=max(0.0, deadline - time.monotonic()))
         self.persistence.close()
+
+    def __enter__(self) -> "TaskService":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        # Last-resort release so a caller that forgot close() cannot pin a
+        # SQLite handle past its temporary directory's lifetime.
+        try:
+            if getattr(self, "persistence", None) is not None:
+                self.persistence.close()
+        except Exception:
+            pass
 
     # -- persistence --------------------------------------------------------
 
@@ -1989,7 +2034,7 @@ class TaskService:
                    steps: list[tuple[Action, str | None]]) -> None:
         try:
             for action, approval_id in steps:
-                if not self._wait_runnable(task_id):
+                if self._closed or not self._wait_runnable(task_id):
                     return
                 outcome = self._execute_action(task_id, action, approval_id=approval_id)
                 if outcome["status"] not in ("executed", "dry_run"):
@@ -2012,6 +2057,8 @@ class TaskService:
         except TaskCancelled:
             return
         except Exception:
+            if self._closed:
+                return
             with self._condition:
                 task = self._tasks.get(task_id)
                 if task is not None and task.state is TaskState.RUNNING:

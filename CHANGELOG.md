@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - 2026-12-19
 
+### Fixed
+
+- Windows CI: the durable task store no longer leaks SQLite file handles, which
+  failed `test_task_service`/`test_task_actuator_adapter` teardown with
+  `PermissionError: [WinError 32]` on `tasks.sqlite3`. `close()` is now the
+  deterministic release path: roll back a stray transaction, `PRAGMA
+  wal_checkpoint(TRUNCATE)`, close the connection (which is what frees the OS
+  handle and lets SQLite drop `-wal`/`-shm`), and it is idempotent. Every
+  open/create failure path closes its half-built connection before quarantining
+  or deleting the file. All SQL now goes through cursor helpers that close the
+  cursor in a `finally`, so no prepared statement keeps reading the file.
+  `TaskPersistence` and `TaskService` gained context-manager support plus a
+  last-resort `__del__`, and `TaskService.close()` cancels and joins worker
+  threads (bounded, 2 s) before releasing the store. Connections are counted by
+  a tracking factory, so a leak is assertable on POSIX too - where unlinking an
+  open file silently succeeds. Regression tests:
+  `tests/test_task_store_lifecycle.py` (5 tests, no platform skips; the
+  `/proc/self/fd` scan is skipped only where that path does not exist, and the
+  connection-count, sidecar, replace and remove assertions still run).
+
+### Changed
+
+- `savvy.task_persistence` (1329 lines, over the 800-line ceiling in
+  ENGINEERING-STANDARDS rule 1) split into the `savvy.task_store` package:
+  `constants`, `errors`, `schema`, `migrations`, `db`, `validation`, `tasks`,
+  `events`, `approvals`, `store`. Every module is under 400 lines. The old
+  module remains as a re-export shim, so `from savvy.task_persistence import X`
+  is unchanged and no caller or test needed an import edit.
+  `tests/test_task_persistence_api.py` pins that identity and the size budget.
+
 ### Documentation
 
 - Reconciliation audit for the stale `feat/noca-integration` branch
