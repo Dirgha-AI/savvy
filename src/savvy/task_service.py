@@ -53,6 +53,8 @@ from .browser_executor import ArtifactStore
 from .gate import Action, ActuationMode, GateDecision, Risk, classify
 from .privacy import redact_for_model
 from .receipts import ReceiptLog
+from .wal import ActionJournal, JournalEntry, JournalError
+from .wal_dispatch import DispatchBlocked, JournaledDispatch
 from .task_persistence import (
     DEFAULT_MAX_EVENTS_PER_TASK,
     DEFAULT_MAX_TERMINAL_TASKS,
@@ -235,6 +237,9 @@ class AdapterResult:
     readback_attempts: int = 0
     identity_ok: bool | None = None
     identity_reason: str = ""
+    #: Journal state of this dispatch (verified/failed/uncertain); empty when
+    #: the adapter did not journal (dry-run, guidance, gate refusal).
+    wal_state: str = ""
 
 
 _ADAPTER_STATUSES = frozenset({
@@ -263,7 +268,7 @@ def _as_mapping(value: Any) -> dict[str, Any]:
     for name in (
         "status", "reason", "reason_code", "receipt_hash", "artifacts",
         "readback_ok", "readback_reason", "readback_attempts",
-        "identity_ok", "identity_reason",
+        "identity_ok", "identity_reason", "wal_state",
     ):
         if hasattr(value, name):
             out[name] = getattr(value, name)
@@ -300,6 +305,7 @@ def _normalize_result(raw: Any) -> AdapterResult:
                            and not isinstance(attempts, bool) else 0),
         identity_ok=_optional_bool(data.get("identity_ok")),
         identity_reason=str(data.get("identity_reason") or ""),
+        wal_state=str(data.get("wal_state") or ""),
     )
 
 
@@ -396,6 +402,7 @@ class ActuatorTaskAdapter:
         targets: Callable[[Action, "TaskContext"], ActuatorTarget | None] | None = None,
         approval_authority: ApprovalAuthority | None = None,
         approvals: Callable[[str], tuple[Action, Approval] | None] | None = None,
+        journal: JournaledDispatch | None = None,
     ) -> None:
         if not isinstance(actuator, Actuator):
             raise TypeError("actuator must be an Actuator")
@@ -404,6 +411,7 @@ class ActuatorTaskAdapter:
         self.targets = targets
         self.approval_authority = approval_authority
         self.approvals = approvals
+        self.journal = journal
 
     def execute(self, action: Action, context: "TaskContext", *,
                 approved: bool = False,
@@ -415,6 +423,15 @@ class ActuatorTaskAdapter:
             return self._finish(
                 action, "blocked", "gate_block",
                 reason=gate_reason, approved=approved, approval_id=approval_id,
+            )
+
+        # A refused duplicate must not burn a single-use approval token, so
+        # consult the journal before the approval path writes anything.
+        refusal = self._journal_refusal(action, context)
+        if refusal is not None:
+            return self._finish(
+                action, "blocked", refusal.code, reason=str(refusal),
+                approved=approved, approval_id=approval_id, wal_state="blocked",
             )
 
         # Defense in depth: the service already refuses these, but a direct
@@ -452,6 +469,18 @@ class ActuatorTaskAdapter:
                 action, "failed", "target_error", reason=target,
                 approved=approved, approval_id=approval_id,
             )
+        dispatch_key: str | None = None
+        if self._journals(action):
+            try:
+                dispatch_key = self.journal.begin(
+                    context.task_id, action, step_id=action.kind)
+            except DispatchBlocked as exc:
+                # Fail closed: nothing was sent, and the refusal is explicit.
+                return self._finish(
+                    action, "blocked", exc.code, reason=str(exc),
+                    approved=approved, approval_id=approval_id,
+                    wal_state="blocked",
+                )
         try:
             outcome = self.actuator.act(
                 action,
@@ -468,14 +497,17 @@ class ActuatorTaskAdapter:
             return self._finish(
                 action, "failed", "executor_unavailable", reason=str(exc),
                 approved=approved, approval_id=approval_id,
+                wal_state=self._settle(dispatch_key, "failed", "executor_unavailable"),
             )
         except TaskCancelled:
+            self._settle_interrupted(dispatch_key, "cancelled")
             raise
         except Exception as exc:  # fail closed: an actuator error is an outcome
             return self._finish(
                 action, "failed", "actuator_error",
                 reason=f"actuator error: {type(exc).__name__}",
                 approved=approved, approval_id=approval_id,
+                wal_state=self._settle_interrupted(dispatch_key, "actuator_exception"),
             )
 
         status, code = self._map_status(outcome)
@@ -490,7 +522,33 @@ class ActuatorTaskAdapter:
             receipt_hash=getattr(outcome, "receipt_hash", ""),
             readback=getattr(outcome, "readback", None),
             identity=getattr(outcome, "identity", None),
+            wal_state=self._settle(dispatch_key, status, code),
         )
+
+    def _journals(self, action: Action) -> bool:
+        """Journal only a real dispatch: dry-run and guidance send nothing."""
+        return bool(
+            self.journal is not None
+            and self.actuator.mode in _LIVE_MODES
+            and action.kind not in _GUIDANCE_KINDS
+        )
+
+    def _journal_refusal(self, action: Action,
+                         context: "TaskContext") -> DispatchBlocked | None:
+        if not self._journals(action):
+            return None
+        return self.journal.refusal(context.task_id, action)
+
+    def _settle(self, key: str | None, status: str, code: str) -> str:
+        """Settle the journal entry; a journal refusal never masks the outcome."""
+        if key is None or self.journal is None:
+            return ""
+        return self.journal.settle(key, status, code).state
+
+    def _settle_interrupted(self, key: str | None, code: str) -> str:
+        if key is None or self.journal is None:
+            return ""
+        return self.journal.settle_interrupted(key, code).state
 
     def _consume_approval(self, action: Action, approval_id: str) -> str | None:
         """Consume one host token bound to ``action``; return a denial or None."""
@@ -556,6 +614,7 @@ class ActuatorTaskAdapter:
         receipt_hash: str = "",
         readback: Any = None,
         identity: Any = None,
+        wal_state: str = "",
     ) -> dict[str, Any]:
         """Receipt one adapter outcome (hashes only, never action text)."""
         digest = action_hash(action)
@@ -565,6 +624,8 @@ class ActuatorTaskAdapter:
             "reason_code": reason_code,
             "receipt_hash": receipt_hash,
         }
+        if wal_state:
+            result["wal_state"] = wal_state
         readback_ok = (bool(readback.ok) if readback is not None else None)
         identity_ok = (bool(identity.ok) if identity is not None else None)
         if readback is not None:
@@ -586,6 +647,8 @@ class ActuatorTaskAdapter:
             }
             if approval_id:
                 payload["approval_id"] = str(approval_id)
+            if wal_state:
+                payload["wal_state"] = wal_state
             if readback is not None:
                 payload["readback_ok"] = readback_ok
                 payload["readback_reason"] = str(getattr(readback, "reason_code", ""))
@@ -752,6 +815,8 @@ class TaskService:
         adapter: TaskAdapter | None = None,
         adapter_kind: str = "dry-run",
         receipts: ReceiptLog | None = None,
+        wal: JournaledDispatch | None = None,
+        wal_probe: Callable[[JournalEntry], str] | None = None,
         approval_authority: ApprovalAuthority | None = None,
         approval_ttl_s: int = 120,
         clock: Callable[[], float] | None = None,
@@ -768,6 +833,7 @@ class TaskService:
         self.events_path = self.state_dir / "events.jsonl"
         self.db_path = self.state_dir / "tasks.sqlite3"
         self.receipts_path = self.state_dir / "receipts.jsonl"
+        self.wal_path = self.state_dir / "wal.jsonl"
         self.artifacts_dir = self.state_dir / "artifacts"
         self._clock = clock or time.time
         self._recover_on_start = bool(recover_on_start)
@@ -792,6 +858,15 @@ class TaskService:
             # The service owns the receipt chain; an injected actuator adapter
             # must write its per-action receipt into the same chain.
             adapter.receipts = self.receipts
+        try:
+            self.journal = (wal if wal is not None
+                            else JournaledDispatch.open(self.wal_path, probe=wal_probe))
+        except JournalError as exc:
+            self.persistence.close()
+            raise TaskStoreCorrupt(f"dispatch journal unavailable: {exc}") from None
+        if isinstance(adapter, ActuatorTaskAdapter) and adapter.journal is None:
+            # The service owns the journal; an injected adapter must share it.
+            adapter.journal = self.journal
         self.adapter = adapter
         self.adapter_name = _adapter_name(adapter)
         if approval_authority is None:
@@ -820,6 +895,56 @@ class TaskService:
         except PersistenceError as exc:
             self.persistence.close()
             raise TaskStoreCorrupt(f"task store read failed: {exc}") from None
+        self.wal_report: dict[str, Any] = {
+            "applied": [], "replayable": [], "uncertain": [],
+        }
+        if self._recover_on_start:
+            try:
+                self.reconcile_wal()
+            except TaskError:
+                self.persistence.close()
+                raise
+
+    def reconcile_wal(self, probe: Callable[[JournalEntry], str] | None = None
+                      ) -> dict[str, Any]:
+        """Probe every unresolved dispatch and settle it before any replay.
+
+        Fail closed: an entry the probe cannot resolve stays ``uncertain`` and
+        its action key then refuses a second dispatch until a human clears it.
+        Runs on start (``recover_on_start``) and on ``resume``.
+        """
+        with self._condition:
+            try:
+                report = self.journal.reconcile(probe)
+            except JournalError as exc:
+                raise TaskStoreCorrupt(
+                    f"dispatch journal reconcile failed: {exc}") from None
+            self.wal_report = report
+            if not (report["applied"] or report["replayable"]
+                    or report["uncertain"]):
+                return report
+            self._receipt("task.wal.reconcile", {
+                "applied": len(report["applied"]),
+                "replayable": len(report["replayable"]),
+                "uncertain": len(report["uncertain"]),
+            })
+            for outcome, keys in (
+                ("verified", report["applied"]),
+                ("not_applied", report["replayable"]),
+                ("needs_human", report["uncertain"]),
+            ):
+                for key in keys:
+                    task = self._tasks.get(key.split(":", 1)[0])
+                    if task is None:
+                        continue
+                    self._append_event(task, "wal.reconciled", {
+                        "action_hash": key.split(":", 1)[-1],
+                        "wal_state": outcome,
+                        "reason_code": ("needs_human"
+                                        if outcome == "needs_human" else "reconciled"),
+                    })
+            self._condition.notify_all()
+            return report
 
     def close(self) -> None:
         """Stop worker threads, then release the store's SQLite handles.
@@ -1199,6 +1324,8 @@ class TaskService:
     def resume(self, task_id: str | None = None) -> dict[str, Any]:
         with self._condition:
             task = self._resolve_task(task_id)
+            # Resume is a replay: unresolved dispatches must be settled first.
+            self.reconcile_wal()
             self._lifecycle(task, "resume")
             self._condition.notify_all()
             return self._status_dict(task)
@@ -1923,6 +2050,8 @@ class TaskService:
             if result.identity_ok is not None:
                 event_data["identity_ok"] = result.identity_ok
                 event_data["identity_reason"] = result.identity_reason
+            if result.wal_state:
+                event_data["wal_state"] = result.wal_state
             if stored_artifacts:
                 event_data["artifacts"] = [
                     {
@@ -1949,6 +2078,8 @@ class TaskService:
             if result.identity_ok is not None:
                 receipt_payload["identity_ok"] = result.identity_ok
                 receipt_payload["identity_reason"] = result.identity_reason
+            if result.wal_state:
+                receipt_payload["wal_state"] = result.wal_state
             self._receipt("task.action", receipt_payload)
             if result.status in ("failed", "blocked", "unsupported",
                                  "approval_denied"):
@@ -1979,6 +2110,8 @@ class TaskService:
             if result.identity_ok is not None:
                 outcome["identity_ok"] = result.identity_ok
                 outcome["identity_reason"] = result.identity_reason
+            if result.wal_state:
+                outcome["wal_state"] = result.wal_state
             if stored_artifacts:
                 outcome["artifacts"] = stored_artifacts
             return outcome

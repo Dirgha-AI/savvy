@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased] - 2026-12-20
 
 ### Added
+- Reconciliation WAL wired into task dispatch (`savvy.wal_dispatch`): every
+  action the actuator task adapter actually dispatches is journaled `in_flight`
+  before the call and settled `verified`/`failed`/`uncertain` after, keyed by
+  task id + action hash. `uncertain` (a dispatch whose read-back did not confirm,
+  an actuator exception, or a crash) refuses a second dispatch with
+  `retry_blocked_unknown`; a verified/in-flight repeat is refused with
+  `duplicate_action`. On service start and on `resume`, unresolved entries are
+  probed and reconciled before any replay, and an unprobeable entry stays
+  `uncertain` (fail closed). Dry-run, guidance and gate-blocked actions write no
+  journal entry. Service start also records a `task.wal.reconcile` receipt.
+  Tests: `tests/test_wal_dispatch.py`.
 
 - Explicit local/offline profile (`savvy.local_mode`, `savvy local`): every hop
   (planner, decider, STT, TTS) is classified on-device or network, and a
