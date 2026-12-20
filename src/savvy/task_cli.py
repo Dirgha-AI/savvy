@@ -32,6 +32,8 @@ import urllib.parse
 from pathlib import Path
 from typing import Any, Mapping
 
+from .gate import Action as GateAction
+from .gate import GateDecision, Risk, classify
 from .onboarding import default_home
 from .task_http import (
     AuthError,
@@ -41,7 +43,12 @@ from .task_http import (
     TransportError,
     write_token_file,
 )
-from .task_service import TaskError, TaskService
+from .task_service import (
+    ApprovalRequired,
+    InvalidAction,
+    TaskError,
+    TaskService,
+)
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -139,17 +146,50 @@ def _read_discovery(path: Path) -> str | None:
     return url
 
 
-def _resolve_client(args: argparse.Namespace):
+def _resolve_client(args: argparse.Namespace, adapter_kind: str | None = None):
     state_dir = _state_dir(args)
     token_file = _token_file(args, state_dir)
     timeout = float(getattr(args, "timeout", 10.0) or 10.0)
     explicit_url = getattr(args, "url", None) or os.environ.get("SAVVY_TASK_URL")
+    remote = None
     if explicit_url:
-        return TaskHttpClient(explicit_url, token_file, timeout=timeout), state_dir
-    discovered = _read_discovery(state_dir / "server.json")
-    if discovered and _server_reachable(discovered):
-        return TaskHttpClient(discovered, token_file, timeout=timeout), state_dir
-    return _LocalTaskClient(TaskService(state_dir)), state_dir
+        remote = TaskHttpClient(explicit_url, token_file, timeout=timeout)
+    else:
+        discovered = _read_discovery(state_dir / "server.json")
+        if discovered and _server_reachable(discovered):
+            remote = TaskHttpClient(discovered, token_file, timeout=timeout)
+    if remote is not None:
+        if adapter_kind not in (None, "dry-run"):
+            # The server owns its adapter; selecting one per request would
+            # bypass its configured safety stack.
+            raise InvalidAction(
+                "adapter selection is only available in in-process mode"
+            )
+        return remote, state_dir
+    return _LocalTaskClient(
+        TaskService(state_dir, adapter_kind=adapter_kind or "dry-run")
+    ), state_dir
+
+
+def _require_actuator_approval(action: Mapping[str, Any],
+                               approval_id: str | None) -> None:
+    """The live actuator refuses an unapproved write before dispatch."""
+    inner = action.get("action") if isinstance(action.get("action"), Mapping) else action
+    kind = inner.get("kind")
+    text = inner.get("text", "")
+    target = inner.get("target", "")
+    if not isinstance(kind, str) or not isinstance(text, str) \
+            or not isinstance(target, str):
+        return  # the service validates and fails closed
+    risk, decision, _reason = classify(GateAction(kind, text, target))
+    if decision is GateDecision.BLOCK:
+        return  # the gate block is the clearer error
+    embedded = action.get("approval_id")
+    if (decision is GateDecision.CONFIRM or risk is not Risk.READ) \
+            and not (approval_id or embedded):
+        raise ApprovalRequired(
+            "approval id required for mutating action with the actuator adapter"
+        )
 
 
 def _load_steps(path: str) -> Any:
@@ -286,8 +326,11 @@ def _cmd_screenshots(args: argparse.Namespace) -> int:
 
 
 def _cmd_action(args: argparse.Namespace) -> int:
-    client, _ = _resolve_client(args)
+    adapter = getattr(args, "adapter", "dry-run") or "dry-run"
+    client, _ = _resolve_client(args, adapter_kind=adapter)
     action = _load_action(args.json, args.action_file)
+    if adapter == "actuator":
+        _require_actuator_approval(action, args.approval_id)
     result = client.submit_action(
         action, task_id=args.task_id, approval_id=args.approval_id
     )
@@ -445,6 +488,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", default=None, help='action JSON, e.g. {"kind":"observe"}')
     p.add_argument("--action-file", default=None)
     p.add_argument("--approval-id", default=None)
+    p.add_argument("--adapter", choices=("dry-run", "actuator"), default="dry-run",
+                   help="action adapter (default: dry-run; actuator dispatches "
+                        "through the live ladder and needs an approval id for writes)")
 
     p = add("approve", _cmd_approve, "issue a host approval id for one action")
     p.add_argument("--task-id", default=None)

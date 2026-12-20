@@ -1,4 +1,5 @@
 """CLI tests for `savvy task`: JSON output, exit codes, HTTP/in-process modes."""
+import argparse
 import contextlib
 import io
 import json
@@ -12,6 +13,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from savvy import cli  # noqa: E402
+from savvy import task_cli  # noqa: E402
 from savvy.task_http import TaskServer, write_token_file  # noqa: E402
 from savvy.task_service import TaskService  # noqa: E402
 
@@ -146,6 +148,50 @@ class InProcessCliTests(CliTestBase):
         self.assertEqual(payload["status"], "needs_approval")
         self.assertEqual(payload["code"], "approval_required")
 
+    def test_action_adapter_selection_and_actuator_writes_need_approval(self):
+        self.run_cli("start", "--goal", "g", "--task-id", "ad-cli")
+        # Actuator selection still plans a read (guidance is never dispatched).
+        code, out, err = self.run_cli(
+            "action", "--task-id", "ad-cli", "--adapter", "actuator",
+            "--json", '{"kind":"read","target":"title"}',
+        )
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["status"], "dry_run")
+
+        # A write through the live actuator is refused without an approval id.
+        code, out, err = self.run_cli(
+            "action", "--task-id", "ad-cli", "--adapter", "actuator",
+            "--json", '{"kind":"click","text":"save"}',
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertEqual(json.loads(err)["code"], "approval_required")
+
+        # Default adapter stays dry-run: the service reports needs_approval.
+        code, out, _ = self.run_cli(
+            "action", "--task-id", "ad-cli",
+            "--json", '{"kind":"click","text":"save"}',
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out)["status"], "needs_approval")
+
+    def test_resolve_client_defaults_to_dry_run_and_can_select_actuator(self):
+        ns = argparse.Namespace(state_dir=str(self.state_dir), url=None,
+                                token_file=None, timeout=1.0)
+        client, _ = task_cli._resolve_client(ns)
+        self.assertEqual(client.service.adapter.actuator.mode.value, "dry-run")
+        self.assertEqual(client.service.adapter_name, "dry-run")
+        client, _ = task_cli._resolve_client(ns, adapter_kind="actuator")
+        self.assertEqual(client.service.adapter.actuator.mode.value, "drive")
+        self.assertEqual(client.service.adapter_name, "actuator")
+
+    def test_unknown_adapter_is_usage_exit_2(self):
+        with self.assertRaises(SystemExit) as ctx:
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.run_cli("action", "--adapter", "bogus", "--json",
+                             '{"kind":"read"}')
+        self.assertEqual(ctx.exception.code, 2)
+
     def test_unknown_verb_is_usage_exit_2(self):
         with self.assertRaises(SystemExit) as ctx:
             with contextlib.redirect_stderr(io.StringIO()):
@@ -225,6 +271,16 @@ class HttpCliTests(CliTestBase):
         )
         self.assertEqual(code, 1)
         self.assertEqual(json.loads(err)["code"], "approval_denied")
+
+    def test_http_refuses_per_request_adapter_selection(self):
+        self.http_cli("start", "--goal", "g", "--task-id", "h-adapter")
+        code, out, err = self.http_cli(
+            "action", "--task-id", "h-adapter", "--adapter", "actuator",
+            "--json", '{"kind":"read"}',
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertEqual(json.loads(err)["code"], "invalid_action")
 
     def test_http_auth_and_token_errors_exit_3(self):
         other = self.root / "other-token"
