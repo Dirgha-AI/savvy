@@ -1,0 +1,49 @@
+{
+  "clock_ticks": [
+    0,
+    10,
+    20,
+    30
+  ],
+  "executor_script": [
+    {
+      "result": "ok"
+    },
+    {
+      "result": "ok"
+    }
+  ],
+  "expected": {
+    "failed_at": 1,
+    "ok": false,
+    "receipt_hashes": [
+      "49b8803c8e2ad97f5403743cf36ce2633207a916acc11882dc0f9ea592f4dde8",
+      "69aa23a73104dda034307336adefc9b13d5adc060557878e67ec02ee4edfd96b"
+    ],
+    "receipt_sha256": "be7311492e7a6cc560a806427c7cb6abcb2539e3d1c92f128fb1dd566b17a55d",
+    "result_sha256": "8c1b3086380887e4c8a1db525a0d009ad0a7255dde300c873ad71637b793bb62",
+    "steps": 2,
+    "succeeded": 1
+  },
+  "seed": 42,
+  "trace_id": "019-hard-rule-sudo-step1",
+  "verifier_script": [
+    true,
+    true
+  ],
+  "workflow": {
+    "steps": [
+      {
+        "kind": "click",
+        "target": "OK",
+        "text": ""
+      },
+      {
+        "kind": "script",
+        "target": "",
+        "text": "sudo rm -rf /"
+      }
+    ],
+    "version": 1
+  }
+}

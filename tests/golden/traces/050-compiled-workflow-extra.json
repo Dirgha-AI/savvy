@@ -1,0 +1,50 @@
+{
+  "clock_ticks": [
+    0,
+    10,
+    20,
+    30
+  ],
+  "executor_script": [
+    {
+      "result": "ok"
+    },
+    {
+      "result": "ok"
+    }
+  ],
+  "expected": {
+    "failed_at": null,
+    "ok": true,
+    "receipt_hashes": [
+      "efff21965b0885c0ae3845a72ccc578e25eeb0da88726b620990e8381a5e90ec",
+      "4ba4a49bbcf5bc46b548025caf0b9d4a8561f467050a65cc427c8cca9b21e452"
+    ],
+    "receipt_sha256": "2252b6767cbee1c6c509d0794791d95dd94286ebde53a7aef06587d754737dfc",
+    "result_sha256": "df20d7ce2723c55e0b36e8ef1979951e53b029b4017e97756d135a3d989684b9",
+    "steps": 2,
+    "succeeded": 2
+  },
+  "seed": 42,
+  "trace_id": "050-compiled-workflow-extra",
+  "verifier_script": [
+    true,
+    true
+  ],
+  "workflow": {
+    "dropped_unverified": 2,
+    "steps": [
+      {
+        "kind": "click",
+        "target": "OK",
+        "text": ""
+      },
+      {
+        "kind": "type",
+        "target": "field",
+        "text": "hi"
+      }
+    ],
+    "version": 1
+  }
+}
