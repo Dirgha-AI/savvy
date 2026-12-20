@@ -77,6 +77,12 @@ def main(argv: list[str] | None = None) -> int:
         from .task_cli import main as task_main
 
         return task_main(args[1:])
+    if args[0] in ("local", "code", "verify"):
+        from . import surface_cli
+
+        handlers = {"local": surface_cli.cmd_local, "code": surface_cli.cmd_code,
+                    "verify": surface_cli.cmd_verify}
+        return handlers[args[0]](args[1:])
     if args[0] in ("-h", "--help", "help"):
         print("usage: savvy [doctor [--fix] [--json] | demo [--out DIR] [--quiet] | mcp] | noca ...")
         print("       savvy task start|status|pause|resume|stop|inject|respond|events"

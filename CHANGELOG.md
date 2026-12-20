@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - 2026-12-20
+
+### Added
+
+- Explicit local/offline profile (`savvy.local_mode`, `savvy local`): every hop
+  (planner, decider, STT, TTS) is classified on-device or network, and a
+  local-only run (`--local-only` / `SAVVY_LOCAL_ONLY=1`) refuses with typed
+  `cloud_required` naming each offending hop instead of silently downgrading.
+  The summary is redacted (API-key presence is a boolean, never the value) and
+  an optional receipt carries counts only. Tests: `tests/test_local_mode.py`.
+- Code-mode runtime surface (`savvy.code_run`, `savvy code`): the AST-bounded
+  runtime in `savvy.code_mode` was reachable only from its own test. `ScriptRunner`
+  binds it to a `ToolRegistry`: allowlist derived from bound (usable) tools only,
+  gate hook re-classifying every call, mutating tools refused without explicit
+  approval, dry-run the default via an explicit no-op backend, per-call receipt
+  hashes, and tool outputs crossing the boundary through `sanitize_event_data`.
+  Dotted tool names are aliased (`browser.read` -> `browser_read`) because code
+  mode refuses attribute access. Tests: `tests/test_code_run.py`.
+- Evidence-gated completion verification (`savvy.completion_verify`,
+  `savvy verify completion`): re-derives a completion verdict from a claim
+  instead of trusting its `status`; duplicate ids, unknown requirements,
+  citations of unknown evidence and ineligible (failed) evidence are refused or
+  downgraded to `unverified`, and a claim asserting `complete` while uncited is
+  reported as `claim_mismatch`. Receipts carry counts and a digest of the claim
+  only. Tests: `tests/test_completion_verify.py`.
+
 ## [Unreleased] - 2026-12-19
 
 ### Fixed
