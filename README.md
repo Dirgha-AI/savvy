@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="https://raw.githubusercontent.com/Dirgha-AI/savvy/main/docs/assets/savvy-banner.png" alt="Dirgha Computer Use: an agent can use a screen, and every step passes a gate and leaves a receipt" width="100%" />
+  <img src="docs/assets/savvy-banner.png" alt="Dirgha Computer Use: an agent can use a screen, and every step passes a gate and leaves a receipt" width="100%" />
   <h1 align="center">Dirgha Computer Use (Savvy)</h1>
   <p align="center"><strong>An agent can drive a screen. Every step passes a gate and leaves a receipt.</strong></p>
 </div>
