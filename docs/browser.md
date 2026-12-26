@@ -13,6 +13,7 @@ browser plugin is required; the extension is an optional second path.
 | Path | Needs | Drives | Status |
 |---|---|---|---|
 | `CdpTransport` (`browser_cdp.py`) | Chrome started with `--remote-debugging-port=9222`, or `launch_chromium()` | That Chrome instance | Stdlib WebSocket client; exercised against headless Chrome and loopback fakes |
+| `launch_blood_browser()` (`browser_blood.py`) | Optional blood-browser 0.1.1 binary (Linux x86-64/arm64, macOS arm64) | That blood-browser CDP server | Optional, never the default; verified live 26 Dec 2026; unit-tested with a fake binary and loopback server |
 | `ExtensionBridge` (`browser_extension.py`) + `extension/` | Load the unpacked extension at `chrome://extensions` | The already open Chrome (existing logins and tabs) | Unit-tested with a loopback fake server; live logged-in session not yet exercised |
 | `PlaywrightTransport` (`browser_dom.py`) | The optional `dirgha-savvy[ui]` extra | A Playwright-launched page | Tested against a fake page; real-browser smoke pending |
 
@@ -76,6 +77,53 @@ bridge.close()
   name the failure; nothing is retried behind the caller's back.
 - Not yet exercised end to end in a live browser session. The unit tests use a loopback
   fake server, and the JavaScript passes `node --check` and manifest parsing.
+
+### Optional: blood-browser backend
+
+[blood-browser](https://github.com/context-dot-dev/blood-browser) is an optional
+third-party CDP server that Savvy can attach to instead of Chrome. It is **never
+the default**: Chromium/Playwright stays the default backend, and nothing in
+Savvy imports or launches blood-browser unless you call `launch_blood_browser()`
+or point `CdpTransport` at a port you started yourself.
+
+Verified live on 26 Dec 2026 against blood-browser 0.1.1 (Linux x86-64):
+`blood-browser serve --cdp --port 9222` exposes a DevTools endpoint, and Savvy's
+existing `CdpTransport(port=...)` + `DomDriver` worked end to end — navigate,
+snapshot, fill, click, `a11y_snapshot` and `screenshot` all succeeded (click
+changed `document.title` to `clicked:Ada`).
+
+```python
+from savvy.browser_blood import launch_blood_browser
+from savvy.browser_cdp import CdpTransport
+from savvy.browser_dom import DomDriver
+
+with launch_blood_browser() as proc:          # SAVVY_BLOOD_BROWSER, PATH, then common paths
+    cdp = CdpTransport(port=proc.port)
+    dom = DomDriver(cdp)
+    elements = dom.snapshot()
+    dom.click(1)
+    cdp.close()
+```
+
+`launch_blood_browser()` starts `blood-browser serve --cdp --port <port>`, waits
+(bounded, default 10 s) for `/json/version`, then creates a page target with
+`PUT /json/new?url=about:blank` — required because `/json/list` is empty until a
+target exists. On timeout or failure the child is stopped and
+`CdpError("launch", ...)` is raised. `find_blood_browser()` checks
+`SAVVY_BLOOD_BROWSER`, then `blood-browser` on `PATH`, then common install paths
+(`~/.local/bin`, `/usr/local/bin`, `/usr/bin`, `/opt/homebrew/bin`).
+
+Caveats (blood-browser 0.1.1, 26 Dec 2026):
+
+- **Platforms:** Linux x86-64/arm64 and macOS arm64 only; no Windows build.
+- **CPU and libc:** Linux builds need AVX2 and glibc >= 2.28.
+- **Security:** no security audit; do not point it at untrusted pages or expose
+  its CDP port.
+- **Heavy pages:** may time out or stall; keep Chromium as the fallback.
+- **Empty output:** the CLI can exit 0 with empty output on success; treat empty
+  output as failure.
+- **Pinned build:** the verified Linux x86-64 binary is blood-browser 0.1.1,
+  sha256 `6cd83be6e387386ed6bb9106ce8cf79604e10cb27baed76771a5b1b610de897b`.
 
 ## Browser executor plug: a11y fast path and selector-free replay
 

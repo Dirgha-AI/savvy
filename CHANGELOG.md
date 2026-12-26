@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased] - 2026-12-20
 
 ### Added
+- Optional blood-browser backend (`savvy.browser_blood`): `find_blood_browser()`
+  and `launch_blood_browser()` start `blood-browser serve --cdp --port <port>`,
+  wait (bounded) for `/json/version`, then create a page target with
+  `PUT /json/new?url=about:blank` because `/json/list` is empty until a target
+  exists; the returned `BloodBrowserProcess` exposes `.port` for the unchanged
+  `CdpTransport(port=proc.port)` and `close()` stops the child. Chromium and
+  Playwright stay the default backend; blood-browser is opt-in only. Verified
+  live on 26 Dec 2026 against blood-browser 0.1.1 (Linux x86-64, sha256
+  `6cd83be6e387386ed6bb9106ce8cf79604e10cb27baed76771a5b1b610de897b`); docs in
+  `docs/browser.md`, tests in `tests/test_browser_blood.py`.
 - Multi-target parallel sessions (`savvy.multi_session`): registered targets
   with fixed kinds, all-or-nothing plan validation before any dispatch, bounded
   concurrency that is refused above the bound instead of queued, per-session
