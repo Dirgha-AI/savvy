@@ -6,6 +6,7 @@ absent.
 """
 import json
 import os
+import socketserver
 import subprocess
 import sys
 import tempfile
@@ -48,6 +49,19 @@ class FakeProcess:
     def wait(self, timeout=None):
         self.wait_timeouts.append(timeout)
         return self.poll_value
+
+
+class LoopbackServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer without the reverse-DNS lookup in server_bind."""
+
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = host
+        self.server_port = port
 
 
 class FakeCdpServer:
@@ -98,7 +112,7 @@ class FakeCdpServer:
                     }).encode()
                 self._reply(outer.new_status, body)
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server = LoopbackServer(("127.0.0.1", 0), Handler)
         self.port = self.server.server_address[1]
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -112,8 +126,19 @@ class FakeCdpServer:
 FAKE_BINARY = '''\
 import json
 import os
+import socketserver
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+class LoopbackServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = host
+        self.server_port = port
 
 args = sys.argv[1:]
 port = 0
@@ -168,7 +193,7 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.reply(404, {})
 
-ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+LoopbackServer(("127.0.0.1", port), Handler).serve_forever()
 '''
 
 
@@ -228,7 +253,7 @@ class LaunchBloodBrowserTests(unittest.TestCase):
 
             with mock.patch.dict(os.environ, env, clear=False):
                 launched = launch_blood_browser(
-                    binary=str(script), timeout=10.0, popen=python_popen)
+                    binary=str(script), timeout=20.0, popen=python_popen)
                 try:
                     self.assertIsInstance(launched, BloodBrowserProcess)
                     self.assertFalse(launched.closed)
