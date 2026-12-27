@@ -22,15 +22,49 @@ mkdir -p "$OUT_DIR"
 
 cleanup() {
   echo "cleanup: quitting TextEdit (saving no)"
-  osascript -e 'tell application "TextEdit" to quit saving no' >/dev/null 2>&1 || true
+  osascript -e 'with timeout of 10 seconds' \
+    -e 'tell application "TextEdit" to quit saving no' \
+    -e 'end timeout' >/dev/null 2>&1 || true
+  pkill -x TextEdit >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
 echo "step 1/6: creating deterministic TextEdit fixture document"
-osascript -e 'tell application "TextEdit" to make new document with properties {text:"Hello from AX fixture"}'
+# A hosted macOS runner can stall TextEdit's first launch (state restore,
+# iCloud or the open-panel prompt), which makes a direct `make new document`
+# AppleEvent time out after 120 s. Suppress state restore, open a fixture file
+# through LaunchServices, and wait for the document window with a bounded poll.
+defaults write com.apple.TextEdit ApplePersistenceIgnoreState -bool YES >/dev/null 2>&1 || true
+defaults write com.apple.TextEdit NSShowAppCentricOpenPanelInsteadOfUntitledFile -bool false >/dev/null 2>&1 || true
+pkill -x TextEdit >/dev/null 2>&1 || true
+sleep 1
+FIXTURE="$OUT_DIR/ax-fixture.txt"
+printf 'Hello from AX fixture' > "$FIXTURE"
+open -a TextEdit "$FIXTURE"
+
+document_ready() {
+  osascript -e 'with timeout of 10 seconds' \
+    -e 'tell application "System Events" to tell process "TextEdit" to count windows' \
+    -e 'end timeout' 2>/dev/null | grep -Eq '^[1-9][0-9]*$'
+}
+
+ready=0
+for _ in $(seq 1 30); do
+  if document_ready; then ready=1; break; fi
+  sleep 2
+done
+if [ "$ready" -ne 1 ]; then
+  echo "fixture window not visible after 60 s; asking TextEdit for a new document"
+  osascript -e 'with timeout of 20 seconds' \
+    -e 'tell application "TextEdit" to make new document with properties {text:"Hello from AX fixture"}' \
+    -e 'end timeout'
+  sleep 2
+fi
 
 echo "step 2/6: activating TextEdit"
-osascript -e 'tell application "TextEdit" to activate'
+osascript -e 'with timeout of 15 seconds' \
+  -e 'tell application "TextEdit" to activate' \
+  -e 'end timeout'
 sleep 2
 
 echo "step 3/6: running live AX smoke against TextEdit"
