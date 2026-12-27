@@ -67,8 +67,9 @@ Sources: `results/2026-12-27/savvy/summary.json`, `results/2026-12-27/base/summa
   Savvy run 12:56:00–13:00:15 UTC; base run 13:00:41–13:05:06 UTC.
 - **Harness self-test**: the scripted oracle policy (`tests/oracle_policy.json`)
   passes 40/40 through the same live Chromium + xdotool path (127 receipts,
-  ledger verified) — it proves every task is solvable, and is not a model result.
-- **Unit tests**: `tests/test_gui_task_bench.py` (22 tests) green; full repo
+  ledger verified; run files under `results/2026-12-27/oracle/`) — it proves
+  every task is solvable, and is not a model result.
+- **Unit tests**: `tests/test_gui_task_bench.py` (24 tests) green; full repo
   suite 2,445 tests OK (8 skipped); `scripts/license_audit.py` and
   `scripts/license_scan.py` clean.
 
@@ -83,9 +84,12 @@ each run the chain is verified twice: in memory (`ledger.verify()`) and offline
 from the JSONL file (`Ledger.from_entries(...).verify()`). Both runs verified:
 Savvy `(True, 248)`, base `(True, 262)`.
 
-Savvy's single refusal and single parse error are both in
-`settings-08-amsterdam-2fa`; base's five refusals and five parse errors are in
-`chat-04-switch-send` (2), `settings-05-autoupdate-off-dark` (2) and
+All six refusals were malformed-JSON replies (e.g. `{"action": "click":
+{"action": "click", "x": 0.216, "y": 0.549}` or `{"action": "click", "x":
+0.0625, 0.1875}`), not policy blocks: the gate refused them as unparseable and
+they were not executed. Savvy's single refusal and single parse error are both
+in `settings-08-amsterdam-2fa`; base's five refusals and five parse errors are
+in `chat-04-switch-send` (2), `settings-05-autoupdate-off-dark` (2) and
 `settings-10-dark-kolkata` (1).
 
 ## Failure taxonomy (Savvy, 22 failed tasks)

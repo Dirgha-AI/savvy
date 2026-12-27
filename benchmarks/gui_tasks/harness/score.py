@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Compare two benchmark runs (e.g. Savvy vs base Qwen3-VL-4B) and write a report.
 
-Usage:
+Usage (from the repo root):
     python -m benchmarks.gui_tasks.harness.score \
-        --a results/savvy --b results/base --label-a Savvy --label-b Base \
-        --out results/comparison.md
+        --a benchmarks/gui_tasks/results/2026-12-27/savvy \
+        --b benchmarks/gui_tasks/results/2026-12-27/base \
+        --label-a Savvy --label-b Base \
+        --out benchmarks/gui_tasks/results/2026-12-27/comparison.md
 """
 from __future__ import annotations
 

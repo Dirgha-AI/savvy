@@ -1,0 +1,63 @@
+{
+  "by_app": {
+    "chat": {
+      "mean_steps": 2.3,
+      "n": 10,
+      "passed": 10,
+      "steps": 23,
+      "success_rate": 1.0
+    },
+    "files": {
+      "mean_steps": 4.1,
+      "n": 10,
+      "passed": 10,
+      "steps": 41,
+      "success_rate": 1.0
+    },
+    "mail": {
+      "mean_steps": 4.0,
+      "n": 10,
+      "passed": 10,
+      "steps": 40,
+      "success_rate": 1.0
+    },
+    "settings": {
+      "mean_steps": 2.3,
+      "n": 10,
+      "passed": 10,
+      "steps": 23,
+      "success_rate": 1.0
+    }
+  },
+  "done_emitted": 0,
+  "finished_utc": "2026-12-27T13:19:05Z",
+  "ledger_verified": true,
+  "ledger_verify": {
+    "from_file": [
+      true,
+      127
+    ],
+    "in_memory": [
+      true,
+      127
+    ]
+  },
+  "mean_steps": 3.17,
+  "model": "scripted:benchmarks/gui_tasks/tests/oracle_policy.json",
+  "parse_errors": 0,
+  "passed": 40,
+  "policy": "scripted:benchmarks/gui_tasks/tests/oracle_policy.json",
+  "prompt_sha256": "58441f6fe815cda66af46dc2ce8120e6417a5a99853b0bdde79b5f22a694dfda",
+  "receipts": 127,
+  "refusals": 0,
+  "started_utc": "2026-12-27T13:17:03Z",
+  "success_rate": 1.0,
+  "tasks": 40,
+  "total_actions": 127,
+  "viewport": "1280x800",
+  "wall_s": 122.1,
+  "wilson95": [
+    0.9124,
+    1.0
+  ]
+}

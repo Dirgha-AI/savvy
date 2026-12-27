@@ -238,7 +238,8 @@ Delta: +10.0 pp (+4 tasks); paired both pass 13, Savvy only 5, base only 1, neit
 McNemar p = 0.21875 (not significant at n = 40). Per app: chat 8/10 vs 7/10, files 1/10 vs 1/10,
 mail 4/10 vs 4/10, settings 5/10 vs 2/10. The scripted oracle policy passes 40/40 through the same
 live Chromium + xdotool path (127 receipts, ledger verified) - a harness self-test, not a model
-result. Unit tests: `tests/test_gui_task_bench.py` (22). Sources:
+result (run files under `benchmarks/gui_tasks/results/2026-12-27/oracle/`). Unit tests:
+`tests/test_gui_task_bench.py` (24). Sources:
 `benchmarks/gui_tasks/results/2026-12-27/{savvy,base}/summary.json`,
 `benchmarks/gui_tasks/results/2026-12-27/comparison.md`, `benchmarks/gui_tasks/REPORT.md`.
 
@@ -288,7 +289,7 @@ python scripts/train_decider.py
 
 # GUI task benchmark (live multi-step; needs lokahi==1.3.3, pillow, Xvfb, chromium, xdotool, scrot)
 PYTHONPATH=. python -m benchmarks.gui_tasks.harness.runner --tasks benchmarks/gui_tasks/tasks.jsonl --out /tmp/oracle --policy scripted:benchmarks/gui_tasks/tests/oracle_policy.json
-PYTHONPATH=. python -m benchmarks.gui_tasks.harness.score --a results/savvy --b results/base --label-a Savvy --label-b Base --out results/comparison.md
+PYTHONPATH=. python -m benchmarks.gui_tasks.harness.score --a benchmarks/gui_tasks/results/2026-12-27/savvy --b benchmarks/gui_tasks/results/2026-12-27/base --label-a Savvy --label-b Base --out benchmarks/gui_tasks/results/2026-12-27/comparison.md
 ```
 
 Receipts from the Modal runs live in the `savvy-results` volume; the JSONs cited above

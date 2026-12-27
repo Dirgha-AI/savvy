@@ -126,8 +126,10 @@ Compare two runs:
 
 ```bash
 PYTHONPATH=. python -m benchmarks.gui_tasks.harness.score \
-    --a results/savvy --b results/base --label-a Savvy --label-b Base \
-    --out results/comparison.md
+    --a benchmarks/gui_tasks/results/2026-12-27/savvy \
+    --b benchmarks/gui_tasks/results/2026-12-27/base \
+    --label-a Savvy --label-b Base \
+    --out benchmarks/gui_tasks/results/2026-12-27/comparison.md
 ```
 
 Requirements on the box: `Xvfb`, `chromium`, `xdotool`, `scrot`, Python 3.11+,
@@ -148,7 +150,7 @@ Delta +10.0 pp (+4 tasks); paired both pass 13, Savvy only 5, base only 1,
 neither 21; exact McNemar p = 0.21875 (not significant at n = 40). Per app:
 chat 8/10 vs 7/10, files 1/10 vs 1/10, mail 4/10 vs 4/10, settings 5/10 vs
 2/10. The scripted oracle passes 40/40 through the same live path (harness
-self-test, not a model result). Full write-up, failure taxonomy, limits and
+self-test, not a model result; run files under `results/2026-12-27/oracle/`). Full write-up, failure taxonomy, limits and
 cost: [`REPORT.md`](REPORT.md); raw runs under `results/2026-12-27/`.
 
 ## Outputs

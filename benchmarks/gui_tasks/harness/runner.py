@@ -170,7 +170,7 @@ class Desktop:
              "--kiosk", f"--app={url}", f"--user-data-dir={self.profile_dir}",
              "--no-first-run", "--no-default-browser-check", "--disable-infobars",
              "--disable-session-crashed-bubble", "--hide-scrollbars",
-             "--force-device-scale-factor=1", "--window-size=1280,800",
+             "--force-device-scale-factor=1", f"--window-size={self.viewport[0]},{self.viewport[1]}",
              "--window-position=0,0", "--disable-features=Translate,MediaRouter"],
             env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )

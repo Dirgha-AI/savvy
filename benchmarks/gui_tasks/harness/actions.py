@@ -129,7 +129,7 @@ def _pair(obj: dict) -> tuple[float, float] | None:
 def _to_pixels(x: float, y: float, viewport: tuple[int, int],
                prefer_pixels: bool = False) -> tuple[float, float, bool, str]:
     w, h = viewport
-    if prefer_pixels and 0.0 <= x <= w and 0.0 <= y <= h:
+    if prefer_pixels and (x > 1.0 or y > 1.0) and 0.0 <= x <= w and 0.0 <= y <= h:
         return x, y, True, "pixels"
     if 0.0 <= x <= 1.0 and 0.0 <= y <= 1.0:
         return x * w, y * h, True, "normalized"

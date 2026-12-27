@@ -6,6 +6,7 @@ gate tests skip when ``lokahi`` is not installed.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 import tempfile
@@ -209,6 +210,10 @@ class TestActionParser(unittest.TestCase):
         p = parse_action("Thought: click the button\nAction: click(640, 400)")
         self.assertEqual((p.action, p.x, p.y), ("click", 640.0, 400.0))
 
+    def test_click_text_form_normalized_point(self):
+        p = parse_action("click(0.5, 0.5)")
+        self.assertEqual((p.action, p.x, p.y, p.scale), ("click", 640.0, 400.0, "normalized"))
+
     def test_type_key_done(self):
         self.assertEqual(parse_action('{"action": "type", "text": "Stock check"}').text, "Stock check")
         self.assertEqual(parse_action('{"action": "key", "key": "return"}').key, "enter")
@@ -251,6 +256,40 @@ class TestScore(unittest.TestCase):
             self.assertEqual(cmp["delta_pp"], -50.0)
             self.assertEqual(cmp["paired"]["b_only"], 1)
             self.assertEqual(cmp["paired"]["both_pass"], 1)
+
+
+class TestCheckedInRuns(unittest.TestCase):
+    RESULTS = ROOT / "benchmarks" / "gui_tasks" / "results" / "2026-12-27"
+
+    def _verify_chain(self, path: Path) -> list[dict]:
+        entries = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        prev = "0" * 64
+        for i, entry in enumerate(entries):
+            self.assertEqual(entry["seq"], i)
+            self.assertEqual(entry["prev"], prev)
+            body = {k: v for k, v in entry.items() if k != "hash"}
+            canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            self.assertEqual(hashlib.sha256(canonical.encode("utf-8")).hexdigest(), entry["hash"])
+            prev = entry["hash"]
+        return entries
+
+    def test_checked_in_receipts_chains(self):
+        for name in ("savvy", "base"):
+            run = self.RESULTS / name
+            summary = json.loads((run / "summary.json").read_text(encoding="utf-8"))
+            entries = self._verify_chain(run / "receipts.jsonl")
+            self.assertEqual(len(entries), summary["receipts"])
+            self.assertTrue(summary["ledger_verified"])
+            rows = [json.loads(line) for line in (run / "results.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+            self.assertEqual(len(rows), summary["tasks"])
+            self.assertEqual(sum(row["success"] for row in rows), summary["passed"])
+            by_seq = {e["seq"]: e for e in entries}
+            for row in rows:
+                for action in row["actions"]:
+                    entry = by_seq[action["ledger_seq"]]
+                    self.assertEqual(entry["hash"], action["ledger_hash"])
+                    self.assertEqual(entry["task"], row["id"])
+                    self.assertEqual(entry["step"], action["step"])
 
 
 try:
