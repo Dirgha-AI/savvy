@@ -104,6 +104,40 @@ class GeometryVerifier:
             element)
 
 
+class BoundsVerifier:
+    """Opt-in verifier for pixel-only models: accept a point inside the frame.
+
+    Native pixel-only agents name a coordinate, not an element, so there is
+    no element box to check against. This verifier accepts a finite point
+    inside the observed frame ``[0, width) x [0, height)`` with a fixed
+    confidence and rejects anything outside it. It is deliberately weaker
+    than :class:`GeometryVerifier`; compose it explicitly
+    (``CompositeVerifier(GeometryVerifier(), BoundsVerifier(w, h))``) when a
+    pixel-only model is used without an element table.
+    """
+
+    def __init__(self, width: int, height: int, confidence: float = 0.5):
+        self.width = int(width)
+        self.height = int(height)
+        if self.width <= 0 or self.height <= 0:
+            raise ValueError("frame bounds must be positive")
+        self.confidence = max(0.0, min(1.0, float(confidence)))
+
+    def verify(self, point: tuple[float, float],
+               element: Element | None) -> Verdict:
+        try:
+            px, py = float(point[0]), float(point[1])
+        except (TypeError, ValueError, IndexError):
+            return _reject("point is not a coordinate pair", element)
+        if not (math.isfinite(px) and math.isfinite(py)):
+            return _reject("point is not finite", element)
+        if 0.0 <= px < self.width and 0.0 <= py < self.height:
+            return Verdict(ok=True, reason="point inside frame bounds",
+                           element_ref=_ref(element), confidence=self.confidence)
+        return _reject(
+            f"point ({px:g}, {py:g}) outside frame {self.width}x{self.height}", element)
+
+
 class ModelVerifier:
     """Adapter for a learned scorer: ``score_fn(point, element) -> float``.
 

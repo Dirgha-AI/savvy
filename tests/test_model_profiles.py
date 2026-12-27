@@ -1,0 +1,64 @@
+"""Tests for savvy.model_profiles (static metadata, no network)."""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from savvy.model_profiles import (  # noqa: E402
+    ModelProfile,
+    get_profile,
+    list_profiles,
+    profile_ids,
+)
+
+
+class ModelProfileTests(unittest.TestCase):
+    def test_profiles_are_unique_and_serializable(self):
+        ids = profile_ids()
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertIn("ui-tars-1.5-7b", ids)
+        self.assertIn("qwen3-vl-4b", ids)
+        self.assertIn("qwen2.5-vl-7b", ids)
+        self.assertIn("fara1.5-9b", ids)
+        self.assertIn("generic", ids)
+        for profile in list_profiles():
+            self.assertIsInstance(profile, ModelProfile)
+            payload = profile.to_dict()
+            self.assertEqual(payload["id"], profile.id)
+            self.assertIn(payload["coordinate_space"], ("0-1000", "absolute-pixels"))
+            self.assertIn(payload["prompt_template"], ("computer_use", "mobile_use"))
+            self.assertIsInstance(payload["serving"], list)
+
+    def test_resolve_by_id_and_hf_model_name(self):
+        self.assertEqual(get_profile("ui-tars-1.5-7b").id, "ui-tars-1.5-7b")
+        self.assertEqual(get_profile("ByteDance-Seed/UI-TARS-1.5-7B").id, "ui-tars-1.5-7b")
+        self.assertEqual(get_profile("Qwen/Qwen3-VL-4B-Instruct").id, "qwen3-vl-4b")
+        self.assertEqual(get_profile("Qwen/Qwen2.5-VL-7B-Instruct").id, "qwen2.5-vl-7b")
+        self.assertEqual(get_profile("microsoft/Fara1.5-9B").id, "fara1.5-9b")
+
+    def test_unknown_model_falls_back_to_generic(self):
+        profile = get_profile("vendor/unknown-7B")
+        self.assertEqual(profile.id, "generic")
+        self.assertEqual(profile.family, "qwen3-vl")
+        self.assertEqual(profile.coordinate_space, "0-1000")
+        self.assertIsNone(profile.context_tokens)
+
+    def test_recorded_facts(self):
+        ui_tars = get_profile("ui-tars-1.5-7b")
+        self.assertEqual(ui_tars.family, "ui-tars")
+        self.assertEqual(ui_tars.coordinate_space, "0-1000")
+        self.assertEqual(ui_tars.licence, "Apache-2.0")
+        self.assertEqual(ui_tars.context_tokens, 32768)
+        qwen25 = get_profile("qwen2.5-vl-7b")
+        self.assertEqual(qwen25.coordinate_space, "absolute-pixels")
+        self.assertEqual(qwen25.context_tokens, 32768)
+        fara = get_profile("fara1.5-9b")
+        self.assertEqual(fara.licence, "MIT")
+        self.assertEqual(fara.context_tokens, 262144)
+        qwen3 = get_profile("qwen3-vl-4b")
+        self.assertEqual(qwen3.context_tokens, 262144)
+
+
+if __name__ == "__main__":
+    unittest.main()

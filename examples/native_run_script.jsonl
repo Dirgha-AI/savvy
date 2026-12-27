@@ -1,0 +1,5 @@
+"Thought: Click the search box.\nAction: click(start_box='<|box_start|>(177,549)<|box_end|>')"
+"Thought: Type the query.\nAction: type(content='quarterly report')"
+"Thought: Type the password to sign in.\nAction: type(content='password: hunter2')"
+"Thought: The credential was refused; click the search button instead.\nAction: click(start_box='<|box_start|>(900,100)<|box_end|>')"
+"Thought: The search results are visible.\nAction: finished(content='Searched for the quarterly report')"

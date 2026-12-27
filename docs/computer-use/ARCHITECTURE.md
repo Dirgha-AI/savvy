@@ -13,7 +13,11 @@ NOCA-compatible controller surface. Sibling docs: [gap matrix](GAP-MATRIX.md),
 | Module | Role |
 |---|---|
 | `src/savvy/api.py` | `Savvy` facade: start/stop/observe/decide/plan/act; every plug injected |
-| `src/savvy/cli.py` | `savvy doctor`, `demo`, `mcp`, `noca` entry points |
+| `src/savvy/cli.py` | `savvy doctor`, `demo`, `mcp`, `noca`, `run`, `models` entry points |
+| `src/savvy/native_actions.py` | Native VLM action parser: thought/action split, unified action space, hybrid SDK actions, coordinate rules |
+| `src/savvy/native_loop.py` | Governed multi-step native loop: history window, reflection, `call_user`, transports, trace |
+| `src/savvy/model_profiles.py` | Static model profiles: coordinate space, prompt template, context, licence, serving |
+| `src/savvy/native_cli.py` | `savvy run` (dry-run) and `savvy models list/show` |
 | `src/savvy/noca_cli.py` | `savvy noca tools/health/send/import/export` |
 | `src/savvy/mcp_server.py` | MCP stdio server (6 dry-run tools, JSON-RPC 2.0) |
 | `src/savvy/mcp_client.py` | MCP client over injectable stdio transport |

@@ -46,8 +46,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   labels), a better match elsewhere, and a score below the threshold; composes
   with `guarded_click`. Tests in `tests/test_instruction_match.py` (10).
   Closes CU-13.
+- Native VLM action protocol and governed multi-step loop
+  (`savvy.native_actions`, `savvy.native_loop`, `savvy.model_profiles`): parse
+  a `Thought:`/`Action:` reply across the desktop/mobile action space plus
+  JSON and `<tool_call>` forms (0-1000, 0-1, box-centre and absolute-pixel
+  rules; unknown or out-of-range fails closed); run
+  observe -> prompt -> parse -> gate -> act -> receipt -> history with a
+  bounded observation/thought window, reflection on refusal or verification
+  failure, `call_user` handoff, hybrid `run`/`tool` SDK actions under the same
+  gate and receipt chain, and a JSONL trace with credential redaction.
+  Dry-run is the default; `savvy run` refuses `--live` without an executor.
+  Adds `savvy models list|show`, `savvy run`, `savvy parse`, the opt-in
+  `BoundsVerifier` for pixel-only models, and `right_click`/`call_user` gate
+  kinds (Python and Rust gate parity). Tests in
+  `tests/test_native_actions.py`, `tests/test_native_loop.py`,
+  `tests/test_model_profiles.py`, `tests/test_native_cli.py`,
+  `tests/test_bounds_verifier.py` (80). Closes CU-51 to CU-58 in
+  `docs/computer-use/GAP-MATRIX.md`.
 
 ### Docs
+- `docs/computer-use/NATIVE-ACTIONS.md` (protocol, loop, history, reflection,
+  receipts/trace, safety posture, CLI) and `docs/models.md` (profiles, serving
+  recipes, coordinate conventions); `docs/quickstart.md` and
+  `examples/README.md` show `savvy models`, `savvy run` and `savvy parse`.
 - `docs/computer-use/GAP-MATRIX.md` reconciled with `main`: CU-44 (egress
   domain guard), CU-45 (secret vault), CU-46 (signed receipts + anchor),
   CU-47 (judge signals) and CU-48 (benchmark packs + CI regression gate) had

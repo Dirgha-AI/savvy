@@ -626,9 +626,12 @@ _READ_KINDS = frozenset({
     # mutates the UI. Text/secret/domain hard rules still run before the base
     # risk class is applied in classify().
     "locate", "readback",
+    # Terminal handoff: ask the user for help (login, MFA, unsolvable task).
+    # Non-mutating; the loop stops and returns user_input_required.
+    "call_user",
 })
 _WRITE_KINDS = frozenset({
-    "click", "tap", "double", "drag", "scroll", "type", "key", "press",
+    "click", "tap", "double", "right_click", "drag", "scroll", "type", "key", "press",
     "hold", "release", "focus", "open", "copy", "swipe", "long_press",
     "tap_text", "launch", "back", "home", "script", "api", "navigate",
 })

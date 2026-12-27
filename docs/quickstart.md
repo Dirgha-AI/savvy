@@ -96,6 +96,29 @@ savvy mcp
 
 It exposes the same six dry-run tools and JSON-RPC replies as the Rust server.
 
+Parse a command line or a native VLM reply without acting:
+
+```bash
+savvy parse "click 10, 20"
+savvy parse "Thought: click search.\nAction: click(start_box='<|box_start|>(500,500)<|box_end|>')" --native --width 1280 --height 800
+```
+
+List the model profiles and run a governed native-VLM task loop in dry-run
+(see `docs/computer-use/NATIVE-ACTIONS.md` and `docs/models.md`):
+
+```bash
+savvy models list
+savvy run --instruction "Search for the quarterly report" \
+  --script examples/native_run_script.jsonl \
+  --trace /tmp/savvy-native-trace.jsonl \
+  --receipts /tmp/savvy-native-receipts.jsonl
+```
+
+`savvy run` parses each `Thought:`/`Action:` reply, gates it, verifies pointer
+targets, appends a hash-chained receipt and keeps a bounded history; it never
+dispatches (pass `--base-url` to point it at a served OpenAI-compatible model).
+Exit code is 0 only when the run ends `done`.
+
 ## 4. Rust CLI
 
 All commands use the built binary.
