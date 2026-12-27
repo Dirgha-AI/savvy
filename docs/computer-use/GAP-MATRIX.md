@@ -6,11 +6,11 @@ missing a real backend or live check, or interface/fixture-tested only;
 **Mock-only** = test double only; **Missing** = not implemented. No capability
 is marked Real on the strength of a mock alone.
 
-Totals (63 rows):
+Totals (64 rows):
 
 | Status | Before this branch | After this branch |
 |---|---|---|
-| Real | 17 | 51 |
+| Real | 17 | 52 |
 | Partial | 15 | 11 |
 | Mock-only | 0 | 0 |
 | Missing | 18 | 1 |
@@ -80,6 +80,7 @@ Totals (63 rows):
 | CU-61 | SDK parity: status enum, event stream, abort, timing, operator adapter | Missing | Real | `native_loop.py`, `native_cli.py`; `tests/test_native_sdk.py` | `RunStatus` + `sdk_status`; JSONL events (`--events`, `on_event`, `on_error`) with redaction; `abort()`/`cancel_event` stops before dispatch; per-step and total `elapsed_ms`; `OperatorAdapter` bridges `screenshot()`/`execute()` operators |
 | CU-62 | Inference-time scaling (Best-of-N with gate-aware selection) | Missing | Real | `native_loop.py`, `native_cli.py`; `tests/test_native_best_of_n.py` | `best_of_n=N` samples per step; parseable > gate ALLOW > CONFIRM > BLOCK; optional `sample_scorer`; ties to earliest; `samples`/`chosen` on steps and events; `--best-of-n`; partial transport failure tolerated |
 | CU-63 | Task completion verification on `finished()` claims | Missing | Real | `task_verify.py`, `native_loop.py`, `native_cli.py`; `tests/test_native_task_verify.py` | `task_verifier` callable/object; `FileExistsVerifier`, `TextContainsVerifier`, `AllOfVerifier`; unverified claim reflects and retries, terminal `task_unverified` with `task_verified: False`; verifier exception fails closed; `--verify-file`/`--verify-text` |
+| CU-64 | Trajectory export/import (state-action pairs) | Missing | Real | `native_trajectories.py`, `native_cli.py`, `cli.py`; `tests/test_native_trajectories.py` | JSONL header + step rows (observation sha, thought, action, status, reflection, receipt hash, samples/chosen, elapsed_ms); redacted; `--export-trajectories`; `savvy trajectories show`; `load_trajectory` validates header/id/step numbering/count |
 
 ## New in this branch (summary)
 
@@ -99,8 +100,8 @@ Totals (63 rows):
   `call_user` handoff, model profile registry, `savvy models` and `savvy run`
   dry-run CLI, opt-in frame-bounds verifier, full action-space parity and
   pyautogui interop, expanded model profiles and serving recipes, SDK event stream/abort/timing
-  operator adapter Best-of-N inference-time scaling and task completion verification
-  (CU-51 to CU-63).
+  operator adapter Best-of-N inference-time scaling task completion verification and trajectory export/import
+  (CU-51 to CU-64).
 
 ## Honest remaining gaps
 

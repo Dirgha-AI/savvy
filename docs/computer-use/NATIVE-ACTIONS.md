@@ -264,9 +264,33 @@ A verifier must return a `(ok, reason)` pair; a bare `bool` fails closed as
 - A verifier exception fails closed as `verifier error: <Type>`.
 - Without a verifier `task_verified` is `None` (unchanged behaviour).
 
-## 13. Status
+## 13. Trajectory export and import
 
-`Real` in `GAP-MATRIX.md` (CU-51 to CU-63): implemented and exercised by
+`savvy.native_trajectories` writes one trajectory as JSONL for offline review,
+evaluation or training-data curation: a header row (`type: "trajectory"`,
+deterministic `trajectory_id`, instruction, model, status, `sdk_status`,
+`task_verified`, counts) followed by one `type: "step"` row per loop step
+(observation sha256, thought, parsed action, raw action text, status, reason,
+reflection, receipt hash, `samples`, `chosen`, `elapsed_ms`). Text passes
+through the same redaction as the trace; receipts are never copied, only their
+hashes.
+
+```bash
+savvy run --instruction "Search for the quarterly report" \
+  --script examples/native_run_script.jsonl \
+  --export-trajectories /tmp/savvy-trajectory.jsonl
+savvy trajectories show /tmp/savvy-trajectory.jsonl --json
+```
+
+`load_trajectory(path)` validates the header, step numbering, trajectory id
+and step count, and raises `ValueError` on a malformed file. `trajectory_rows`
+and `export_trajectory` take a required keyword-only `secrets` tuple: pass
+`known_secret_values(vault)` when the run used a vault (the CLI wires this up
+itself) or `()` when it did not; credential patterns are always redacted.
+
+## 14. Status
+
+`Real` in `GAP-MATRIX.md` (CU-51 to CU-64): implemented and exercised by
 deterministic tests with a scripted transport, a static observer and a fake
 executor. Live desktop/browser/phone execution is still CU-49 (Missing); the
 loop's live path is exercised with a fake actuator and fails closed on
