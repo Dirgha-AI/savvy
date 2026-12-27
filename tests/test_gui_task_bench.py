@@ -274,7 +274,7 @@ class TestCheckedInRuns(unittest.TestCase):
         return entries
 
     def test_checked_in_receipts_chains(self):
-        for name in ("savvy", "base"):
+        for name in ("savvy", "base", "state-loop"):
             run = self.RESULTS / name
             summary = json.loads((run / "summary.json").read_text(encoding="utf-8"))
             entries = self._verify_chain(run / "receipts.jsonl")
@@ -284,12 +284,22 @@ class TestCheckedInRuns(unittest.TestCase):
             self.assertEqual(len(rows), summary["tasks"])
             self.assertEqual(sum(row["success"] for row in rows), summary["passed"])
             by_seq = {e["seq"]: e for e in entries}
+            referenced = set()
             for row in rows:
                 for action in row["actions"]:
                     entry = by_seq[action["ledger_seq"]]
+                    referenced.add(entry["seq"])
                     self.assertEqual(entry["hash"], action["ledger_hash"])
                     self.assertEqual(entry["task"], row["id"])
                     self.assertEqual(entry["step"], action["step"])
+                    for repair in action.get("repairs", []):
+                        if "ledger_seq" in repair:
+                            rentry = by_seq[repair["ledger_seq"]]
+                            referenced.add(rentry["seq"])
+                            self.assertEqual(rentry["hash"], repair["ledger_hash"])
+                            self.assertEqual(rentry["task"], row["id"])
+                            self.assertEqual(rentry["step"], action["step"])
+            self.assertEqual(referenced, set(by_seq), name)
 
 
 try:

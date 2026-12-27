@@ -243,9 +243,35 @@ result (run files under `benchmarks/gui_tasks/results/2026-12-27/oracle/`). Unit
 `benchmarks/gui_tasks/results/2026-12-27/{savvy,base}/summary.json`,
 `benchmarks/gui_tasks/results/2026-12-27/comparison.md`, `benchmarks/gui_tasks/REPORT.md`.
 
-Limits: 40 synthetic tasks, one greedy run per model, Q8_0 GGUF quantisation, a grounding-style
-single-action prompt rather than a trained agent loop; the 10-point gap is within noise at this
-sample size.
+State-aware loop re-run (27 Dec 2026, PR #58, head `08ec02e`): the same Savvy GRPO Q8_0 GGUF
+checkpoint, flags and greedy decoding, run with `--loop state` (3-step screenshot/action history,
+DOM-probe precondition checks for focus/enabled/selected, no-op click recovery, amber target
+overlay HUD with CONFIRM / STOP (Esc×2) before write/spend/destructive steps):
+
+| Model | Loop | Passed | Success | Wilson 95% CI | Mean steps | Actions | Receipts | Ledger |
+|---|---|---:|---:|---|---:|---:|---:|---|
+| Savvy GRPO | state (3-step) | 35/40 | 87.5% | [73.9%, 94.5%] | 3.90 | 156 | 172 | verified |
+| Savvy GRPO | single-action | 18/40 | 45.0% | [30.7%, 60.2%] | 6.20 | 248 | 248 | verified |
+
+Delta +42.5 pp (+17 tasks, 0 lost); paired both pass 18, loop only 17, single-action only 0,
+neither 5; exact McNemar p = 1.5e-05. Per app: chat 10/10 vs 8/10, files 8/10 vs 1/10, mail 8/10
+vs 4/10, settings 9/10 vs 5/10. 11 of the 13 SANC-290 focus/disabled-button failures were
+eliminated (5/5 typed-without-focus, 6/8 disabled toolbar button); the two remaining tasks
+(files-07, files-10) fail later on planning/grounding errors, not on the disabled button. Loop
+activity: 16 precondition repairs, 20 precondition blocks, 10 no-op clicks, 15 repeat no-op clicks
+blocked, 102 overlay HUDs shown, 172 receipts (including 16 repair clicks with purpose suffix
+`:repair`). Dry run: oracle 40/40 with `--loop state`; scripted naive policy 0/8 with
+`--loop single` and 8/8 with `--loop state`. Kill criterion (≥70% and ≥10/13 after 3-step history
++ state checks + 8B): cleared on the 4B checkpoint (87.5%, 11/13), so the decoupled
+planner+grounder switch is not triggered; the 8B leg is pending SANC-337. Sources:
+`benchmarks/gui_tasks/results/2026-12-27/state-loop/summary.json`,
+`benchmarks/gui_tasks/results/2026-12-27/state-loop-vs-savvy.md`,
+`benchmarks/gui_tasks/REPORT.md`.
+
+Limits: 40 synthetic tasks, one greedy run per model, Q8_0 GGUF quantisation; the single-action
+baseline uses a grounding-style prompt, the state loop adds a DOM probe (read-only focus/enabled/
+selected observation) and routes `type` actions to the focused or next empty field; the 10-point
+single-action gap is within noise at this sample size.
 
 ## 6. What is NOT yet measured
 
@@ -289,7 +315,9 @@ python scripts/train_decider.py
 
 # GUI task benchmark (live multi-step; needs lokahi==1.3.3, pillow, Xvfb, chromium, xdotool, scrot)
 PYTHONPATH=. python -m benchmarks.gui_tasks.harness.runner --tasks benchmarks/gui_tasks/tasks.jsonl --out /tmp/oracle --policy scripted:benchmarks/gui_tasks/tests/oracle_policy.json
+PYTHONPATH=. python -m benchmarks.gui_tasks.harness.runner --tasks benchmarks/gui_tasks/tasks.jsonl --out /tmp/state --policy openai --model-url http://127.0.0.1:8080/v1 --model-name savvy-grpo --loop state
 PYTHONPATH=. python -m benchmarks.gui_tasks.harness.score --a benchmarks/gui_tasks/results/2026-12-27/savvy --b benchmarks/gui_tasks/results/2026-12-27/base --label-a Savvy --label-b Base --out benchmarks/gui_tasks/results/2026-12-27/comparison.md
+PYTHONPATH=. python -m benchmarks.gui_tasks.harness.score --a benchmarks/gui_tasks/results/2026-12-27/state-loop --b benchmarks/gui_tasks/results/2026-12-27/savvy --label-a "Savvy GRPO + state loop" --label-b "Savvy GRPO single-action" --out benchmarks/gui_tasks/results/2026-12-27/state-loop-vs-savvy.md
 ```
 
 Receipts from the Modal runs live in the `savvy-results` volume; the JSONs cited above

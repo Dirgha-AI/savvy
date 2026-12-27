@@ -1,0 +1,81 @@
+{
+  "by_app": {
+    "chat": {
+      "mean_steps": 2.1,
+      "n": 10,
+      "passed": 10,
+      "steps": 21,
+      "success_rate": 1.0
+    },
+    "files": {
+      "mean_steps": 5.2,
+      "n": 10,
+      "passed": 8,
+      "steps": 52,
+      "success_rate": 0.8
+    },
+    "mail": {
+      "mean_steps": 4.3,
+      "n": 10,
+      "passed": 8,
+      "steps": 43,
+      "success_rate": 0.8
+    },
+    "settings": {
+      "mean_steps": 4.0,
+      "n": 10,
+      "passed": 9,
+      "steps": 40,
+      "success_rate": 0.9
+    }
+  },
+  "done_emitted": 0,
+  "finished_utc": "2026-12-27T16:46:49Z",
+  "history_images_sent": 197,
+  "ledger_verified": true,
+  "ledger_verify": {
+    "from_file": [
+      true,
+      172
+    ],
+    "in_memory": [
+      true,
+      172
+    ]
+  },
+  "loop": "state",
+  "loop_config": {
+    "history_images": true,
+    "history_steps": 3,
+    "noop_radius_px": 14.0,
+    "noop_recovery": true,
+    "overlay": true,
+    "overlay_dwell_s": 0.4,
+    "preconditions": true,
+    "screen_diff_threshold": 0.02
+  },
+  "mean_steps": 3.9,
+  "model": "savvy-grpo-state-loop",
+  "noop_blocked": 15,
+  "noop_clicks": 10,
+  "overlay_shown": 102,
+  "overlay_stopped": 0,
+  "parse_errors": 3,
+  "passed": 35,
+  "policy": "openai",
+  "precondition_blocks": 20,
+  "precondition_repairs": 16,
+  "prompt_sha256": "36442bc4b534a117da818fbcb7ce7ca266493d9181b1aaba42f48a0aa6569281",
+  "receipts": 172,
+  "refusals": 3,
+  "started_utc": "2026-12-27T16:42:35Z",
+  "success_rate": 0.875,
+  "tasks": 40,
+  "total_actions": 156,
+  "viewport": "1280x800",
+  "wall_s": 254.3,
+  "wilson95": [
+    0.7389,
+    0.9454
+  ]
+}

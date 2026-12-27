@@ -21,6 +21,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   McNemar p = 0.219; 248 vs 262 receipts, both ledgers verified. Scripted
   oracle self-test 40/40; tests in `tests/test_gui_task_bench.py` (24); docs
   in `benchmarks/gui_tasks/README.md` and `REPORT.md`.
+- 3-step state-aware GUI agent loop (`--loop state`, default) for the live GUI
+  task benchmark: last three screenshots + actions in the prompt, DOM-probe
+  precondition checks (focused field, disabled buttons, selected rows; focus
+  repair / next-empty-field advance / `ctrl+a` replace before typing; disabled
+  targets blocked with a named reason), no-op click recovery (screen hash +
+  pixel diff, repeat-click block, recovery hint) and an amber target overlay
+  HUD (circle + `CONFIRM / STOP (Esc×2)` banner) before write/spend/destructive
+  steps. Every proposed action and repair click still goes through the Lokahi
+  gate and hash-chained ledger. Re-run on the same 40-task pack with the Savvy
+  GRPO Q8_0 checkpoint: 35/40 (87.5%) vs 18/40 (45.0%) single-action, +42.5 pp,
+  17 gained / 0 lost, exact McNemar p = 1.5e-05, 172 receipts, ledger verified;
+  11 of the 13 SANC-290 focus/disabled-button failures eliminated. `--loop
+  single` reproduces the 27 Dec baseline prompt unchanged. Tests in
+  `tests/test_gui_agent_loop.py` (33); docs in `benchmarks/gui_tasks/README.md`
+  and `REPORT.md`.
 - Optional blood-browser backend (`savvy.browser_blood`): `find_blood_browser()`
   and `launch_blood_browser()` start `blood-browser serve --cdp --port <port>`,
   wait (bounded) for `/json/version`, then create a page target with

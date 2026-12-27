@@ -109,6 +109,91 @@ Share button (`files-03`), clicking the chat input without typing
 (`chat-09`), and selecting the right option but never clicking Save
 (`settings-03`, `settings-06`, `settings-07`).
 
+## State-aware loop re-run (27 Dec 2026)
+
+The same 40-task pack, same Savvy GRPO Q8_0 GGUF checkpoint, same `llama-server`
+flags and greedy decoding, run with `--loop state` (3-step screenshot/action
+history, DOM-probe precondition checks, no-op recovery, amber target overlay
+HUD before write/spend/destructive steps). Head: `08ec02e` (PR #58).
+
+| Metric | Savvy GRPO + state loop | Savvy GRPO single-action | Delta |
+|---|---:|---:|---:|
+| Tasks passed | 35/40 | 18/40 | +17 |
+| Success rate | 87.5% | 45.0% | +42.5 pp |
+| Wilson 95% CI | [73.9%, 94.5%] | [30.7%, 60.2%] | |
+| Mean steps per task | 3.90 | 6.20 | −2.30 |
+| Total actions | 156 | 248 | −92 |
+| Gate refusals | 3 | 1 | +2 |
+| Parse errors | 3 | 1 | +2 |
+| Lokahi receipts | 172 | 248 | −76 |
+| Ledger verified (memory + offline) | yes | yes | |
+| Wall time | 254.3 s | 255.4 s | |
+
+Paired: both pass 18, loop only 17, single-action only 0, neither 5; exact
+McNemar p = 1.5e-05 (significant at n = 40). Per app: chat 10/10 vs 8/10,
+files 8/10 vs 1/10, mail 8/10 vs 4/10, settings 9/10 vs 5/10. Sources:
+`results/2026-12-27/state-loop/summary.json`,
+`results/2026-12-27/state-loop-vs-savvy.md`,
+`results/2026-12-27/state-loop/{results.jsonl,receipts.jsonl}`.
+
+### The 13 focus/disabled-button failures
+
+| Failure mode (SANC-290) | Tasks | Fixed | Still failing |
+|---|---|---:|---|
+| Typed without focusing the input first | mail-04, mail-05, mail-10, chat-04, files-04 | 5/5 | — |
+| Clicked a disabled toolbar button without selecting a row first | files-01, 02, 05, 06, 07, 08, 09, 10 | 6/8 | files-07, files-10 |
+
+**11 of the 13 eliminated** (≥10 required by the kill criterion). The two
+remaining tasks no longer fail on the disabled button: the loop blocks the
+disabled click, the model selects the row and opens the right panel, and the
+task fails later on planning/grounding errors (files-07 selects the wrong row
+after the move and renames the wrong file; files-10 renames correctly but
+never clicks Move). The extra focus failure mail-07 also passes now. No task
+that passed in SANC-290 regressed (0 lost).
+
+Loop activity across the run: 16 precondition repairs (focus / advance /
+replace), 20 precondition blocks (disabled target + repeat no-op), 10 no-op
+clicks detected (all byte-identical screens), 15 repeat no-op clicks blocked,
+102 overlay HUDs shown (0 stopped), 197 history images sent, 172 receipts
+(including 16 repair clicks with purpose suffix `:repair`), ledger verified in
+memory and offline.
+
+### Remaining 5 failures
+
+| Task | What happened |
+|---|---|
+| mail-02, mail-09 | Clicked the decorative star glyph in the list row (opens the message), then repeated the same click; the loop blocked the repeats as NO-OP but the model never switched to the reading-pane Star button. |
+| files-07 | Moved mockup-v2.png to Design, then selected the wrong row (budget-2027.xlsx) and renamed/moved that file instead. |
+| files-10 | Renamed budget-2027.xlsx to budget-2027-final.xlsx, then clicked Rename/New Folder repeatedly and never clicked Move. |
+| settings-08 | Toggled 2FA on and saved, but never clicked Europe/Amsterdam (clicked the already-active UTC twice, then malformed JSON). |
+
+### Kill criterion
+
+Neon's criterion: after 3-step history + focus/enabled state checks + an 8B
+model, if live-GUI success does not jump from 45% to ≥70% (eliminating at
+least 10 of the 13 focus/disabled-button failures), stop tuning prompts and
+switch to a decoupled planner + grounder. With the 4B GRPO checkpoint and the
+state loop: **87.5% (≥70%) and 11/13 (≥10)** — both thresholds cleared, so the
+kill criterion is **not triggered** and the decoupled planner + grounder is
+not needed on this harness. The 8B leg (SANC-337) is still pending; it can
+only add headroom.
+
+### Dry run and review
+
+- Oracle policy with `--loop state`: 40/40, 127 receipts, 83 overlay HUDs,
+  ledger verified (harness self-test, not a model result).
+- `tests/naive_policy.json` (scripted policy reproducing the SANC-290 failure
+  modes): 0/8 with `--loop single`, 8/8 with `--loop state` (8 precondition
+  blocks, 6 repairs, 20 overlay HUDs, 41 receipts, ledger verified).
+- Independent review (GLM 5.3 Flash, separate reviewer agent): APPROVE with 2
+  medium + 7 low findings; all fixed in `08ec02e` (stale-probe race at task
+  reset, wrap-around field advance removed, no-op threshold 0.35 → 0.02,
+  server POST path validation, probe-unavailable fallback, banner-only key
+  overlay, stop poll at dwell 0, probe injection gated to `--loop state`,
+  extra tests). The headline run above is on the fixed head.
+- Unit tests: `tests/test_gui_agent_loop.py` (33) + `tests/test_gui_task_bench.py`
+  (24) = 57 OK; full repo suite 2,584 tests OK (skipped=8).
+
 ## Limits
 
 - 40 synthetic tasks over four local web apps — not OSWorld, AndroidWorld or
@@ -116,9 +201,21 @@ Share button (`files-03`), clicking the chat input without typing
 - One greedy run per model; no repeated seeds or temperature sampling.
 - Both checkpoints were quantised to Q8_0 GGUF for serving on one 32 GB GPU;
   the BF16 numbers on ScreenSpot-Pro are not directly comparable to these.
-- The prompt is a grounding-style single-action JSON prompt, not a trained
-  agent loop; a model trained for multi-step control would likely score higher.
-- The +10 pp gap is within noise at n = 40 (McNemar p = 0.219).
+- The 27 Dec single-action baseline is a grounding-style single-action JSON
+  prompt, not a trained agent loop; a model trained for multi-step control
+  would likely score higher.
+- The +10 pp single-action gap is within noise at n = 40 (McNemar p = 0.219);
+  the state-loop gap (+42.5 pp, 17 gained / 0 lost) is significant (exact
+  McNemar p = 1.5e-05) but still one greedy run on a synthetic pack.
+- The state loop's typing policy routes a `type` action to the focused empty
+  field, or to the next empty field in DOM order when the focused field is
+  already filled (no wrap-around; `ctrl+a` replace when none follows). The
+  model chooses the text and the order; the loop routes it to the field. The
+  DOM probe is read-only observation (focus / enabled / selected state); the
+  model still grounds every click from the screenshot.
+- The overlay HUD is an in-page layer (amber circle + CONFIRM / STOP (Esc×2)
+  banner) drawn by `apps/probe.js`; it is not a separate OS window and uses no
+  streaming infrastructure.
 
 ## Reproduction
 
