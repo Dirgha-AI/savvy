@@ -259,8 +259,8 @@ vs 4/10, settings 9/10 vs 5/10. 11 of the 13 SANC-290 focus/disabled-button fail
 eliminated (5/5 typed-without-focus, 6/8 disabled toolbar button); the two remaining tasks
 (files-07, files-10) fail later on planning/grounding errors, not on the disabled button. Loop
 activity: 16 precondition repairs, 20 precondition blocks, 10 no-op clicks, 15 repeat no-op clicks
-blocked, 102 overlay HUDs shown, 172 receipts (including 16 repair clicks with purpose suffix
-`:repair`). Dry run: oracle 40/40 with `--loop state`; scripted naive policy 0/8 with
+blocked, 102 overlay HUDs shown, 172 receipts (including 16 repair clicks recorded with the
+`repair` field; purpose suffix `:repair` on the action). Dry run: oracle 40/40 with `--loop state`; scripted naive policy 0/8 with
 `--loop single` and 8/8 with `--loop state`. Kill criterion (≥70% and ≥10/13 after 3-step history
 + state checks + 8B): cleared on the 4B checkpoint (87.5%, 11/13), so the decoupled
 planner+grounder switch is not triggered; the 8B leg is pending SANC-337. Sources:

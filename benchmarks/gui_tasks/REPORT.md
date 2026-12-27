@@ -155,8 +155,8 @@ Loop activity across the run: 16 precondition repairs (focus / advance /
 replace), 20 precondition blocks (disabled target + repeat no-op), 10 no-op
 clicks detected (all byte-identical screens), 15 repeat no-op clicks blocked,
 102 overlay HUDs shown (0 stopped), 197 history images sent, 172 receipts
-(including 16 repair clicks with purpose suffix `:repair`), ledger verified in
-memory and offline.
+(including 16 repair clicks recorded with the `repair` field; the Lokahi action
+carries the purpose suffix `:repair`), ledger verified in memory and offline.
 
 ### Remaining 5 failures
 
