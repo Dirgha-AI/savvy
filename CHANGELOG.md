@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - 2026-12-20
 
+### Fixed
+- **macOS AX acceptance no longer hangs on TextEdit's first launch.** `scripts/macos_ax_acceptance.sh` suppresses TextEdit state restore, opens the fixture through LaunchServices (`open -a TextEdit`) instead of a blocking `make new document` AppleEvent, polls for the document window with a bounded timeout, and keeps the AppleEvent as a `with timeout` fallback; cleanup bounds the quit AppleEvent and falls back to `pkill -x TextEdit`. `.github/workflows/acceptance-macos.yml` now runs on pull requests touching the AX script, smoke script, AX driver or workflow, and cancels superseded runs per ref. Verified on the hosted macOS runner (run 52183928498, 1m36s).
+
 ### Security
 - **GitHub Actions pinned to commit SHAs; publish workflow no longer uses the vulnerable download-artifact commit.** Every `uses:` in `.github/workflows/*.yml` is pinned to a full 40-hex commit SHA (14 references across `ci.yml`, `acceptance-linux.yml` and `acceptance-macos.yml`), and `publish-pypi.yml` moves `actions/download-artifact` from `d3f86a10` (GHSA-cxww-7g56-2vh6) to v4.2.1 (`95815c38`). Regression test: `tests/test_workflow_pins.py`.
 
