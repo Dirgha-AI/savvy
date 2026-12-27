@@ -29,6 +29,7 @@ from .receipts import ReceiptLog
 from .task_verify import FileExistsVerifier, TextContainsVerifier
 from .native_trajectories import export_trajectory, load_trajectory
 from .privacy import known_secret_values
+from .memory import SessionMemory
 
 EXIT_OK = 0
 EXIT_REFUSED = 1
@@ -250,6 +251,10 @@ def cmd_run(argv: list[str]) -> int:
                         help="write the JSONL event stream (run/step/action events) to this path")
     parser.add_argument("--export-trajectories", default=None,
                         help="write the run as a trajectory JSONL (state-action pairs) to this path")
+    parser.add_argument("--memory", default=None,
+                        help="SessionMemory JSON file to recall prior experience from")
+    parser.add_argument("--memory-write", action="store_true",
+                        help="with --memory: store a short outcome note on done and save the file")
     parser.add_argument("--receipts", default=None,
                         help="receipts JSONL path (default: a fresh temp directory)")
     parser.add_argument("--approve", action="store_true",
@@ -291,6 +296,9 @@ def cmd_run(argv: list[str]) -> int:
     if args.verify_file and args.verify_text:
         print("error: pass at most one of --verify-file or --verify-text", file=sys.stderr)
         return EXIT_USAGE
+    if args.memory_write and not args.memory:
+        print("error: --memory-write requires --memory", file=sys.stderr)
+        return EXIT_USAGE
     task_verifier = None
     if args.verify_file:
         task_verifier = FileExistsVerifier(args.verify_file)
@@ -327,6 +335,14 @@ def cmd_run(argv: list[str]) -> int:
         receipts_path = Path(tempfile.mkdtemp(prefix="savvy-run-")) / "receipts.jsonl"
     receipts = ReceiptLog(receipts_path)
     zoom_policy = ZoomPolicy(zoom=args.zoom_factor) if args.zoom else None
+    memory = None
+    if args.memory:
+        memory_path = Path(args.memory)
+        try:
+            memory = SessionMemory.load(memory_path) if memory_path.exists() else SessionMemory()
+        except (OSError, ValueError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return EXIT_USAGE
     loop = NativeLoop(
         receipts=receipts, transport=transport, model=args.model,
         observer=StaticObserver(width=width, height=height, frame=frame),
@@ -334,13 +350,16 @@ def cmd_run(argv: list[str]) -> int:
         max_observations=args.max_observations,
         max_reflections=args.max_reflections, approved=args.approve,
         events_path=args.events, best_of_n=args.best_of_n,
-        zoom_policy=zoom_policy, task_verifier=task_verifier)
+        zoom_policy=zoom_policy, task_verifier=task_verifier, memory=memory,
+        memory_write=args.memory_write)
     result = loop.run(args.instruction, trace_path=args.trace)
     payload = result.to_dict()
     if args.export_trajectories:
         payload["trajectories_path"] = export_trajectory(
             result, args.export_trajectories,
             secrets=known_secret_values(loop.vault))
+    if args.memory and args.memory_write:
+        payload["memory_path"] = args.memory
     if args.json:
         _print_json(payload)
     else:
@@ -362,6 +381,12 @@ def cmd_run(argv: list[str]) -> int:
         if args.export_trajectories:
             print(f"trajectories: {args.export_trajectories}")
         print(f"receipts: {result.receipts_path}")
+    if args.memory and args.memory_write:
+        try:
+            memory.save(args.memory)
+        except OSError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return EXIT_USAGE
     return EXIT_OK if result.status == "done" else EXIT_REFUSED
 
 

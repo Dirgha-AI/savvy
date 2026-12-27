@@ -160,6 +160,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the loop's vault secrets); `load_trajectory()` validates the header,
   trajectory id, step numbering and step count. Tests in
   `tests/test_native_trajectories.py` (8). Closes CU-64.
+- Memory recall and write-back for the native loop (`NativeLoop(memory=...,
+  memory_limit=3, memory_write=False)`, `savvy run --memory <path>
+  [--memory-write]`): recalled `SessionMemory` notes are redacted and appended
+  to the system prompt as `## Relevant prior experience` (whole notes only;
+  `memory_recalled` counts the notes actually kept); `memory_limit=0` disables
+  recall and a search failure is ignored; a run that ends `done` stores one
+  short note through `memory.add` when `memory_write` is on, redacted with the
+  same credential-pattern and vault-secret redactor as the trace; a failed
+  write never changes the outcome; `memory_recalled` is reported in the result
+  and events. Tests in `tests/test_native_memory.py` (16). Closes CU-65.
 
 ### Docs
 - `docs/computer-use/NATIVE-ACTIONS.md` (protocol, loop, history, reflection,
