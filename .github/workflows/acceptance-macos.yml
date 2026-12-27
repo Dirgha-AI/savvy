@@ -11,6 +11,12 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+  pull_request:
+    paths:
+      - 'scripts/macos_ax_acceptance.sh'
+      - 'scripts/ax_smoke.py'
+      - 'src/savvy/drivers/ax.py'
+      - '.github/workflows/acceptance-macos.yml'
 
 permissions:
   contents: read
