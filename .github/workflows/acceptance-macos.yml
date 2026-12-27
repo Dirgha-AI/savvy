@@ -21,14 +21,14 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # No actions/setup-python here on purpose: the runner's system python3
       # is enough for the smoke script and the embedded verifier.
       - name: Live AX acceptance against TextEdit
         run: bash scripts/macos_ax_acceptance.sh "$RUNNER_TEMP/ax-out"
       - name: Upload AX dump evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ax-live-dump
           path: ${{ runner.temp }}/ax-out/
