@@ -9,6 +9,15 @@ Chromium on an Xvfb display, and loops:
 Every proposed action is gated by Lokahi and appended to a hash-chained ledger;
 the success verdict is computed from the app's server-side state, never from
 the model's claim. Results, receipts and a summary are written under ``--out``.
+
+Two agent loops are available:
+
+* ``--loop state`` (default) — the 3-step state-aware loop: last three
+  screenshots + actions in the prompt, DOM-probe precondition checks (focus /
+  enabled / selected), no-op click recovery, and the amber target overlay HUD
+  before write/spend/destructive steps (``harness/agent_loop.py``).
+* ``--loop single`` — the 27 Dec 2026 single-action prompt path, kept for
+  reproducing the SANC-290 baseline.
 """
 from __future__ import annotations
 
@@ -17,7 +26,6 @@ import hashlib
 import json
 import os
 import shutil
-import signal
 import socket
 import subprocess
 import sys
@@ -34,6 +42,9 @@ if str(ROOT.parents[1]) not in sys.path:
 
 from benchmarks.gui_tasks.harness import predicates  # noqa: E402
 from benchmarks.gui_tasks.harness.actions import VIEWPORT, parse_action  # noqa: E402
+from benchmarks.gui_tasks.harness.agent_loop import (  # noqa: E402
+    STATE_SYSTEM_PROMPT, LoopConfig, StateAwareLoop,
+)
 from benchmarks.gui_tasks.harness.lokahi_gate import Gate, verify_ledger_file  # noqa: E402
 from benchmarks.gui_tasks.harness.model_client import (  # noqa: E402
     DonePolicy, HttpModelClient, OpenAIClient, ScriptedPolicy,
@@ -244,7 +255,9 @@ class Desktop:
 
 
 def run_task(task: dict, desktop: Desktop, server_url: str, policy, gate: Gate,
-             save_shots: Path | None = None) -> dict:
+             save_shots: Path | None = None, loop: StateAwareLoop | None = None) -> dict:
+    if loop is not None:
+        return loop.run_task(task)
     app = task["app"]
     t0 = time.time()
     http_json(f"{server_url}/api/{app}/reset", {"state": task.get("setup") or {}})
@@ -362,7 +375,19 @@ def main() -> int:
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--save-screenshots", action="store_true")
     parser.add_argument("--validate-only", action="store_true")
+    parser.add_argument("--loop", choices=("single", "state"), default="state",
+                        help="state = 3-step state-aware loop (default); single = 27 Dec baseline")
+    parser.add_argument("--history-steps", type=int, default=3)
+    parser.add_argument("--no-history-images", action="store_true")
+    parser.add_argument("--no-preconditions", action="store_true")
+    parser.add_argument("--no-noop-recovery", action="store_true")
+    parser.add_argument("--no-overlay", action="store_true")
+    parser.add_argument("--overlay-dwell", type=float, default=0.4)
+    parser.add_argument("--noop-radius", type=float, default=14.0)
+    parser.add_argument("--screen-diff-threshold", type=float, default=0.02)
     args = parser.parse_args()
+    if args.history_steps < 1:
+        raise SystemExit("--history-steps must be >= 1")
 
     tasks = load_tasks(Path(args.tasks))
     errors = validate_tasks(tasks)
@@ -408,13 +433,24 @@ def main() -> int:
     else:
         raise SystemExit(f"unknown policy: {args.policy}")
 
+    loop_cfg = LoopConfig(
+        history_steps=args.history_steps,
+        history_images=not args.no_history_images,
+        preconditions=not args.no_preconditions,
+        noop_recovery=not args.no_noop_recovery,
+        overlay=not args.no_overlay,
+        overlay_dwell_s=args.overlay_dwell,
+        noop_radius_px=args.noop_radius,
+        screen_diff_threshold=args.screen_diff_threshold,
+    )
+
     port = free_port()
     server_url = f"http://127.0.0.1:{port}"
-    server = subprocess.Popen(
-        [sys.executable, str(APPS_DIR / "server.py"), "--port", str(port),
-         "--state-dir", str(out / "state")],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
+    server_cmd = [sys.executable, str(APPS_DIR / "server.py"), "--port", str(port),
+                  "--state-dir", str(out / "state")]
+    if args.loop == "state":
+        server_cmd.append("--probe")
+    server = subprocess.Popen(server_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     desktop = Desktop(args.display, viewport, settle=args.settle)
     gate = Gate(out / "receipts.jsonl")
     started = utc_now()
@@ -433,7 +469,11 @@ def main() -> int:
         desktop.start_xvfb()
         for i, task in enumerate(tasks, 1):
             shots = (out / "screenshots") if args.save_screenshots else None
-            result = run_task(task, desktop, server_url, policy, gate, shots)
+            state_loop = None
+            if args.loop == "state":
+                state_loop = StateAwareLoop(loop_cfg, server_url, desktop, gate, policy,
+                                            http_json, shots)
+            result = run_task(task, desktop, server_url, policy, gate, shots, loop=state_loop)
             results.append(result)
             print(f"[{i}/{len(tasks)}] {task['id']}: "
                   f"{'PASS' if result['success'] else 'FAIL'} "
@@ -459,9 +499,15 @@ def main() -> int:
     for bucket in by_app.values():
         bucket["success_rate"] = round(bucket["passed"] / bucket["n"], 4)
         bucket["mean_steps"] = round(bucket["steps"] / bucket["n"], 2)
+
+    def _sum(key: str) -> int:
+        return sum(int(r.get(key, 0)) for r in results)
+
     summary = {
         "model": args.model_name if args.policy in ("http", "openai") else args.policy,
         "policy": args.policy,
+        "loop": args.loop,
+        "loop_config": loop_cfg.to_dict() if args.loop == "state" else None,
         "tasks": len(results),
         "passed": passed,
         "success_rate": round(passed / len(results), 4) if results else 0.0,
@@ -471,12 +517,21 @@ def main() -> int:
         "refusals": sum(r["refusals"] for r in results),
         "parse_errors": sum(r["parse_errors"] for r in results),
         "done_emitted": sum(1 for r in results if r["done_emitted"]),
+        "precondition_repairs": _sum("precondition_repairs"),
+        "precondition_blocks": _sum("precondition_blocks"),
+        "noop_clicks": _sum("noop_clicks"),
+        "noop_blocked": _sum("noop_blocked"),
+        "overlay_shown": _sum("overlay_shown"),
+        "overlay_stopped": _sum("overlay_stopped"),
+        "history_images_sent": _sum("history_images_sent"),
         "receipts": len(gate.ledger.entries),
         "ledger_verified": bool(chain_ok and file_ok),
         "ledger_verify": {"in_memory": [chain_ok, chain_len], "from_file": [file_ok, file_len]},
         "by_app": by_app,
         "viewport": args.viewport,
-        "prompt_sha256": hashlib.sha256(SYSTEM_PROMPT.encode("utf-8")).hexdigest(),
+        "prompt_sha256": hashlib.sha256(
+            (STATE_SYSTEM_PROMPT if args.loop == "state" else SYSTEM_PROMPT).encode("utf-8")
+        ).hexdigest(),
         "started_utc": started,
         "finished_utc": utc_now(),
         "wall_s": round(time.time() - t_start, 1),

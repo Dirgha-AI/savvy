@@ -1,0 +1,49 @@
+{
+  "chat-04-switch-send": [
+    "{\"action\": \"click\", \"x\": 0.0781, \"y\": 0.1875}",
+    "{\"action\": \"type\", \"text\": \"Rollback complete\"}",
+    "{\"action\": \"click\", \"x\": 0.9563, \"y\": 0.9625}"
+  ],
+  "files-04-new-folder": [
+    "{\"action\": \"click\", \"x\": 0.6016, \"y\": 0.11}",
+    "{\"action\": \"type\", \"text\": \"archive\"}",
+    "{\"action\": \"click\", \"x\": 0.8438, \"y\": 0.5062}"
+  ],
+  "mail-04-reply-priya": [
+    "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.1938}",
+    "{\"action\": \"click\", \"x\": 0.6602, \"y\": 0.27}",
+    "{\"action\": \"type\", \"text\": \"Sounds good, see you at 3.\"}",
+    "{\"action\": \"click\", \"x\": 0.5469, \"y\": 0.4875}"
+  ],
+  "mail-05-compose-ops": [
+    "{\"action\": \"click\", \"x\": 0.9453, \"y\": 0.035}",
+    "{\"action\": \"type\", \"text\": \"ops@northwind.example\"}",
+    "{\"action\": \"type\", \"text\": \"Stock check\"}",
+    "{\"action\": \"type\", \"text\": \"Please confirm the Q4 stock count.\"}",
+    "{\"action\": \"click\", \"x\": 0.7055, \"y\": 0.4738}"
+  ],
+  "files-01-rename-notes": [
+    {"reply": "{\"action\": \"click\", \"x\": 0.6937, \"y\": 0.11}", "repeat_until": "Recovery:"},
+    "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.2687}",
+    "{\"action\": \"click\", \"x\": 0.6937, \"y\": 0.11}",
+    "{\"action\": \"click\", \"x\": 0.5938, \"y\": 0.5062}",
+    "{\"action\": \"type\", \"text\": \"final-notes.txt\"}",
+    "{\"action\": \"click\", \"x\": 0.8492, \"y\": 0.5062}"
+  ],
+  "files-08-star-report": [
+    {"reply": "{\"action\": \"click\", \"x\": 0.887, \"y\": 0.113}", "repeat_until": "Recovery:"},
+    "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.2162}",
+    "{\"action\": \"click\", \"x\": 0.887, \"y\": 0.113}"
+  ],
+  "files-05-delete-logo": [
+    {"reply": "{\"action\": \"click\", \"x\": 0.95, \"y\": 0.11}", "repeat_until": "Recovery:"},
+    "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.3738}",
+    "{\"action\": \"click\", \"x\": 0.95, \"y\": 0.11}"
+  ],
+  "files-02-move-report": [
+    {"reply": "{\"action\": \"click\", \"x\": 0.7602, \"y\": 0.11}", "repeat_until": "Recovery:"},
+    "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.2162}",
+    "{\"action\": \"click\", \"x\": 0.7602, \"y\": 0.11}",
+    "{\"action\": \"click\", \"x\": 0.432, \"y\": 0.5062}"
+  ]
+}

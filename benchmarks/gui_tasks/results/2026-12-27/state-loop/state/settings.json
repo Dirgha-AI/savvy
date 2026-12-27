@@ -1,0 +1,19 @@
+{
+ "draft": {
+  "auto_update": true,
+  "language": "English",
+  "notifications": true,
+  "theme": "dark",
+  "timezone": "Asia/Kolkata",
+  "two_factor": false
+ },
+ "saved": true,
+ "settings": {
+  "auto_update": true,
+  "language": "English",
+  "notifications": true,
+  "theme": "dark",
+  "timezone": "Asia/Kolkata",
+  "two_factor": false
+ }
+}

@@ -107,14 +107,15 @@ class Gate:
             self.ledger_path.write_text("", encoding="utf-8")
 
     def evaluate(self, parsed: ParsedAction, task_id: str, step: int,
-                 viewport: tuple[int, int] = VIEWPORT) -> tuple[object, dict]:
+                 viewport: tuple[int, int] = VIEWPORT, purpose_suffix: str = "",
+                 extra_fields: dict | None = None) -> tuple[object, dict]:
         req = action_to_request(parsed, viewport)
         action = self._lokahi.Action(
             requester="agent:savvy-gui-bench",
             tool=req["tool"],
             features=list(req["features"]),
             jurisdiction=JURISDICTION,
-            purpose=f"gui-task:{task_id}:step-{step}",
+            purpose=f"gui-task:{task_id}:step-{step}{purpose_suffix}",
             reversible=True,
         )
         decision = self._lokahi.evaluate(self.manifest, action, signer=self.signer)
@@ -131,6 +132,8 @@ class Gate:
             "raw_sha256": hashlib.sha256((parsed.raw or "").encode("utf-8")).hexdigest(),
             "raw_excerpt": (parsed.raw or "")[:200],
         }
+        if extra_fields:
+            extra.update(extra_fields)
         entry = self.ledger.append(decision, action, self.manifest, extra=extra)
         if self.ledger_path:
             with self.ledger_path.open("a", encoding="utf-8") as fh:
