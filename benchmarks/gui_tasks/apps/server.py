@@ -8,6 +8,18 @@ Serves the four static apps and a small JSON state API:
     POST /api/<app>/action  -> {"type": "...", ...} applies one UI action
     GET  /healthz           -> {"ok": true}
 
+State-aware loop endpoints (used by ``harness/agent_loop.py``):
+
+    GET  /api/<app>/probe   -> latest DOM state snapshot pushed by probe.js
+    POST /api/<app>/probe   -> store a DOM state snapshot
+    GET  /api/<app>/overlay -> current overlay spec + {"stopped": bool}
+    POST /api/<app>/overlay -> set the target overlay spec ({"visible": false} hides it)
+    POST /api/<app>/overlay/stop  -> raise the STOP flag (Esc×2 in the page)
+    POST /api/<app>/overlay/reset -> clear the STOP flag and hide the overlay
+
+Every HTML page gets ``<script src="/probe.js"></script>`` injected before
+``</body>`` so the probe and overlay work without editing the app files.
+
 State is kept in memory and mirrored to ``<state-dir>/<app>.json`` so the
 benchmark can audit the exact final state of every task.
 """
@@ -21,12 +33,20 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from state import APPS, apply_action, default_state, reset_state
+try:
+    from .state import APPS, apply_action, default_state, reset_state
+except ImportError:  # run as a script: python apps/server.py
+    from state import APPS, apply_action, default_state, reset_state
 
 APPS_DIR = Path(__file__).resolve().parent
 _LOCK = threading.Lock()
 _STATES: dict[str, dict] = {}
+_PROBES: dict[str, dict] = {}
+_OVERLAYS: dict[str, dict] = {}
+_STOPS: dict[str, bool] = {}
 _STATE_DIR: Path | None = None
+MAX_PROBE_BYTES = 200_000
+PROBE_TAG = b'<script src="/probe.js"></script>'
 
 
 def _persist(app: str) -> None:
@@ -43,7 +63,21 @@ def _init_state(state_dir: str | None) -> None:
     _STATE_DIR = Path(state_dir) if state_dir else None
     for app in APPS:
         _STATES[app] = default_state(app)
+        _PROBES.pop(app, None)
+        _OVERLAYS.pop(app, None)
+        _STOPS.pop(app, None)
         _persist(app)
+
+
+def inject_probe(html: bytes) -> bytes:
+    """Inject the probe script before </body> (idempotent)."""
+    if PROBE_TAG in html:
+        return html
+    lower = html.lower()
+    idx = lower.rfind(b"</body>")
+    if idx < 0:
+        return html + PROBE_TAG
+    return html[:idx] + PROBE_TAG + html[idx:]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -75,13 +109,27 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/healthz":
             return self._json(200, {"ok": True})
+        if path == "/probe.js":
+            target = APPS_DIR / "probe.js"
+            if not target.is_file():
+                return self._json(404, {"error": "not found"})
+            return self._send(200, target.read_bytes(), "application/javascript; charset=utf-8")
         parts = path.strip("/").split("/")
-        if len(parts) == 3 and parts[0] == "api" and parts[2] == "state":
-            app = parts[1]
+        if len(parts) == 3 and parts[0] == "api":
+            app, kind = parts[1], parts[2]
             if app not in APPS:
                 return self._json(404, {"error": "unknown app"})
-            with _LOCK:
-                return self._json(200, _STATES[app])
+            if kind == "state":
+                with _LOCK:
+                    return self._json(200, _STATES[app])
+            if kind == "probe":
+                with _LOCK:
+                    return self._json(200, _PROBES.get(app) or {})
+            if kind == "overlay":
+                with _LOCK:
+                    spec = dict(_OVERLAYS.get(app) or {"visible": False})
+                    spec["stopped"] = bool(_STOPS.get(app, False))
+                    return self._json(200, spec)
         name = path.lstrip("/") or "index.html"
         if "/" in name or name.startswith("."):
             return self._json(404, {"error": "not found"})
@@ -91,25 +139,58 @@ class Handler(BaseHTTPRequestHandler):
         ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
         if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
             ctype += "; charset=utf-8"
-        return self._send(200, target.read_bytes(), ctype)
+        body = target.read_bytes()
+        if target.suffix == ".html":
+            body = inject_probe(body)
+        return self._send(200, body, ctype)
 
     def do_POST(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
         parts = path.strip("/").split("/")
-        if len(parts) != 3 or parts[0] != "api" or parts[2] not in ("reset", "action"):
+        if len(parts) < 3 or parts[0] != "api":
             return self._json(404, {"error": "not found"})
         app = parts[1]
         if app not in APPS:
             return self._json(404, {"error": "unknown app"})
+        kind = parts[2]
+        sub = parts[3] if len(parts) == 4 else ""
+        if kind not in ("reset", "action", "probe", "overlay") or (len(parts) == 4 and kind != "overlay"):
+            return self._json(404, {"error": "not found"})
         try:
             body = self._read_json()
         except Exception as exc:  # noqa: BLE001
             return self._json(400, {"error": f"bad json: {exc}"})
+        if kind == "probe":
+            if not isinstance(body, dict) or len(json.dumps(body)) > MAX_PROBE_BYTES:
+                return self._json(400, {"error": "bad probe snapshot"})
+            with _LOCK:
+                _PROBES[app] = body
+            return self._json(200, {"ok": True})
+        if kind == "overlay":
+            if sub == "stop":
+                with _LOCK:
+                    _STOPS[app] = True
+                return self._json(200, {"ok": True, "stopped": True})
+            if sub == "reset":
+                with _LOCK:
+                    _STOPS[app] = False
+                    _OVERLAYS[app] = {"visible": False}
+                return self._json(200, {"ok": True, "stopped": False})
+            if sub:
+                return self._json(404, {"error": "not found"})
+            if not isinstance(body, dict):
+                return self._json(400, {"error": "overlay spec must be an object"})
+            with _LOCK:
+                _OVERLAYS[app] = body
+            return self._json(200, {"ok": True})
         with _LOCK:
             try:
-                if parts[2] == "reset":
+                if kind == "reset":
                     overrides = body.get("state") if isinstance(body, dict) else None
                     _STATES[app] = reset_state(app, overrides if isinstance(overrides, dict) else None)
+                    _PROBES.pop(app, None)
+                    _OVERLAYS[app] = {"visible": False}
+                    _STOPS[app] = False
                 else:
                     _STATES[app] = apply_action(app, _STATES[app], body)
             except ValueError as exc:

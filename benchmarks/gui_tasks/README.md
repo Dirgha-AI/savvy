@@ -65,6 +65,60 @@ grounding format), `{"point_2d": [x, y]}` on the 0-1000 scale, and
 0-1 coordinates are used for `{"x", "y"}`; `point_2d` is read on 0-1000;
 `click(x, y)` text is read as pixels when inside the viewport.
 
+## State-aware agent loop (`--loop state`, default)
+
+The 27 Dec 2026 single-action path (`--loop single`) sent one screenshot and a
+flat text history; a 4B grounder repeated no-op clicks on disabled toolbar
+buttons and typed into unfocused fields. `--loop state` adds a 3-step
+state-aware agent loop (`harness/agent_loop.py`, `harness/ui_probe.py`,
+`harness/overlay_hud.py`, `apps/probe.js`):
+
+- **3-step screenshot/action history** — the last three screens (oldest first,
+  current last) are sent as separate images in one chat turn, and the prompt
+  carries the last three actions with their target and outcome (screen
+  changed / NO-OP / blocked / repaired).
+- **Precondition checks** — `apps/probe.js` (injected by `apps/server.py`
+  before `</body>`) pushes a DOM snapshot to `POST /api/<app>/probe` on every
+  change: focused element, visible text fields, buttons with enabled/disabled
+  state, rows with selected state. Before a `type` the loop checks for a
+  focused editable and clicks the right field if none is focused (or advances
+  to the next empty field when the focused one is filled; `ctrl+a` before
+  replacing text). Before a `click` it hit-tests the snapshot: a disabled
+  button is not clicked, the step is recorded as `blocked: disabled_target`,
+  and the next prompt names the button and the reason ("no row is selected").
+- **No-op recovery** — after every executed action the screen is compared
+  before/after (sha256 + 64x40 grayscale mean abs diff). An unchanged screen
+  marks a click as NO-OP, blocks repeats of the same coordinates (14 px
+  radius) until the screen changes, and feeds a recovery hint into the next
+  prompt.
+- **On-screen target overlay HUD** — before a write/spend/destructive step
+  (typing, keys, any button click; destructive verbs such as Delete, Send,
+  Save, Move, Rename, Share, Create, Reset are labelled DESTRUCTIVE) the page
+  draws an amber circle around the planned target plus a crisp amber
+  `CONFIRM / STOP (Esc×2)` banner for a 0.4 s dwell. The runner captures one
+  overlay screenshot as evidence, polls the stop flag (two Escape presses in
+  the page or `POST /api/<app>/overlay/stop`) and hides the overlay before the
+  action executes; a stop aborts the action before it touches the desktop.
+
+Every proposed action and every precondition repair click still goes through
+the Lokahi gate and the hash-chained ledger (repair clicks carry the purpose
+suffix `:repair` and the loop fields in the receipt `extra`). `--loop single`
+reproduces the 27 Dec 2026 baseline prompt path unchanged (prompt sha256
+`58441f6f…`).
+
+Flags: `--loop {state,single}`, `--history-steps 3`, `--no-history-images`,
+`--no-preconditions`, `--no-noop-recovery`, `--no-overlay`,
+`--overlay-dwell 0.4`, `--noop-radius 14`, `--screen-diff-threshold 0.35`.
+
+Dry run (CPU, no model): `tests/naive_policy.json` is a scripted policy that
+reproduces the SANC-290 failure modes (typing without focusing the field,
+clicking a disabled toolbar button, repeating the no-op until a Recovery hint
+arrives). With `--loop single` it fails the 8 tasks; with `--loop state` it
+passes 8/8 through the same live Chromium + xdotool path (8 precondition
+blocks, 6 precondition repairs, 20 overlay HUDs, ledger verified). The oracle
+policy passes 40/40 with `--loop state` (83 overlay HUDs shown, ledger
+verified).
+
 ## Lokahi receipts for every action
 
 `harness/lokahi_gate.py` builds a signed Lokahi manifest (`lokahi==1.3.3`):
@@ -95,6 +149,13 @@ PYTHONPATH=. ./venv/bin/python -m benchmarks.gui_tasks.harness.runner \
     --tasks benchmarks/gui_tasks/tasks.jsonl \
     --out /tmp/oracle \
     --policy scripted:benchmarks/gui_tasks/tests/oracle_policy.json
+
+# state-aware loop dry run: naive policy fails with --loop single, passes with --loop state
+PYTHONPATH=. ./venv/bin/python -m benchmarks.gui_tasks.harness.runner \
+    --tasks benchmarks/gui_tasks/tasks.jsonl \
+    --only chat-04-switch-send,files-04-new-folder,mail-04-reply-priya,mail-05-compose-ops,files-01-rename-notes,files-08-star-report,files-05-delete-logo,files-02-move-report \
+    --out /tmp/naive-state \
+    --policy scripted:benchmarks/gui_tasks/tests/naive_policy.json --loop state
 ```
 
 `tests/oracle_policy.json` is a scripted click/type policy for all 40 tasks. It
@@ -167,10 +228,14 @@ Each run directory contains:
 ## Tests
 
 ```bash
-PYTHONPATH=src python -m unittest tests.test_gui_task_bench -v
+PYTHONPATH=src python -m unittest tests.test_gui_task_bench tests.test_gui_agent_loop -v
 ```
 
 The unit tests cover the task pack (40 tasks, 4 apps, every task starts
 unsolved and is solvable through the state actions), predicates, the action
-parser, scoring, and the Lokahi gate/ledger (skipped when `lokahi` is not
-installed). They need no display, Chromium or GPU.
+parser, scoring, the Lokahi gate/ledger (skipped when `lokahi` is not
+installed), and the state-aware loop: UI-state hit testing and summaries,
+risk classification, the 3-step history window, focus/advance/duplicate-type
+preconditions, disabled-target and repeat-no-op blocking, no-op recovery,
+overlay show/stop/screenshot, multi-image client payloads, and the
+probe/overlay server endpoints. They need no display, Chromium or GPU.
