@@ -26,6 +26,7 @@ from .native_loop import (
     StaticObserver,
 )
 from .receipts import ReceiptLog
+from .task_verify import FileExistsVerifier, TextContainsVerifier
 
 EXIT_OK = 0
 EXIT_REFUSED = 1
@@ -249,6 +250,10 @@ def cmd_run(argv: list[str]) -> int:
                         help="receipts JSONL path (default: a fresh temp directory)")
     parser.add_argument("--approve", action="store_true",
                         help="approve CONFIRM-class actions for this run (gate still applies)")
+    parser.add_argument("--verify-file", default=None,
+                        help="verify a finished() claim by checking this path exists")
+    parser.add_argument("--verify-text", default=None,
+                        help="verify a finished() claim by checking the final text contains this")
     parser.add_argument("--live", action="store_true",
                         help="request live dispatch (refused: the CLI has no executor)")
     parser.add_argument("--json", action="store_true", help="print machine-readable output")
@@ -279,6 +284,18 @@ def cmd_run(argv: list[str]) -> int:
     if args.zoom_factor < 1.0:
         print("error: --zoom-factor must be >= 1.0", file=sys.stderr)
         return EXIT_USAGE
+    if args.verify_file and args.verify_text:
+        print("error: pass at most one of --verify-file or --verify-text", file=sys.stderr)
+        return EXIT_USAGE
+    task_verifier = None
+    if args.verify_file:
+        task_verifier = FileExistsVerifier(args.verify_file)
+    elif args.verify_text:
+        try:
+            task_verifier = TextContainsVerifier(args.verify_text)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return EXIT_USAGE
     frame = None
     width, height = args.width, args.height
     if args.frame:
@@ -313,7 +330,7 @@ def cmd_run(argv: list[str]) -> int:
         max_observations=args.max_observations,
         max_reflections=args.max_reflections, approved=args.approve,
         events_path=args.events, best_of_n=args.best_of_n,
-        zoom_policy=zoom_policy)
+        zoom_policy=zoom_policy, task_verifier=task_verifier)
     result = loop.run(args.instruction, trace_path=args.trace)
     payload = result.to_dict()
     if args.json:
@@ -321,6 +338,8 @@ def cmd_run(argv: list[str]) -> int:
     else:
         print(f"status={result.status} steps={len(result.steps)} receipts={result.receipts} "
               f"reflections={result.reflections} receipts_verified={result.receipts_verified}")
+        if result.task_verified is not None:
+            print(f"task_verified: {result.task_verified}")
         for step in result.steps:
             action = step.action.name if step.action else "-"
             print(f"  {step.index}. {action:<12} {step.status:<18} {step.reason[:80]}")

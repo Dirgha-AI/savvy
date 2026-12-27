@@ -70,6 +70,7 @@ _SDK_STATUS = {
     "verify_failed": RunStatus.ERROR,
     "identity_failed": RunStatus.ERROR,
     "readback_failed": RunStatus.ERROR,
+    "task_unverified": RunStatus.ERROR,
 }
 
 
@@ -335,6 +336,7 @@ class RunResult:
     receipts_verified: bool | None = None
     receipts_chain: str = ""
     elapsed_ms: float = 0.0
+    task_verified: bool | None = None
 
     @property
     def sdk_status(self) -> RunStatus:
@@ -357,6 +359,7 @@ class RunResult:
             "reason": _safe(self.reason, secrets),
             "trace_path": self.trace_path,
             "elapsed_ms": self.elapsed_ms,
+            "task_verified": self.task_verified,
         }
 
 
@@ -476,7 +479,8 @@ class NativeLoop:
                  events_path: str | Path | None = None,
                  cancel_event: threading.Event | None = None,
                  best_of_n: int = 1,
-                 sample_scorer: Callable[[NativeAction, Observation], float] | None = None):
+                 sample_scorer: Callable[[NativeAction, Observation], float] | None = None,
+                 task_verifier=None):
         if mode not in ("dry-run", "live"):
             raise ValueError("mode must be 'dry-run' or 'live'")
         if int(max_steps) < 1:
@@ -513,6 +517,7 @@ class NativeLoop:
         self._abort = cancel_event if cancel_event is not None else threading.Event()
         self.best_of_n = int(best_of_n)
         self.sample_scorer = sample_scorer
+        self.task_verifier = task_verifier
         self.events: list[dict] = []
         self._has_executor = actuator is not None or executor is not None
         if self.actuator is not None and mode == "dry-run":
@@ -558,6 +563,7 @@ class NativeLoop:
         status = "step_budget_exhausted"
         reason = ""
         final_text = ""
+        task_verified: bool | None = None
         started = time.monotonic()
         chosen_index = 0
         successful_samples = 0
@@ -736,19 +742,65 @@ class NativeLoop:
                     continue
 
                 if native.name == "done":
-                    receipt = self.receipts.append("native.done", {
+                    verified: bool | None = None
+                    verify_reason = ""
+                    if self.task_verifier is not None:
+                        try:
+                            if (callable(self.task_verifier)
+                                    and not hasattr(self.task_verifier, "verify")):
+                                outcome_pair = self.task_verifier(obs, native.text)
+                            else:
+                                outcome_pair = self.task_verifier.verify(obs, native.text)
+                            verified = bool(outcome_pair[0])
+                            verify_reason = str(outcome_pair[1]) if len(outcome_pair) > 1 else ""
+                        except Exception as exc:
+                            verified = False
+                            verify_reason = f"verifier error: {type(exc).__name__}"
+                    if verified is False:
+                        receipt = self.receipts.append("native.done_unverified", {
+                            "steps": step_index,
+                            "reason_sha256": _sha256_text(verify_reason),
+                            "reason_len": len(verify_reason),
+                        })
+                        record = StepRecord(
+                            index=step_index, thought=thought, action=native,
+                            action_raw=action_raw, status="task_unverified",
+                            reason=verify_reason or "task not verified",
+                            receipt_hash=receipt["hash"], observation_sha256=frame_sha,
+                            frame=frame, elapsed_ms=elapsed_since(step_started))
+                        if reflections >= self.max_reflections:
+                            history.append(record)
+                            emit_action(record)
+                            status, reason = "task_unverified", record.reason
+                            task_verified = False
+                            break
+                        record.reflection = (
+                            f"The task is not verified yet ({record.reason}). "
+                            "Continue working toward the instruction.")
+                        reflections += 1
+                        history.append(record)
+                        emit_action(record)
+                        continue
+                    done_payload = {
                         "steps": step_index,
                         "text_sha256": _sha256_text(native.text),
                         "text_len": len(native.text),
-                    })
+                    }
+                    if verified is not None:
+                        done_payload["task_verified"] = True
+                    receipt = self.receipts.append("native.done", done_payload)
+                    done_reason = "model finished"
+                    if verify_reason:
+                        done_reason += f"; {verify_reason}"
                     record = StepRecord(
                         index=step_index, thought=thought, action=native,
-                        action_raw=action_raw, status="done", reason="model finished",
+                        action_raw=action_raw, status="done", reason=done_reason,
                         receipt_hash=receipt["hash"], observation_sha256=frame_sha,
                         frame=frame, elapsed_ms=elapsed_since(step_started))
                     history.append(record)
                     emit_action(record)
                     status, final_text = "done", native.text
+                    task_verified = True if verified is not None else None
                     break
 
                 if native.name == "call_user":
@@ -877,13 +929,14 @@ class NativeLoop:
                 receipts=receipts_count, reflections=reflections, final_text=final_text,
                 reason=reason, receipts_path=receipts_path,
                 receipts_verified=receipts_verified, receipts_chain=receipts_chain,
-                elapsed_ms=elapsed_since(started))
+                elapsed_ms=elapsed_since(started), task_verified=task_verified)
             if trace_path is not None:
                 result.trace_path = write_trace(trace_path, result, secrets=secrets)
             emit({"type": "run_finished", "status": result.status,
                   "sdk_status": result.sdk_status.value, "steps": len(history),
                   "receipts": receipts_count, "reflections": reflections,
-                  "elapsed_ms": result.elapsed_ms})
+                  "elapsed_ms": result.elapsed_ms,
+                  "task_verified": result.task_verified})
             return result
         finally:
             if events_file is not None:
