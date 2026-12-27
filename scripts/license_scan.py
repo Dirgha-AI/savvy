@@ -46,7 +46,7 @@ FORBIDDEN_TEXT_MARKERS = (
 )
 
 PERMISSIVE_LICENSES = {
-    "mit", "apache-2.0", "bsd-2-clause", "bsd-3-clause", "isc", "mpl-2.0",
+    "mit", "apache-2.0", "bsd-2-clause", "bsd-3-clause", "isc", "mpl-2.0", "hpnd",
 }
 OS_API_LICENSES = {"proprietary-os-api", "os-api"}
 WEAK_COPYLEFT_LICENSES = {
@@ -69,6 +69,8 @@ OPTIONAL_MODULE_LICENSES: dict[str, str] = {
     "livekit": "Apache-2.0",
     "pipecat": "BSD-2-Clause",
     "pytest": "MIT",
+    # Optional image ops for adaptive zoom crops/markers (lazy import; HPND).
+    "PIL": "HPND",
     # Desktop executor optional backends (lazy, honest-unavailable probes).
     "cryptography": "Apache-2.0",
     "pywinauto": "BSD-3-Clause",

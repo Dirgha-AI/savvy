@@ -19,11 +19,12 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable, Protocol
 
 from .actuator import ActuationDenied, Actuator
+from .adaptive_zoom import AdaptiveZoomGrounder, ImageOps, ZoomPolicy
 from .click_verify import Verifier
 from .gate import Action, ActuationMode, GateDecision, classify, is_credential_text
 from .grounding_prompts import build_action_prompt
@@ -35,6 +36,7 @@ from .privacy import known_secret_values, redact_for_model
 from .receipts import ReceiptLog, verify as verify_receipts
 
 _REFUSED_STATUSES = frozenset({"blocked", "verify_failed", "identity_failed", "readback_failed"})
+_ZOOM_POINT_ACTIONS = frozenset({"click", "double", "right_click", "long_press", "move"})
 _TOOL_KINDS = frozenset({"script", "api"})
 
 
@@ -207,6 +209,7 @@ class StepRecord:
     command: str = ""
     observation_sha256: str = ""
     reflection: str = ""
+    zoom: dict | None = None
     frame: bytes | None = field(default=None, repr=False)
 
     def to_dict(self, secrets: tuple[str, ...] = ()) -> dict:
@@ -215,7 +218,7 @@ class StepRecord:
             action = self.action.to_dict()
             action["thought"] = _safe(action.get("thought", ""), secrets)
             action["text"] = _safe(action.get("text", ""), secrets)
-        return {
+        out = {
             "index": self.index,
             "thought": _safe(self.thought, secrets),
             "action": action,
@@ -227,6 +230,9 @@ class StepRecord:
             "observation_sha256": self.observation_sha256,
             "reflection": _safe(self.reflection, secrets),
         }
+        if self.zoom is not None:
+            out["zoom"] = self.zoom
+        return out
 
 
 @dataclass
@@ -371,6 +377,9 @@ class NativeLoop:
                  max_history_chars: int = 12000, max_reflections: int = 2,
                  approved: bool = False, allow_tools: bool = True,
                  frame_encoder: Callable[[bytes], str | None] | None = None,
+                 zoom: AdaptiveZoomGrounder | None = None,
+                 zoom_policy: ZoomPolicy | None = None,
+                 image_ops: ImageOps | None = None,
                  clock=None):
         if mode not in ("dry-run", "live"):
             raise ValueError("mode must be 'dry-run' or 'live'")
@@ -384,6 +393,10 @@ class NativeLoop:
         self.transport = transport
         self.model = model
         self.profile = profile if profile is not None else get_profile(model)
+        if zoom is None and zoom_policy is not None and zoom_policy.enabled:
+            zoom = AdaptiveZoomGrounder(transport, model_id=model,
+                                        policy=zoom_policy, image_ops=image_ops)
+        self.zoom = zoom
         self.observer = observer if observer is not None else StaticObserver()
         self.mode = mode
         self.vault = vault
@@ -514,6 +527,36 @@ class NativeLoop:
 
             action = native.to_action(obs.width, obs.height)
 
+            zoom_outcome = None
+            if (self.zoom is not None and frame is not None
+                    and native.point is not None
+                    and native.name in _ZOOM_POINT_ACTIONS):
+                zoom_element = resolve_element(native.point, obs.elements,
+                                               obs.width, obs.height)
+                risk, _decision, _gate_reason = classify(action)
+                zoom_outcome = self.zoom.ground(
+                    instruction, frame, obs.width, obs.height,
+                    element_bounds=(zoom_element.bounds
+                                    if zoom_element is not None else None),
+                    risk=risk.value, pass1_point=native.point, pass1_raw=raw)
+                zoom_receipt = self.receipts.append("native.zoom", zoom_outcome.to_dict())
+                if zoom_outcome.fail_closed:
+                    record = StepRecord(
+                        index=step_index, thought=thought, action=native,
+                        action_raw=action_raw, status="needs_approval",
+                        reason=(f"zoom/verifier fail-closed: {zoom_outcome.reason}; "
+                                "ask the user"),
+                        receipt_hash=zoom_receipt["hash"],
+                        observation_sha256=frame_sha, frame=frame,
+                        zoom=zoom_outcome.to_dict())
+                    history.append(record)
+                    status, reason = "needs_approval", record.reason
+                    break
+                if (zoom_outcome.point_norm is not None
+                        and zoom_outcome.point_norm != native.point):
+                    native = replace(native, point=zoom_outcome.point_norm)
+                    action = native.to_action(obs.width, obs.height)
+
             if native.name in _TOOL_KINDS:
                 record, terminal = self._run_tool(
                     step_index, thought, native, action_raw, action, frame_sha, frame,
@@ -545,12 +588,14 @@ class NativeLoop:
                     index=step_index, thought=thought, action=native,
                     action_raw=action_raw, status=outcome.status, reason=outcome.reason,
                     receipt_hash=outcome.receipt_hash, command=outcome.command,
-                    observation_sha256=frame_sha, frame=frame)
+                    observation_sha256=frame_sha, frame=frame,
+                    zoom=zoom_outcome.to_dict() if zoom_outcome is not None else None)
             except ActuationDenied as exc:
                 record = StepRecord(
                     index=step_index, thought=thought, action=native,
                     action_raw=action_raw, status="blocked", reason=str(exc),
-                    observation_sha256=frame_sha, frame=frame)
+                    observation_sha256=frame_sha, frame=frame,
+                    zoom=zoom_outcome.to_dict() if zoom_outcome is not None else None)
 
             if record.status == "needs_approval":
                 history.append(record)

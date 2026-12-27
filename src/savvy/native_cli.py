@@ -14,6 +14,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from .adaptive_zoom import ZoomPolicy, image_size
 from .gate import classify
 from .grammar import parse_line
 from .model_profiles import get_profile, list_profiles
@@ -199,6 +200,13 @@ def cmd_run(argv: list[str]) -> int:
                         help="retries allowed after a refused or failed action")
     parser.add_argument("--width", type=int, default=1280, help="dry-run observation width")
     parser.add_argument("--height", type=int, default=800, help="dry-run observation height")
+    parser.add_argument("--frame", default=None,
+                        help="PNG/JPEG screenshot for the dry-run observation "
+                             "(sets width/height from the image)")
+    parser.add_argument("--zoom", action="store_true",
+                        help="enable adaptive two-pass zoom + click verifier")
+    parser.add_argument("--zoom-factor", type=float, default=4.0,
+                        help="zoom crop factor when --zoom is enabled (default: 4.0)")
     parser.add_argument("--trace", default=None, help="write a JSONL trace to this path")
     parser.add_argument("--receipts", default=None,
                         help="receipts JSONL path (default: a fresh temp directory)")
@@ -228,6 +236,18 @@ def cmd_run(argv: list[str]) -> int:
         print("error: --max-steps and --max-observations must be >= 1; "
               "--max-reflections must be >= 0", file=sys.stderr)
         return EXIT_USAGE
+    if args.zoom_factor < 1.0:
+        print("error: --zoom-factor must be >= 1.0", file=sys.stderr)
+        return EXIT_USAGE
+    frame = None
+    width, height = args.width, args.height
+    if args.frame:
+        try:
+            frame = Path(args.frame).read_bytes()
+            width, height = image_size(frame)
+        except (OSError, ValueError) as exc:
+            print(f"error: --frame: {exc}", file=sys.stderr)
+            return EXIT_USAGE
     if args.script:
         try:
             replies = _load_script(args.script)
@@ -245,12 +265,14 @@ def cmd_run(argv: list[str]) -> int:
     else:
         receipts_path = Path(tempfile.mkdtemp(prefix="savvy-run-")) / "receipts.jsonl"
     receipts = ReceiptLog(receipts_path)
+    zoom_policy = ZoomPolicy(zoom=args.zoom_factor) if args.zoom else None
     loop = NativeLoop(
         receipts=receipts, transport=transport, model=args.model,
-        observer=StaticObserver(width=args.width, height=args.height),
+        observer=StaticObserver(width=width, height=height, frame=frame),
         mode="dry-run", max_steps=args.max_steps,
         max_observations=args.max_observations,
-        max_reflections=args.max_reflections, approved=args.approve)
+        max_reflections=args.max_reflections, approved=args.approve,
+        zoom_policy=zoom_policy)
     result = loop.run(args.instruction, trace_path=args.trace)
     payload = result.to_dict()
     if args.json:

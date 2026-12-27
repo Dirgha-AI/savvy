@@ -93,3 +93,34 @@ and, when the id is not already matched by a family alias, one alias pair in
 `_ALIASES`. Keep `context_tokens` and `licence` sourced from the model card or
 paper; leave `None` when not verified. Tests live in
 `tests/test_model_profiles.py`.
+
+## 5. Adaptive two-pass zoom and click verifier
+
+`src/savvy/adaptive_zoom.py` wraps a native grounder with a second pass on a
+zoomed crop and a pre-dispatch click verifier. It is opt-in:
+
+```bash
+savvy run --instruction "Click Save" --base-url http://127.0.0.1:8000/v1 \
+  --model qwen3-vl-8b --frame /tmp/shot.png --zoom
+```
+
+- **Adaptive trigger.** The zoom-4 crop (same documented crop rule as the
+  ScreenSpot-Pro ladder: `round_to(W/4, 32)` x `round_to(H/4, 32)` source
+  pixels, shifted to stay inside the frame, upscaled to the 4 MP budget) runs
+  only when the screen is high-resolution (`width * height >= 1920*1080`), the
+  resolved target element is small (`<= 64*64` px), or the first pass is
+  unparsed or low-confidence (`< 0.6`). `ZoomPolicy` changes the thresholds.
+- **Click verifier.** On write, spend and destructive actions a red marker is
+  drawn at the candidate point on the crop (or on the full frame when no crop
+  was triggered) and the model is asked a strict yes/no question. Only a
+  literal yes accepts; no or an unparseable reply fails closed.
+- **Fail closed.** If pass 1 and pass 2 disagree by more than
+  `agree_tolerance` (default 0.05 normalized inf-norm) on a risky action, the
+  loop stops with `needs_approval` and asks the user instead of clicking.
+  Read actions keep the measured fallback: pass 2 if it parses, else pass 1.
+- **Receipts.** Every zoom decision appends a `native.zoom` receipt (trigger
+  reason, pass-1/pass-2 points, crop box, agreement, verifier verdict) and the
+  step trace carries the same record under `zoom`.
+- **Image ops.** Core stays stdlib-only: cropping and marker drawing go
+  through the injected `ImageOps`; `PillowImageOps` is the optional Pillow
+  implementation (imported lazily).
