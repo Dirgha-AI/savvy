@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - 2026-12-20
 
+### Security
+- **GitHub Actions pinned to commit SHAs; publish workflow no longer uses the vulnerable download-artifact commit.** Every `uses:` in `.github/workflows/*.yml` is pinned to a full 40-hex commit SHA (14 references across `ci.yml`, `acceptance-linux.yml` and `acceptance-macos.yml`), and `publish-pypi.yml` moves `actions/download-artifact` from `d3f86a10` (GHSA-cxww-7g56-2vh6) to v4.2.1 (`95815c38`). Regression test: `tests/test_workflow_pins.py`.
+
 ### Added
 - Live multi-step GUI task benchmark (`benchmarks/gui_tasks/`): 40 deterministic
   tasks across four local web apps (Northwind Mail, Signet Files, Harbor Chat,
