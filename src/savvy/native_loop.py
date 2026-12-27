@@ -19,7 +19,10 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import threading
+import time
 from dataclasses import dataclass, field, replace
+from enum import Enum
 from pathlib import Path
 from typing import Callable, Protocol
 
@@ -38,6 +41,41 @@ from .receipts import ReceiptLog, verify as verify_receipts
 _REFUSED_STATUSES = frozenset({"blocked", "verify_failed", "identity_failed", "readback_failed"})
 _ZOOM_POINT_ACTIONS = frozenset({"click", "double", "right_click", "long_press", "move"})
 _TOOL_KINDS = frozenset({"script", "api"})
+
+
+class RunStatus(str, Enum):
+    """SDK-style run status flow: INIT -> RUNNING -> END / MAX_LOOP / ..."""
+
+    INIT = "INIT"
+    RUNNING = "RUNNING"
+    END = "END"
+    MAX_LOOP = "MAX_LOOP"
+    CANCELLED = "CANCELLED"
+    ERROR = "ERROR"
+    NEEDS_APPROVAL = "NEEDS_APPROVAL"
+    USER_INPUT_REQUIRED = "USER_INPUT_REQUIRED"
+    BLOCKED = "BLOCKED"
+
+
+_SDK_STATUS = {
+    "done": RunStatus.END,
+    "step_budget_exhausted": RunStatus.MAX_LOOP,
+    "cancelled": RunStatus.CANCELLED,
+    "needs_approval": RunStatus.NEEDS_APPROVAL,
+    "user_input_required": RunStatus.USER_INPUT_REQUIRED,
+    "blocked": RunStatus.BLOCKED,
+    "model_error": RunStatus.ERROR,
+    "observe_failed": RunStatus.ERROR,
+    "parse_failed": RunStatus.ERROR,
+    "verify_failed": RunStatus.ERROR,
+    "identity_failed": RunStatus.ERROR,
+    "readback_failed": RunStatus.ERROR,
+}
+
+
+def sdk_status(status: str) -> RunStatus:
+    """Map a detailed loop status string to the SDK status enum."""
+    return _SDK_STATUS.get(status, RunStatus.ERROR)
 
 
 class ModelTransportError(RuntimeError):
@@ -147,6 +185,45 @@ class StaticObserver:
                            frame_sha256=digest)
 
 
+class OperatorAdapter:
+    """Adapt a UI-TARS-SDK-style operator (``screenshot()`` / ``execute()``).
+
+    The operator is any object with ``screenshot()`` returning a mapping (or
+    object) with ``base64`` and optional ``width``/``height``/``scaleFactor``,
+    and ``execute(params)`` receiving the parsed action. The adapter is both an
+    observer (``observe()``) and an executor (``__call__(action)``), so it can
+    be passed to ``NativeLoop(observer=adapter, executor=adapter, mode="live")``.
+    """
+
+    def __init__(self, operator, *, width: int = 1280, height: int = 800):
+        self.operator = operator
+        self.width = int(width)
+        self.height = int(height)
+
+    def observe(self) -> Observation:
+        raw = self.operator.screenshot()
+        if isinstance(raw, dict):
+            data = raw
+        else:
+            data = {key: getattr(raw, key, None)
+                    for key in ("base64", "scaleFactor", "width", "height")}
+        b64 = data.get("base64") or ""
+        frame = base64.b64decode(b64) if isinstance(b64, str) and b64 else None
+        width = int(data.get("width") or self.width)
+        height = int(data.get("height") or self.height)
+        digest = hashlib.sha256(frame).hexdigest() if frame else ""
+        return Observation(frame=frame, width=width, height=height,
+                           changed=[], elements=[], frame_sha256=digest)
+
+    def __call__(self, action: Action) -> str:
+        params = {
+            "action_type": action.kind,
+            "action_inputs": {"text": action.text, "target": action.target},
+            "action": action,
+        }
+        return str(self.operator.execute(params))
+
+
 def _sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -209,6 +286,7 @@ class StepRecord:
     command: str = ""
     observation_sha256: str = ""
     reflection: str = ""
+    elapsed_ms: float = 0.0
     zoom: dict | None = None
     frame: bytes | None = field(default=None, repr=False)
 
@@ -229,6 +307,7 @@ class StepRecord:
             "command": _safe(self.command, secrets),
             "observation_sha256": self.observation_sha256,
             "reflection": _safe(self.reflection, secrets),
+            "elapsed_ms": self.elapsed_ms,
         }
         if self.zoom is not None:
             out["zoom"] = self.zoom
@@ -251,10 +330,17 @@ class RunResult:
     receipts_path: str = ""
     receipts_verified: bool | None = None
     receipts_chain: str = ""
+    elapsed_ms: float = 0.0
+
+    @property
+    def sdk_status(self) -> RunStatus:
+        """SDK-style status (END, MAX_LOOP, CANCELLED, ERROR, ...)."""
+        return sdk_status(self.status)
 
     def to_dict(self, secrets: tuple[str, ...] = ()) -> dict:
         return {
             "status": self.status,
+            "sdk_status": self.sdk_status.value,
             "instruction": _safe(self.instruction, secrets),
             "model": self.model,
             "steps": [step.to_dict(secrets=secrets) for step in self.steps],
@@ -266,6 +352,7 @@ class RunResult:
             "final_text": _safe(self.final_text, secrets),
             "reason": _safe(self.reason, secrets),
             "trace_path": self.trace_path,
+            "elapsed_ms": self.elapsed_ms,
         }
 
 
@@ -380,7 +467,10 @@ class NativeLoop:
                  zoom: AdaptiveZoomGrounder | None = None,
                  zoom_policy: ZoomPolicy | None = None,
                  image_ops: ImageOps | None = None,
-                 clock=None):
+                 clock=None, on_event: Callable[[dict], None] | None = None,
+                 on_error: Callable[[dict], None] | None = None,
+                 events_path: str | Path | None = None,
+                 cancel_event: threading.Event | None = None):
         if mode not in ("dry-run", "live"):
             raise ValueError("mode must be 'dry-run' or 'live'")
         if int(max_steps) < 1:
@@ -409,6 +499,11 @@ class NativeLoop:
         self.allow_tools = bool(allow_tools)
         self.frame_encoder = frame_encoder
         self.actuator = actuator
+        self.on_event = on_event
+        self.on_error = on_error
+        self.events_path = Path(events_path) if events_path is not None else None
+        self._abort = cancel_event if cancel_event is not None else threading.Event()
+        self.events: list[dict] = []
         self._has_executor = actuator is not None or executor is not None
         if self.actuator is not None and mode == "dry-run":
             actuator_mode = getattr(self.actuator, "mode", None)
@@ -419,6 +514,14 @@ class NativeLoop:
                 receipts,
                 mode=ActuationMode.DRY_RUN if mode == "dry-run" else ActuationMode.DRIVE,
                 executor=executor, verifier=verifier, vault=vault, clock=clock)
+
+    def abort(self) -> None:
+        """Request cancellation; the loop stops before the next step or dispatch."""
+        self._abort.set()
+
+    def reset_abort(self) -> None:
+        """Clear a previous abort request so the loop can run again."""
+        self._abort.clear()
 
     def _observe(self) -> Observation:
         observer = self.observer
@@ -439,135 +542,264 @@ class NativeLoop:
             raise ValueError("max_steps must be >= 1")
         approved_flag = self.approved if approved is None else bool(approved)
         start_seq = int(getattr(self.receipts, "_seq", 0))
+        secrets = known_secret_values(self.vault)
         history: list[StepRecord] = []
         reflections = 0
         status = "step_budget_exhausted"
         reason = ""
         final_text = ""
+        started = time.monotonic()
+        self.events = []
+        events_file = None
+        if self.events_path is not None:
+            self.events_path.parent.mkdir(parents=True, exist_ok=True)
+            events_file = open(self.events_path, "w", encoding="utf-8")
 
-        if self.mode == "live" and not self._has_executor:
-            status, reason = "blocked", "live mode requires an executor"
+        def emit(event: dict) -> None:
+            self.events.append(event)
+            if events_file is not None:
+                events_file.write(json.dumps(event, sort_keys=True) + "\n")
+                events_file.flush()
+            if self.on_event is not None:
+                try:
+                    self.on_event(event)
+                except Exception as exc:
+                    self.events.append({"type": "callback_error", "callback": "on_event",
+                                        "error": type(exc).__name__})
 
-        for step_index in range(1, steps_limit + 1):
-            if status == "blocked" and reason == "live mode requires an executor":
-                break
-            try:
-                obs = self._observe()
-            except Exception as exc:
-                status = "observe_failed"
-                reason = f"observer error: {type(exc).__name__}"
-                break
-            frame = obs.frame
-            frame_sha = obs.frame_sha256 or (
-                hashlib.sha256(frame).hexdigest() if frame else "")
-            messages = build_native_messages(
-                instruction, history, self.profile, current_frame=frame,
-                current_step=step_index, max_steps=steps_limit,
-                max_observations=self.max_observations,
-                max_history_chars=self.max_history_chars,
-                allow_tools=self.allow_tools, frame_encoder=self.frame_encoder)
-            try:
-                raw = self.transport.complete(messages)
-            except Exception as exc:
-                status = "model_error"
-                reason = f"model transport error: {type(exc).__name__}"
-                break
-            if not isinstance(raw, str):
-                status = "model_error"
-                reason = "model transport returned a non-string reply"
-                break
-            thought, action_raw = split_thought_action(raw)
-            native = parse_native_action(raw, model_id=self.model,
-                                         width=obs.width, height=obs.height)
-            if native is None:
-                record = StepRecord(
-                    index=step_index, thought=thought, action_raw=action_raw,
-                    status="parse_failed", reason="unparseable native action",
-                    observation_sha256=frame_sha, frame=frame)
-                if reflections >= self.max_reflections:
-                    history.append(record)
-                    status, reason = "parse_failed", record.reason
+        def emit_error(step_index: int, kind: str, message: str) -> None:
+            event = {"type": "error", "step": step_index, "error": kind,
+                     "message": _safe(message, secrets)}
+            emit(event)
+            if self.on_error is not None:
+                try:
+                    self.on_error(event)
+                except Exception as exc:
+                    self.events.append({"type": "callback_error", "callback": "on_error",
+                                        "error": type(exc).__name__})
+
+        def emit_action(record: StepRecord) -> None:
+            emit({
+                "type": "action",
+                "step": record.index,
+                "name": record.action.name if record.action is not None else "",
+                "status": record.status,
+                "reason": _safe(record.reason, secrets),
+                "receipt_hash": record.receipt_hash,
+                "elapsed_ms": record.elapsed_ms,
+            })
+            if record.reflection:
+                emit({"type": "reflection", "step": record.index,
+                      "text": _safe(record.reflection, secrets)})
+
+        def elapsed_since(mark: float) -> float:
+            return round((time.monotonic() - mark) * 1000.0, 3)
+
+        try:
+            emit({"type": "run_started", "instruction": _safe(instruction, secrets),
+                  "model": self.model, "mode": self.mode, "max_steps": steps_limit,
+                  "sdk_status": RunStatus.RUNNING.value})
+            if self.mode == "live" and not self._has_executor:
+                status, reason = "blocked", "live mode requires an executor"
+
+            for step_index in range(1, steps_limit + 1):
+                if status == "blocked" and reason == "live mode requires an executor":
                     break
-                record.reflection = (
-                    "The reply did not contain a valid Action. Reply with "
-                    "Thought: ... and Action: ... using the action space.")
-                reflections += 1
-                history.append(record)
-                continue
+                if self._abort.is_set():
+                    status, reason = "cancelled", "aborted"
+                    break
+                step_started = time.monotonic()
+                emit({"type": "step_started", "step": step_index})
+                try:
+                    obs = self._observe()
+                except Exception as exc:
+                    status = "observe_failed"
+                    reason = f"observer error: {type(exc).__name__}"
+                    emit_error(step_index, "observe_failed", reason)
+                    break
+                frame = obs.frame
+                frame_sha = obs.frame_sha256 or (
+                    hashlib.sha256(frame).hexdigest() if frame else "")
+                emit({"type": "observation", "step": step_index, "width": obs.width,
+                      "height": obs.height, "frame_sha256": frame_sha})
+                messages = build_native_messages(
+                    instruction, history, self.profile, current_frame=frame,
+                    current_step=step_index, max_steps=steps_limit,
+                    max_observations=self.max_observations,
+                    max_history_chars=self.max_history_chars,
+                    allow_tools=self.allow_tools, frame_encoder=self.frame_encoder)
+                model_started = time.monotonic()
+                try:
+                    raw = self.transport.complete(messages)
+                except Exception as exc:
+                    status = "model_error"
+                    reason = f"model transport error: {type(exc).__name__}"
+                    emit_error(step_index, "model_error", reason)
+                    break
+                model_ms = elapsed_since(model_started)
+                if not isinstance(raw, str):
+                    status = "model_error"
+                    reason = "model transport returned a non-string reply"
+                    emit_error(step_index, "model_error", reason)
+                    break
+                thought, action_raw = split_thought_action(raw)
+                emit({"type": "model_reply", "step": step_index,
+                      "thought": _safe(thought, secrets),
+                      "action_raw": _safe(action_raw, secrets),
+                      "elapsed_ms": model_ms})
+                if self._abort.is_set():
+                    record = StepRecord(
+                        index=step_index, thought=thought, action_raw=action_raw,
+                        status="cancelled", reason="aborted",
+                        observation_sha256=frame_sha, frame=frame,
+                        elapsed_ms=elapsed_since(step_started))
+                    history.append(record)
+                    emit_action(record)
+                    status, reason = "cancelled", "aborted"
+                    break
+                native = parse_native_action(raw, model_id=self.model,
+                                             width=obs.width, height=obs.height)
+                if native is None:
+                    record = StepRecord(
+                        index=step_index, thought=thought, action_raw=action_raw,
+                        status="parse_failed", reason="unparseable native action",
+                        observation_sha256=frame_sha, frame=frame,
+                        elapsed_ms=elapsed_since(step_started))
+                    if reflections >= self.max_reflections:
+                        history.append(record)
+                        emit_action(record)
+                        status, reason = "parse_failed", record.reason
+                        break
+                    record.reflection = (
+                        "The reply did not contain a valid Action. Reply with "
+                        "Thought: ... and Action: ... using the action space.")
+                    reflections += 1
+                    history.append(record)
+                    emit_action(record)
+                    continue
 
-            if native.name == "done":
-                receipt = self.receipts.append("native.done", {
-                    "steps": step_index,
-                    "text_sha256": _sha256_text(native.text),
-                    "text_len": len(native.text),
-                })
-                record = StepRecord(
-                    index=step_index, thought=thought, action=native,
-                    action_raw=action_raw, status="done", reason="model finished",
-                    receipt_hash=receipt["hash"], observation_sha256=frame_sha,
-                    frame=frame)
-                history.append(record)
-                status, final_text = "done", native.text
-                break
-
-            if native.name == "call_user":
-                receipt = self.receipts.append("native.call_user", {
-                    "steps": step_index,
-                    "reason_sha256": _sha256_text(native.text),
-                    "reason_len": len(native.text),
-                })
-                record = StepRecord(
-                    index=step_index, thought=thought, action=native,
-                    action_raw=action_raw, status="user_input_required",
-                    reason="model requested user help", receipt_hash=receipt["hash"],
-                    observation_sha256=frame_sha, frame=frame)
-                history.append(record)
-                status, final_text = "user_input_required", native.text
-                break
-
-            action = native.to_action(obs.width, obs.height)
-
-            zoom_outcome = None
-            if (self.zoom is not None and frame is not None
-                    and native.point is not None
-                    and native.name in _ZOOM_POINT_ACTIONS):
-                zoom_element = resolve_element(native.point, obs.elements,
-                                               obs.width, obs.height)
-                risk, _decision, _gate_reason = classify(action)
-                zoom_outcome = self.zoom.ground(
-                    instruction, frame, obs.width, obs.height,
-                    element_bounds=(zoom_element.bounds
-                                    if zoom_element is not None else None),
-                    risk=risk.value, pass1_point=native.point, pass1_raw=raw)
-                zoom_receipt = self.receipts.append("native.zoom", zoom_outcome.to_dict())
-                if zoom_outcome.fail_closed:
+                if native.name == "done":
+                    receipt = self.receipts.append("native.done", {
+                        "steps": step_index,
+                        "text_sha256": _sha256_text(native.text),
+                        "text_len": len(native.text),
+                    })
                     record = StepRecord(
                         index=step_index, thought=thought, action=native,
-                        action_raw=action_raw, status="needs_approval",
-                        reason=(f"zoom/verifier fail-closed: {zoom_outcome.reason}; "
-                                "ask the user"),
-                        receipt_hash=zoom_receipt["hash"],
-                        observation_sha256=frame_sha, frame=frame,
-                        zoom=zoom_outcome.to_dict())
+                        action_raw=action_raw, status="done", reason="model finished",
+                        receipt_hash=receipt["hash"], observation_sha256=frame_sha,
+                        frame=frame, elapsed_ms=elapsed_since(step_started))
                     history.append(record)
-                    status, reason = "needs_approval", record.reason
+                    emit_action(record)
+                    status, final_text = "done", native.text
                     break
-                if (zoom_outcome.point_norm is not None
-                        and zoom_outcome.point_norm != native.point):
-                    native = replace(native, point=zoom_outcome.point_norm)
-                    action = native.to_action(obs.width, obs.height)
 
-            if native.name in _TOOL_KINDS:
-                record, terminal = self._run_tool(
-                    step_index, thought, native, action_raw, action, frame_sha, frame,
-                    approved_flag)
-                if terminal is not None:
+                if native.name == "call_user":
+                    receipt = self.receipts.append("native.call_user", {
+                        "steps": step_index,
+                        "reason_sha256": _sha256_text(native.text),
+                        "reason_len": len(native.text),
+                    })
+                    record = StepRecord(
+                        index=step_index, thought=thought, action=native,
+                        action_raw=action_raw, status="user_input_required",
+                        reason="model requested user help", receipt_hash=receipt["hash"],
+                        observation_sha256=frame_sha, frame=frame,
+                        elapsed_ms=elapsed_since(step_started))
                     history.append(record)
-                    status, reason = terminal
+                    emit_action(record)
+                    status, final_text = "user_input_required", native.text
+                    break
+
+                action = native.to_action(obs.width, obs.height)
+
+                zoom_outcome = None
+                if (self.zoom is not None and frame is not None
+                        and native.point is not None
+                        and native.name in _ZOOM_POINT_ACTIONS):
+                    zoom_element = resolve_element(native.point, obs.elements,
+                                                   obs.width, obs.height)
+                    risk, _decision, _gate_reason = classify(action)
+                    zoom_outcome = self.zoom.ground(
+                        instruction, frame, obs.width, obs.height,
+                        element_bounds=(zoom_element.bounds
+                                        if zoom_element is not None else None),
+                        risk=risk.value, pass1_point=native.point, pass1_raw=raw)
+                    zoom_receipt = self.receipts.append("native.zoom", zoom_outcome.to_dict())
+                    if zoom_outcome.fail_closed:
+                        record = StepRecord(
+                            index=step_index, thought=thought, action=native,
+                            action_raw=action_raw, status="needs_approval",
+                            reason=(f"zoom/verifier fail-closed: {zoom_outcome.reason}; "
+                                    "ask the user"),
+                            receipt_hash=zoom_receipt["hash"],
+                            observation_sha256=frame_sha, frame=frame,
+                            elapsed_ms=elapsed_since(step_started),
+                            zoom=zoom_outcome.to_dict())
+                        history.append(record)
+                        emit_action(record)
+                        status, reason = "needs_approval", record.reason
+                        break
+                    if (zoom_outcome.point_norm is not None
+                            and zoom_outcome.point_norm != native.point):
+                        native = replace(native, point=zoom_outcome.point_norm)
+                        action = native.to_action(obs.width, obs.height)
+
+                if native.name in _TOOL_KINDS:
+                    record, terminal = self._run_tool(
+                        step_index, thought, native, action_raw, action, frame_sha, frame,
+                        approved_flag)
+                    record.elapsed_ms = elapsed_since(step_started)
+                    if terminal is not None:
+                        history.append(record)
+                        emit_action(record)
+                        status, reason = terminal
+                        break
+                    if record.status in _REFUSED_STATUSES:
+                        if reflections >= self.max_reflections:
+                            history.append(record)
+                            emit_action(record)
+                            status, reason = record.status, record.reason
+                            break
+                        record.reflection = (
+                            f"Previous action was refused ({record.status}): {record.reason}. "
+                            "Propose a different action.")
+                        reflections += 1
+                    history.append(record)
+                    emit_action(record)
+                    continue
+
+                element = resolve_element(native.point, obs.elements, obs.width, obs.height)
+                point_px = ((native.point[0] * obs.width, native.point[1] * obs.height)
+                            if native.point is not None else None)
+                try:
+                    outcome = self.actuator.act(
+                        action, element, point_px, width=obs.width, height=obs.height,
+                        approved=approved_flag)
+                    record = StepRecord(
+                        index=step_index, thought=thought, action=native,
+                        action_raw=action_raw, status=outcome.status, reason=outcome.reason,
+                        receipt_hash=outcome.receipt_hash, command=outcome.command,
+                        observation_sha256=frame_sha, frame=frame,
+                        elapsed_ms=elapsed_since(step_started),
+                        zoom=zoom_outcome.to_dict() if zoom_outcome is not None else None)
+                except ActuationDenied as exc:
+                    record = StepRecord(
+                        index=step_index, thought=thought, action=native,
+                        action_raw=action_raw, status="blocked", reason=str(exc),
+                        observation_sha256=frame_sha, frame=frame,
+                        elapsed_ms=elapsed_since(step_started),
+                        zoom=zoom_outcome.to_dict() if zoom_outcome is not None else None)
+
+                if record.status == "needs_approval":
+                    history.append(record)
+                    emit_action(record)
+                    status, reason = "needs_approval", record.reason
                     break
                 if record.status in _REFUSED_STATUSES:
                     if reflections >= self.max_reflections:
                         history.append(record)
+                        emit_action(record)
                         status, reason = record.status, record.reason
                         break
                     record.reflection = (
@@ -575,58 +807,30 @@ class NativeLoop:
                         "Propose a different action.")
                     reflections += 1
                 history.append(record)
-                continue
+                emit_action(record)
 
-            element = resolve_element(native.point, obs.elements, obs.width, obs.height)
-            point_px = ((native.point[0] * obs.width, native.point[1] * obs.height)
-                        if native.point is not None else None)
-            try:
-                outcome = self.actuator.act(
-                    action, element, point_px, width=obs.width, height=obs.height,
-                    approved=approved_flag)
-                record = StepRecord(
-                    index=step_index, thought=thought, action=native,
-                    action_raw=action_raw, status=outcome.status, reason=outcome.reason,
-                    receipt_hash=outcome.receipt_hash, command=outcome.command,
-                    observation_sha256=frame_sha, frame=frame,
-                    zoom=zoom_outcome.to_dict() if zoom_outcome is not None else None)
-            except ActuationDenied as exc:
-                record = StepRecord(
-                    index=step_index, thought=thought, action=native,
-                    action_raw=action_raw, status="blocked", reason=str(exc),
-                    observation_sha256=frame_sha, frame=frame,
-                    zoom=zoom_outcome.to_dict() if zoom_outcome is not None else None)
-
-            if record.status == "needs_approval":
-                history.append(record)
-                status, reason = "needs_approval", record.reason
-                break
-            if record.status in _REFUSED_STATUSES:
-                if reflections >= self.max_reflections:
-                    history.append(record)
-                    status, reason = record.status, record.reason
-                    break
-                record.reflection = (
-                    f"Previous action was refused ({record.status}): {record.reason}. "
-                    "Propose a different action.")
-                reflections += 1
-            history.append(record)
-
-        receipts_count = int(getattr(self.receipts, "_seq", 0)) - start_seq
-        receipts_verified: bool | None = None
-        receipts_chain = ""
-        receipts_path = str(getattr(self.receipts, "path", ""))
-        if receipts_path and Path(receipts_path).exists():
-            receipts_verified, receipts_chain = verify_receipts(receipts_path)
-        result = RunResult(
-            status=status, instruction=instruction, model=self.model, steps=history,
-            receipts=receipts_count, reflections=reflections, final_text=final_text,
-            reason=reason, receipts_path=receipts_path,
-            receipts_verified=receipts_verified, receipts_chain=receipts_chain)
-        if trace_path is not None:
-            result.trace_path = write_trace(
-                trace_path, result, secrets=known_secret_values(self.vault))
-        return result
+            receipts_count = int(getattr(self.receipts, "_seq", 0)) - start_seq
+            receipts_verified: bool | None = None
+            receipts_chain = ""
+            receipts_path = str(getattr(self.receipts, "path", ""))
+            if receipts_path and Path(receipts_path).exists():
+                receipts_verified, receipts_chain = verify_receipts(receipts_path)
+            result = RunResult(
+                status=status, instruction=instruction, model=self.model, steps=history,
+                receipts=receipts_count, reflections=reflections, final_text=final_text,
+                reason=reason, receipts_path=receipts_path,
+                receipts_verified=receipts_verified, receipts_chain=receipts_chain,
+                elapsed_ms=elapsed_since(started))
+            if trace_path is not None:
+                result.trace_path = write_trace(trace_path, result, secrets=secrets)
+            emit({"type": "run_finished", "status": result.status,
+                  "sdk_status": result.sdk_status.value, "steps": len(history),
+                  "receipts": receipts_count, "reflections": reflections,
+                  "elapsed_ms": result.elapsed_ms})
+            return result
+        finally:
+            if events_file is not None:
+                events_file.close()
 
     def _run_tool(self, step_index: int, thought: str, native: NativeAction,
                   action_raw: str, action: Action, frame_sha: str,

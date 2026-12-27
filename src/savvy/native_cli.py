@@ -17,7 +17,7 @@ from pathlib import Path
 from .adaptive_zoom import ZoomPolicy, image_size
 from .gate import classify
 from .grammar import parse_line
-from .model_profiles import get_profile, list_profiles
+from .model_profiles import get_profile, list_profiles, serving_recipe
 from .native_actions import parse_native_action
 from .native_loop import (
     NativeLoop,
@@ -47,6 +47,11 @@ def cmd_models(argv: list[str]) -> int:
     p_show = sub.add_parser("show", help="show one model profile (unknown ids resolve to generic)")
     p_show.add_argument("model", help="model id or family alias")
     p_show.add_argument("--json", action="store_true", help="print machine-readable output")
+    p_serve = sub.add_parser("serve", help="print the serving recipe for one profile")
+    p_serve.add_argument("model", help="model id or family alias")
+    p_serve.add_argument("--runtime", default=None,
+                         help="serving runtime (default: the profile's first listed runtime)")
+    p_serve.add_argument("--json", action="store_true", help="print machine-readable output")
     args = parser.parse_args(argv)
 
     if args.command == "list":
@@ -54,11 +59,37 @@ def cmd_models(argv: list[str]) -> int:
         if args.json:
             _print_json({"profiles": profiles})
         else:
-            print(f"{'id':<16} {'family':<11} {'coords':<16} {'context':>9}  licence")
+            print(f"{'id':<20} {'family':<11} {'coords':<16} {'context':>9}  licence")
             for profile in list_profiles():
                 context = str(profile.context_tokens) if profile.context_tokens else "-"
-                print(f"{profile.id:<16} {profile.family:<11} "
+                print(f"{profile.id:<20} {profile.family:<11} "
                       f"{profile.coordinate_space:<16} {context:>9}  {profile.licence}")
+        return EXIT_OK
+
+    if args.command == "serve":
+        profile = get_profile(args.model)
+        try:
+            recipe = serving_recipe(profile, args.runtime)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return EXIT_USAGE
+        payload = recipe.to_dict()
+        payload["requested"] = args.model
+        payload["resolved"] = profile.id
+        if args.json:
+            _print_json(payload)
+        else:
+            print(f"runtime: {recipe.runtime}")
+            print(f"model: {recipe.model}")
+            print(f"endpoint: {recipe.endpoint}")
+            if recipe.command:
+                print("command: " + " ".join(
+                    part if part and all(c.isalnum() or c in "-_./:=<>" for c in part)
+                    else repr(part) for part in recipe.command))
+            if recipe.env:
+                for key, value in recipe.env:
+                    print(f"env: {key}={value}")
+            print(f"notes: {recipe.notes}")
         return EXIT_OK
 
     profile = get_profile(args.model)
@@ -75,6 +106,8 @@ def cmd_models(argv: list[str]) -> int:
         print(f"prompt_template: {profile.prompt_template}")
         print(f"context_tokens: {profile.context_tokens}")
         print(f"licence: {profile.licence}")
+        if profile.hf_id:
+            print(f"hf_id: {profile.hf_id}")
         print(f"serving: {', '.join(profile.serving)}")
         if profile.notes:
             print(f"notes: {profile.notes}")
@@ -208,6 +241,8 @@ def cmd_run(argv: list[str]) -> int:
     parser.add_argument("--zoom-factor", type=float, default=4.0,
                         help="zoom crop factor when --zoom is enabled (default: 4.0)")
     parser.add_argument("--trace", default=None, help="write a JSONL trace to this path")
+    parser.add_argument("--events", default=None,
+                        help="write the JSONL event stream (run/step/action events) to this path")
     parser.add_argument("--receipts", default=None,
                         help="receipts JSONL path (default: a fresh temp directory)")
     parser.add_argument("--approve", action="store_true",
@@ -272,7 +307,7 @@ def cmd_run(argv: list[str]) -> int:
         mode="dry-run", max_steps=args.max_steps,
         max_observations=args.max_observations,
         max_reflections=args.max_reflections, approved=args.approve,
-        zoom_policy=zoom_policy)
+        events_path=args.events, zoom_policy=zoom_policy)
     result = loop.run(args.instruction, trace_path=args.trace)
     payload = result.to_dict()
     if args.json:
@@ -289,5 +324,7 @@ def cmd_run(argv: list[str]) -> int:
             print(f"reason: {result.reason}")
         if result.trace_path:
             print(f"trace: {result.trace_path}")
+        if args.events:
+            print(f"events: {args.events}")
         print(f"receipts: {result.receipts_path}")
     return EXIT_OK if result.status == "done" else EXIT_REFUSED
