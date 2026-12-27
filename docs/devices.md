@@ -21,7 +21,7 @@ browser paths.
 | **Browser (any desktop)** | DOM refs and snapshots (`browser_dom.py`), accessibility-tree fast path (`browser_a11y.py`), CDP (`browser_cdp.py`), extension bridge (`browser_extension.py`) | DOM clicks/fills/presses, gate-first `BrowserDevice` and `BrowserExecutor` (navigate/click/type/select/upload/scroll/screenshot), selector-free replay | In-tree; DOM/accessibility-level only |
 | **CLI software** | `--help` / `SKILL.md` discovery, JSON output | Sanitized `cli-hub` command builder and generated harnesses | Command builder in-tree; hub executor plug in-tree (`exec_cli.py`) |
 | **Terminal/sandbox** | stdout, exit codes, files | Generated scripts in sandboxes or VMs | argv-only `TerminalExecutor` in-tree (`exec_terminal.py`); sandbox backends are plugs |
-| **Embodied** | sensors/camera on the controller node | servo/motor commands | Protocol accepts `DeviceKind.EMBODIED`; machine-profile gate rules and executor are design-only |
+| **Embodied** | sensors/camera on the controller node | servo/motor commands | Protocol accepts `DeviceKind.EMBODIED`; the gate classifies `embodied.move/grasp/place/release/hold/stop` as write and fails closed on unknown `embodied.*` verbs; machine-profile envelope rules and executor are design-only |
 
 ## Device layer
 

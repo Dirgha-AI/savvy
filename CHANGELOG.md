@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased] - 2026-12-20
 
 ### Security
+- **Embodied (robot) actions are classified as physical actuations, not pointer verbs.** The gate now recognises the namespaced kinds `embodied.move`, `embodied.grasp`, `embodied.place`, `embodied.release`, `embodied.hold` and `embodied.stop` as `write` / `ALLOW` (hard rules, credential checks, the domain guard and confirm surfaces still run first), and any other `embodied.*` verb fails closed with `fail-closed: unsupported embodied action kind`. Bare `move` stays the non-mutating pointer/overlay verb and bare `hold`/`release` stay mouse-button verbs; bare `grasp`/`place`/`stop` remain unsupported and blocked. Embodied actions are refused in `guide` and `background` modes. Mirrored in the Rust gate with a shared cross-core fixture. Tests: `tests/test_gate_embodied.py`, `rust/tests/gate_embodied.rs`, `tests/fixtures/gate_embodied.tsv`.
 - **GitHub Actions pinned to commit SHAs; publish workflow no longer uses the vulnerable download-artifact commit.** Every `uses:` in `.github/workflows/*.yml` is pinned to a full 40-hex commit SHA (14 references across `ci.yml`, `acceptance-linux.yml` and `acceptance-macos.yml`), and `publish-pypi.yml` moves `actions/download-artifact` from `d3f86a10` (GHSA-cxww-7g56-2vh6) to v4.2.1 (`95815c38`). Regression test: `tests/test_workflow_pins.py`.
 
 ### Added

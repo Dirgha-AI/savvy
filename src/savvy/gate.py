@@ -10,6 +10,10 @@ S8 hardening:
 * Every action kind is classified exhaustively as read, write, spend or
   destructive. Unknown, malformed or unparseable actions fail closed with a
   named ``fail-closed:`` reason instead of defaulting to an allow.
+* Embodied (robot) verbs are namespaced (``embodied.move``, ``embodied.grasp``,
+  ``embodied.place``, ``embodied.release``, ``embodied.hold``,
+  ``embodied.stop``) and classified write; an unknown ``embodied.*`` verb fails
+  closed. Bare ``move``/``hold``/``release`` stay pointer and mouse verbs.
 * Text is normalized (NFKC, format/zero-width characters stripped, common
   Cyrillic/Greek confusables folded) before matching, so homoglyph and
   invisible-character tricks cannot bypass hard rules.
@@ -57,7 +61,7 @@ class GateDecision(Enum):
 
 @dataclass(frozen=True)
 class Action:
-    kind: str  # click | type | key | script | api | scroll | ...
+    kind: str  # click | type | key | script | api | scroll | embodied.move | ...
     text: str = ""
     target: str = ""
 
@@ -635,9 +639,21 @@ _WRITE_KINDS = frozenset({
     "hold", "release", "focus", "open", "copy", "swipe", "long_press",
     "tap_text", "launch", "back", "home", "script", "api", "navigate",
 })
+# Embodied (robot) actuation is namespaced so a physical command can never
+# inherit the risk class of a same-named pointer or overlay verb: bare ``move``
+# is the non-mutating pointer hover and bare ``hold``/``release`` are
+# mouse-button verbs, while ``embodied.*`` is physical motion. Every embodied
+# verb is a state-changing actuation (write); an unknown ``embodied.*`` verb
+# fails closed like any other unsupported kind.
+EMBODIED_PREFIX = "embodied."
+EMBODIED_KINDS = frozenset({
+    "embodied.move", "embodied.grasp", "embodied.place",
+    "embodied.release", "embodied.hold", "embodied.stop",
+})
 _ACTION_RISK: dict[str, Risk] = {
     **{kind: Risk.READ for kind in _READ_KINDS},
     **{kind: Risk.WRITE for kind in _WRITE_KINDS},
+    **{kind: Risk.WRITE for kind in EMBODIED_KINDS},
 }
 _INPUT_KINDS = frozenset({"type", "key", "script", "api"})
 _TEXT_REQUIRED_KINDS = frozenset({"type", "key", "script"})
@@ -656,6 +672,8 @@ class ActuationMode(str, Enum):
 def mode_allows(mode: ActuationMode, action: Action) -> bool:
     if mode is ActuationMode.DRY_RUN:
         return True  # allowed to be planned/simulated; execution is the caller's mode check
+    if _fold(action.kind).strip() in EMBODIED_KINDS:
+        return mode is ActuationMode.DRIVE  # physical actuation: live drive only
     if mode is ActuationMode.GUIDE:
         return action.kind in _GUIDE_KINDS
     if mode is ActuationMode.BACKGROUND:
@@ -681,6 +699,8 @@ def classify(action: Action, guard: DomainGuard | None = None,
     if not kind:
         return _blocked("fail-closed: action kind is empty")
     if kind not in _ACTION_RISK:
+        if kind.startswith(EMBODIED_PREFIX):
+            return _blocked(f"fail-closed: unsupported embodied action kind {kind!r}")
         return _blocked(f"fail-closed: unsupported action kind {kind!r}")
     if kind in _TEXT_REQUIRED_KINDS and not action.text.strip():
         return _blocked("fail-closed: empty action text")
@@ -736,6 +756,9 @@ def classify(action: Action, guard: DomainGuard | None = None,
         return Risk.READ, GateDecision.ALLOW, "non-mutating observation"
     if kind == "click":
         return Risk.WRITE, GateDecision.ALLOW, "click may change state; verifier must re-observe"
+    if kind in EMBODIED_KINDS:
+        return (Risk.WRITE, GateDecision.ALLOW,
+                "embodied actuation: physical state change; envelope enforced by executor")
     if kind in _INPUT_KINDS and low:
         return Risk.WRITE, GateDecision.ALLOW, "state-changing input"
     return Risk.WRITE, GateDecision.ALLOW, "state-changing action"

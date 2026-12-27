@@ -13,8 +13,8 @@ from .config import ConfigError, SavvyConfig, redacted_repr
 from .devices import DeviceKind, DeviceOutcome, MacroStep, PhoneAction, cli_hub_command, route_macro
 from .decider import Judgment, ModelCalibration, OneTokenDecider, RulesDecider, calibrate, judged
 from .gate import (
-    Action, ActuationMode, DomainGuard, GateDecision, Risk, classify, classify_json,
-    is_credential_text, mode_allows,
+    EMBODIED_KINDS, EMBODIED_PREFIX, Action, ActuationMode, DomainGuard, GateDecision,
+    Risk, classify, classify_json, is_credential_text, mode_allows,
 )
 from .egress import (
     EgressApprovalRequired, EgressBlockedError, EgressDecision, EgressError,
@@ -85,6 +85,8 @@ __all__ = [
     "DeviceKind",
     "DeviceOutcome",
     "DomainGuard",
+    "EMBODIED_KINDS",
+    "EMBODIED_PREFIX",
     "Ed25519Signer",
     "Ed25519Verifier",
     "ElementKey",

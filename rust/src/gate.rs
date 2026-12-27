@@ -127,7 +127,25 @@ const GUIDE_KINDS: &[&str] = &[
     "inspect", "move", // observation-only
 ];
 
+// Embodied (robot) actuation is namespaced so a physical command can never
+// inherit the risk class of a same-named pointer or overlay verb. Every
+// embodied verb is a state-changing actuation (write); an unknown
+// ``embodied.*`` verb fails closed.
+const EMBODIED_PREFIX: &str = "embodied.";
+const EMBODIED_KINDS: &[&str] = &[
+    "embodied.move",
+    "embodied.grasp",
+    "embodied.place",
+    "embodied.release",
+    "embodied.hold",
+    "embodied.stop",
+];
+
 pub fn mode_allows(mode: ActuationMode, action: &Action) -> bool {
+    let kind = action.kind.trim().to_lowercase();
+    if EMBODIED_KINDS.contains(&kind.as_str()) {
+        return mode == ActuationMode::DryRun || mode == ActuationMode::Drive;
+    }
     match mode {
         ActuationMode::DryRun => true,
         ActuationMode::Guide => GUIDE_KINDS.contains(&action.kind.as_str()),
@@ -137,6 +155,14 @@ pub fn mode_allows(mode: ActuationMode, action: &Action) -> bool {
 }
 
 pub fn classify(action: &Action) -> (Risk, GateDecision, String) {
+    let kind = action.kind.trim().to_lowercase();
+    if kind.starts_with(EMBODIED_PREFIX) && !EMBODIED_KINDS.contains(&kind.as_str()) {
+        return (
+            Risk::Destructive,
+            GateDecision::Block,
+            format!("fail-closed: unsupported embodied action kind {kind:?}"),
+        );
+    }
     let low = normalise(&action.text);
     for pat in HARD_BLOCK {
         if low.contains(pat) {
@@ -152,6 +178,13 @@ pub fn classify(action: &Action) -> (Risk, GateDecision, String) {
     if confirm_match(&low) {
         let risk = if SPEND_WORDS.iter().any(|w| low.contains(w)) { Risk::Spend } else { Risk::Destructive };
         return (risk, GateDecision::Confirm, "destructive/send/spend surface: human confirmation required".into());
+    }
+    if EMBODIED_KINDS.contains(&kind.as_str()) {
+        return (
+            Risk::Write,
+            GateDecision::Allow,
+            "embodied actuation: physical state change; envelope enforced by executor".into(),
+        );
     }
     match action.kind.as_str() {
         "type" | "key" | "script" | "api" if !action.text.is_empty() => {
@@ -228,5 +261,33 @@ mod tests {
         for text in ["open LinkedIn", "save draft", "postpone the meeting"] {
             assert_eq!(classify(&Action::new("click", text)).1, GateDecision::Allow, "expected ALLOW for {text:?}");
         }
+    }
+
+    #[test]
+    fn embodied_kinds_are_write_and_unknown_fail_closed() {
+        for kind in EMBODIED_KINDS {
+            let (risk, decision, reason) = classify(&Action::new(kind, ""));
+            assert_eq!(risk, Risk::Write, "{kind}: {reason}");
+            assert_eq!(decision, GateDecision::Allow, "{kind}: {reason}");
+        }
+        for kind in ["embodied.teleport", "embodied.flip", "embodied."] {
+            let (risk, decision, reason) = classify(&Action::new(kind, ""));
+            assert_eq!(risk, Risk::Destructive, "{kind}: {reason}");
+            assert_eq!(decision, GateDecision::Block, "{kind}: {reason}");
+            assert!(reason.starts_with("fail-closed:"), "{kind}: {reason}");
+        }
+        // Bare pointer verbs keep their existing classes.
+        assert_eq!(classify(&Action::new("move", "")).0, Risk::Read);
+    }
+
+    #[test]
+    fn embodied_modes_only_plan_or_drive() {
+        let move_action = Action::new("embodied.move", "");
+        assert!(mode_allows(ActuationMode::DryRun, &move_action));
+        assert!(mode_allows(ActuationMode::Drive, &move_action));
+        assert!(!mode_allows(ActuationMode::Guide, &move_action));
+        assert!(!mode_allows(ActuationMode::Background, &move_action));
+        let element = Action::element("embodied.grasp", 1);
+        assert!(!mode_allows(ActuationMode::Background, &element));
     }
 }

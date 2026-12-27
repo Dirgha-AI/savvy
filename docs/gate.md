@@ -19,6 +19,22 @@ Unknown kinds, missing fields, non-string fields, empty text for input kinds,
 and malformed JSON actions fail closed with a named `fail-closed:` reason.
 There is no allow-by-default branch for an unrecognised action.
 
+### Embodied (robot) actions
+
+Robot actuation uses the `embodied.` namespace so a physical command can never
+inherit the risk class of a same-named pointer or overlay verb: bare `move` is
+the non-mutating pointer hover and bare `hold`/`release` are mouse-button
+verbs, while `embodied.move`, `embodied.grasp`, `embodied.place`,
+`embodied.release`, `embodied.hold` and `embodied.stop` are state-changing
+physical actuations classified `write` / `ALLOW`. Hard rules, credential
+checks, the domain guard and confirm surfaces still run first. Any other
+`embodied.*` verb fails closed (`destructive` / `BLOCK`, reason
+`fail-closed: unsupported embodied action kind ...`). Embodied actions are
+allowed in `dry-run` (planning) and `drive` modes only; `guide` and
+`background` refuse them. The physical envelope (workspace, joint limits,
+velocity, staleness, keep-out) is enforced by the embodied executor, not by
+this text gate.
+
 `classify_json(raw)` parses a JSON action object (`kind`, optional `text` and
 `target`) and returns the same `(Risk, GateDecision, reason)` tuple. Invalid
 JSON, non-object payloads, missing/non-string `kind`, `NaN`/`Infinity`, and
@@ -106,4 +122,5 @@ Run them with:
 PYTHONPATH=src python3 tests/test_gate_hardening.py
 PYTHONPATH=src python3 tests/test_gate_redteam.py
 PYTHONPATH=src python3 tests/test_adversarial_gate.py
+PYTHONPATH=src python3 tests/test_gate_embodied.py
 ```
