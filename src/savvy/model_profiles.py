@@ -254,8 +254,6 @@ _ALIASES: tuple[tuple[str, str], ...] = (
     ("uitars", "ui-tars-1.5-7b"),
     ("indeed-ui-8b", "indeed-ui-8b"),
     ("indeed_ui_8b", "indeed-ui-8b"),
-    ("indeed-ui", "indeed-ui-8b"),
-    ("indeed_ui", "indeed-ui-8b"),
     ("qwen3-vl-4b", "qwen3-vl-4b"),
     ("qwen3-vl", "qwen3-vl-4b"),
     ("qwen3_vl", "qwen3-vl-4b"),
@@ -369,16 +367,23 @@ def serving_recipe(profile: ModelProfile, runtime: str | None = None) -> Serving
     ctx = str(profile.context_tokens or 32768)
     hf_id = profile.hf_id or profile.id
     if chosen == "vllm":
-        command = ("vllm", "serve", hf_id, "--served-model-name", model,
-                   "--max-model-len", ctx, "--limit-mm-per-prompt", "image=5")
-        env: tuple[tuple[str, str], ...] = ()
-        notes = ("OpenAI-compatible server; point savvy run at the endpoint with "
-                 f"--model {model}.")
         if profile.id == "indeed-ui-8b":
-            notes += (" Weights are published on ModelScope (IntellgenceIndeed/Indeed-UI-8B); "
-                      "download them first (modelscope download --model "
-                      "IntellgenceIndeed/Indeed-UI-8B --local_dir indeed-ui-8b) and pass the "
-                      "local path to vllm serve.")
+            # Weights live on ModelScope (no HF copy) and the card states no
+            # context length; serve the downloaded directory at the tested
+            # 16,384-token window with one image per prompt.
+            command = ("vllm", "serve", "./indeed-ui-8b", "--served-model-name", model,
+                       "--max-model-len", "16384", "--limit-mm-per-prompt", "image=1")
+            notes = ("OpenAI-compatible server; point savvy run at the endpoint with "
+                     f"--model {model}. Weights are published on ModelScope "
+                     "(IntellgenceIndeed/Indeed-UI-8B); download them first "
+                     "(modelscope download --model IntellgenceIndeed/Indeed-UI-8B "
+                     "--local_dir indeed-ui-8b) and serve the local directory.")
+        else:
+            command = ("vllm", "serve", hf_id, "--served-model-name", model,
+                       "--max-model-len", ctx, "--limit-mm-per-prompt", "image=5")
+            notes = ("OpenAI-compatible server; point savvy run at the endpoint with "
+                     f"--model {model}.")
+        env: tuple[tuple[str, str], ...] = ()
     elif chosen == "llama.cpp":
         command = ("llama-server", "-m", f"{profile.id}.gguf", "--mmproj", "mmproj.gguf",
                    "--host", "127.0.0.1", "--port", "8080", "--ctx-size", ctx)

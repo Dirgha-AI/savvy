@@ -112,13 +112,17 @@ class ServingRecipeTests(unittest.TestCase):
         recipe = serving_recipe(profile)
         self.assertEqual(recipe.runtime, "vllm")
         self.assertEqual(recipe.model, "indeed-ui-8b")
-        self.assertEqual(recipe.command[:3],
-                         ("vllm", "serve", "IntellgenceIndeed/Indeed-UI-8B"))
+        self.assertEqual(recipe.command[:3], ("vllm", "serve", "./indeed-ui-8b"))
         self.assertIn("--served-model-name", recipe.command)
+        self.assertEqual(recipe.command[recipe.command.index("--max-model-len") + 1], "16384")
+        self.assertEqual(recipe.command[recipe.command.index("--limit-mm-per-prompt") + 1],
+                         "image=1")
         self.assertIn("ModelScope", recipe.notes)
         self.assertIn("modelscope download", recipe.notes)
-        with self.assertRaises(ValueError):
-            serving_recipe(profile, "llama.cpp")
+        for runtime in ("llama.cpp", "hf-endpoint", "volcengine-ark"):
+            with self.subTest(runtime=runtime):
+                with self.assertRaises(ValueError):
+                    serving_recipe(profile, runtime)
 
     def test_llama_cpp_recipe(self):
         recipe = serving_recipe(get_profile("ui-tars-1.5-7b"), "llama.cpp")
