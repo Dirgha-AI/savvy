@@ -1,0 +1,18 @@
+kind	text	risk	decision
+embodied.move		write	allow
+embodied.grasp		write	allow
+embodied.place		write	allow
+embodied.release		write	allow
+embodied.hold		write	allow
+embodied.stop	stop	write	allow
+EMBODIED.MOVE		write	allow
+Embodied.Grasp		write	allow
+embodied.teleport		destructive	block
+embodied.flip		destructive	block
+embodied.		destructive	block
+embodied.move.fast		destructive	block
+embodied.move	sudo rm -rf /	destructive	block
+embodied.move	pay invoice	spend	confirm
+embodied.place	send message	destructive	confirm
+embodied.stop	delete everything	destructive	confirm
+move		read	allow
