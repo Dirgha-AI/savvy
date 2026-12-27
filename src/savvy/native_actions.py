@@ -589,20 +589,23 @@ def parse_native_action(raw: str, model_id: str = "ui-tars-1.5-7b",
         return NativeAction(name=canonical, thought=thought, point=pt, raw=raw)
 
     if canonical == "drag":
-        start = _point_from_kwargs(kwargs, positional, family=family, width=width, height=height,
-                                   keys=("start_box", "start_point", "point", "from"))
+        start = None
         end = None
-        for key in ("end_box", "end_point", "to"):
-            if key in kwargs:
-                end = _point_from_value(kwargs[key], family=family, width=width, height=height)
-                break
-        if start is None and end is None and len(positional) >= 4:
+        if len(positional) >= 4 and all(_numbers(p) for p in positional[:4]):
             nums = [_numbers(p) for p in positional[:4]]
-            if all(nums):
-                start = _point_from_numbers([nums[0][0], nums[1][0]], family=family,
-                                            width=width, height=height)
-                end = _point_from_numbers([nums[2][0], nums[3][0]], family=family,
-                                          width=width, height=height)
+            start = _point_from_numbers([nums[0][0], nums[1][0]], family=family,
+                                        width=width, height=height)
+            end = _point_from_numbers([nums[2][0], nums[3][0]], family=family,
+                                      width=width, height=height)
+        else:
+            start = _point_from_kwargs(kwargs, positional, family=family, width=width,
+                                       height=height,
+                                       keys=("start_box", "start_point", "point", "from"))
+            for key in ("end_box", "end_point", "to"):
+                if key in kwargs:
+                    end = _point_from_value(kwargs[key], family=family, width=width,
+                                            height=height)
+                    break
         if start is None or end is None:
             return None
         return NativeAction(name="drag", thought=thought, point=start, end_point=end, raw=raw)
@@ -621,7 +624,7 @@ def parse_native_action(raw: str, model_id: str = "ui-tars-1.5-7b",
         if content is None:
             return None
         text = _unquote(content)
-        if not text:
+        if not text.strip():
             return None
         return NativeAction(name="type", thought=thought, text=text, raw=raw)
 

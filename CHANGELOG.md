@@ -51,7 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   kinds (Python and Rust gate parity). Tests in
   `tests/test_native_actions.py`, `tests/test_native_loop.py`,
   `tests/test_model_profiles.py`, `tests/test_native_cli.py`,
-  `tests/test_bounds_verifier.py` (76). Closes CU-51 to CU-58 in
+  `tests/test_bounds_verifier.py` (80). Closes CU-51 to CU-58 in
   `docs/computer-use/GAP-MATRIX.md`.
 
 ### Docs

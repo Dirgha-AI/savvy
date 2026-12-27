@@ -64,7 +64,7 @@ from .vault import (
 # Kinds rendered through the phone device layer instead of a script line.
 _TAP_KINDS = frozenset({"click", "tap"})
 # Pointer kinds whose point must be verified before anything is dispatched.
-_VERIFY_KINDS = frozenset({"click", "press", "tap"})
+_VERIFY_KINDS = frozenset({"click", "right_click", "press", "tap"})
 # Guidance is never a device command: the embedding product speaks/draws it.
 _GUIDANCE_KINDS = frozenset({"point", "say", "done", "wait", "observe", "read", "call_user"})
 # Kinds that mutate state and therefore need identity + read-back when live.

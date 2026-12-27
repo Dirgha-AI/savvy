@@ -116,6 +116,9 @@ is the result of `verify()` on the receipt file.
 `--trace PATH` writes JSONL: one `{"type": "step", ...}` line per step and a
 final `{"type": "summary", ...}` line. Trace text is redacted: known vault
 secrets are scrubbed and credential-like text becomes `[redacted credential]`.
+The CLI has no vault, so `savvy run` trace redaction is pattern-based
+(`is_credential_text`); an embedding that passes a `vault` to `NativeLoop`
+also gets value-level scrubbing.
 
 ## 7. Safety posture
 

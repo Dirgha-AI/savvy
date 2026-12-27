@@ -9,7 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from savvy.actuator import ActOutcome  # noqa: E402
+from savvy.actuator import ActOutcome, Actuator  # noqa: E402
+from savvy.gate import ActuationMode  # noqa: E402
 from savvy.locate import Element  # noqa: E402
 from savvy.model_profiles import get_profile  # noqa: E402
 from savvy.native_loop import (  # noqa: E402
@@ -280,6 +281,23 @@ class NativeLoopTests(unittest.TestCase):
         result = loop.run("click the middle")
         self.assertEqual(result.status, "verify_failed")
         self.assertEqual(result.steps[0].status, "verify_failed")
+
+    def test_right_click_is_verified(self):
+        small = [Element(ref=7, source="uia", role="button", name="small",
+                         bounds=(0, 0, 10, 10), enabled=True, score=1.0)]
+        loop, _ = self.make_loop([
+            "Action: right_single(start_box='<|box_start|>(500,500)<|box_end|>')",
+        ], max_reflections=0, observer=StaticObserver(elements=small))
+        result = loop.run("right-click the middle")
+        self.assertEqual(result.status, "verify_failed")
+
+    def test_dry_run_rejects_live_actuator(self):
+        live = Actuator(self.receipts, mode=ActuationMode.DRIVE,
+                        executor=FakeExecutor())
+        with self.assertRaises(ValueError):
+            NativeLoop(receipts=self.receipts, transport=ScriptedTransport([]),
+                       model="ui-tars-1.5-7b", observer=StaticObserver(),
+                       mode="dry-run", actuator=live)
 
     def test_model_error_and_observe_failed(self):
         loop, _ = self.make_loop([])

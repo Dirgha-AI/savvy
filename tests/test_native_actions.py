@@ -91,6 +91,12 @@ class UiTarsActionParseTests(unittest.TestCase):
         self.assertIsNone(parse_native_action(
             "Action: drag(start_box='<|box_start|>(100,200)<|box_end|>')", UI_TARS))
 
+    def test_drag_positional_four_numbers(self):
+        action = parse_native_action("Action: drag(100,200,300,400)", UI_TARS)
+        self.assertEqual(action.name, "drag")
+        self.assertEqual(action.point, (0.1, 0.2))
+        self.assertEqual(action.end_point, (0.3, 0.4))
+
     def test_scroll_requires_valid_direction(self):
         raw = ("Action: scroll(start_box='<|box_start|>(500,500)<|box_end|>', "
                "direction='down')")
@@ -109,6 +115,7 @@ class UiTarsActionParseTests(unittest.TestCase):
         self.assertEqual(action.name, "type")
         self.assertEqual(action.text, "it's a\nline")
         self.assertIsNone(parse_native_action("Action: type(content='')", UI_TARS))
+        self.assertIsNone(parse_native_action("Action: type(content='   ')", UI_TARS))
         self.assertIsNone(parse_native_action("Action: type()", UI_TARS))
 
     def test_hotkey_maps_to_press(self):

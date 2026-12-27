@@ -213,6 +213,10 @@ def cmd_run(argv: list[str]) -> int:
     if bool(args.script) == bool(args.base_url):
         print("error: pass exactly one of --script or --base-url", file=sys.stderr)
         return EXIT_USAGE
+    if args.max_steps < 1 or args.max_observations < 1 or args.max_reflections < 0:
+        print("error: --max-steps and --max-observations must be >= 1; "
+              "--max-reflections must be >= 0", file=sys.stderr)
+        return EXIT_USAGE
     if args.script:
         try:
             replies = _load_script(args.script)

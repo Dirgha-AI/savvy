@@ -178,6 +178,17 @@ class RunCliTests(unittest.TestCase):
         ])
         self.assertEqual(code, 2)
 
+    def test_run_invalid_budget_is_usage_error(self):
+        script = write_script(self.tmp / "script.jsonl", ["Action: finished()"])
+        for extra in (["--max-steps", "0"], ["--max-observations", "0"],
+                      ["--max-reflections", "-1"]):
+            with self.subTest(extra=extra):
+                code, _out, err = run_cli(native_cli.cmd_run, [
+                    "--instruction", "click", "--script", str(script), *extra,
+                ])
+                self.assertEqual(code, 2)
+                self.assertIn("must be", err)
+
     def test_run_step_budget_exit_code(self):
         script = write_script(self.tmp / "script.jsonl", [
             "Action: click(start_box='<|box_start|>(500,500)<|box_end|>')",

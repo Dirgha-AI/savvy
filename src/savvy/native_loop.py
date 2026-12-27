@@ -397,6 +397,10 @@ class NativeLoop:
         self.frame_encoder = frame_encoder
         self.actuator = actuator
         self._has_executor = actuator is not None or executor is not None
+        if self.actuator is not None and mode == "dry-run":
+            actuator_mode = getattr(self.actuator, "mode", None)
+            if actuator_mode in (ActuationMode.BACKGROUND, ActuationMode.DRIVE):
+                raise ValueError("dry-run loop cannot use a live actuator")
         if self.actuator is None:
             self.actuator = Actuator(
                 receipts,
