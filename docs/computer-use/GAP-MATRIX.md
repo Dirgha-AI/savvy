@@ -6,11 +6,11 @@ missing a real backend or live check, or interface/fixture-tested only;
 **Mock-only** = test double only; **Missing** = not implemented. No capability
 is marked Real on the strength of a mock alone.
 
-Totals (59 rows):
+Totals (60 rows):
 
 | Status | Before this branch | After this branch |
 |---|---|---|
-| Real | 17 | 47 |
+| Real | 17 | 48 |
 | Partial | 15 | 11 |
 | Mock-only | 0 | 0 |
 | Missing | 18 | 1 |
@@ -76,6 +76,7 @@ Totals (59 rows):
 | CU-57 | Hybrid GUI + SDK/tool actions under one gate and receipt chain | Missing | Real | `native_actions.py`, `native_loop.py`; `tests/test_native_loop.py` | `run`/`shell` -> `script`, `tool`/`mcp` -> `api`; gate classifies; dry-run receipts; live dispatch only through an injected tool executor |
 | CU-58 | Pixel-only frame-bounds verifier (opt-in) | Missing | Real | `click_verify.py`; `tests/test_bounds_verifier.py` | `BoundsVerifier(width, height)` accepts a finite point inside the frame at confidence 0.5; composes with `GeometryVerifier`; rejects out-of-frame and non-finite points |
 | CU-59 | Full native action-space parity + pyautogui interop | Missing | Real | `native_actions.py`, `native_cli.py`; `tests/test_native_action_space.py` | `select` -> `drag`, `keydown`/`hold` -> `hold`, `keyup`/`release` -> `release`, `press` -> single `key` (hotkey stays `press`); `to_pyautogui()` renders code only (never executed); `savvy parse --native --pyautogui` |
+| CU-60 | Expanded model profiles + `savvy models serve` recipes | Missing | Real | `model_profiles.py`, `native_cli.py`; `tests/test_model_serving.py` | UI-TARS-2B-SFT/7B-DPO/72B-DPO + hosted Doubao-1.5-UI-TARS profiles with `hf_id`; closed `ui-tars-2` resolves to `generic`; static vLLM/llama.cpp/HF-endpoint/Ark/OpenAI-compatible recipes; unsupported runtime exits 2 |
 
 ## New in this branch (summary)
 
@@ -94,7 +95,8 @@ Totals (59 rows):
   actions), governed multi-step loop with bounded history and reflection,
   `call_user` handoff, model profile registry, `savvy models` and `savvy run`
   dry-run CLI, opt-in frame-bounds verifier, full action-space parity and
-  pyautogui interop (CU-51 to CU-59).
+  pyautogui interop, expanded model profiles and serving recipes
+  (CU-51 to CU-60).
 
 ## Honest remaining gaps
 
