@@ -94,10 +94,15 @@ def cmd_parse(argv: list[str]) -> int:
     parser.add_argument("--height", type=int, default=None, help="frame height for pixel targets")
     parser.add_argument("--element-ids", default="",
                         help="comma-separated element ids shown to the planner")
+    parser.add_argument("--pyautogui", action="store_true",
+                        help="with --native: also render pyautogui code (needs --width/--height)")
     parser.add_argument("--json", action="store_true", help="print machine-readable output")
     args = parser.parse_args(argv)
 
     if args.native:
+        if args.pyautogui and (not args.width or not args.height):
+            print("error: --pyautogui requires --width and --height", file=sys.stderr)
+            return EXIT_USAGE
         native = parse_native_action(args.text, model_id=args.model,
                                      width=args.width, height=args.height)
         if native is None:
@@ -115,12 +120,18 @@ def cmd_parse(argv: list[str]) -> int:
             "action": {"kind": action.kind, "text": action.text, "target": action.target},
             "gate": {"risk": risk.value, "decision": decision.value, "reason": reason},
         }
+        if args.pyautogui:
+            payload["pyautogui"] = native.to_pyautogui(args.width, args.height)
         if args.json:
             _print_json(payload)
         else:
             print(f"native: {native.name} point={native.point} text={native.text!r}")
             print(f"action: {action.kind} {action.text!r} {action.target!r}")
             print(f"gate: {risk.value}/{decision.value} ({reason})")
+            if args.pyautogui:
+                print("pyautogui:")
+                for line in payload["pyautogui"].splitlines():
+                    print(f"  {line}")
         return EXIT_OK
 
     ids = ({int(part) for part in args.element_ids.split(",") if part.strip()}

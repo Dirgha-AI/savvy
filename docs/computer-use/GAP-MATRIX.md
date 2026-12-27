@@ -6,11 +6,11 @@ missing a real backend or live check, or interface/fixture-tested only;
 **Mock-only** = test double only; **Missing** = not implemented. No capability
 is marked Real on the strength of a mock alone.
 
-Totals (58 rows):
+Totals (59 rows):
 
 | Status | Before this branch | After this branch |
 |---|---|---|
-| Real | 17 | 46 |
+| Real | 17 | 47 |
 | Partial | 15 | 11 |
 | Mock-only | 0 | 0 |
 | Missing | 18 | 1 |
@@ -75,6 +75,7 @@ Totals (58 rows):
 | CU-56 | Model profile registry + `savvy models` / `savvy run` CLI | Missing | Real | `model_profiles.py`, `native_cli.py`, `cli.py`; `tests/test_model_profiles.py`, `tests/test_native_cli.py` | Static profiles (coordinate space, prompt, context, licence, serving); `models list/show`; `run` dry-run only, `--live` refused; exit codes 0/1/2 |
 | CU-57 | Hybrid GUI + SDK/tool actions under one gate and receipt chain | Missing | Real | `native_actions.py`, `native_loop.py`; `tests/test_native_loop.py` | `run`/`shell` -> `script`, `tool`/`mcp` -> `api`; gate classifies; dry-run receipts; live dispatch only through an injected tool executor |
 | CU-58 | Pixel-only frame-bounds verifier (opt-in) | Missing | Real | `click_verify.py`; `tests/test_bounds_verifier.py` | `BoundsVerifier(width, height)` accepts a finite point inside the frame at confidence 0.5; composes with `GeometryVerifier`; rejects out-of-frame and non-finite points |
+| CU-59 | Full native action-space parity + pyautogui interop | Missing | Real | `native_actions.py`, `native_cli.py`; `tests/test_native_action_space.py` | `select` -> `drag`, `keydown`/`hold` -> `hold`, `keyup`/`release` -> `release`, `press` -> single `key` (hotkey stays `press`); `to_pyautogui()` renders code only (never executed); `savvy parse --native --pyautogui` |
 
 ## New in this branch (summary)
 
@@ -92,7 +93,8 @@ Totals (58 rows):
 - Native VLM loop: full native action parser (desktop/mobile + hybrid SDK
   actions), governed multi-step loop with bounded history and reflection,
   `call_user` handoff, model profile registry, `savvy models` and `savvy run`
-  dry-run CLI, opt-in frame-bounds verifier (CU-51 to CU-58).
+  dry-run CLI, opt-in frame-bounds verifier, full action-space parity and
+  pyautogui interop (CU-51 to CU-59).
 
 ## Honest remaining gaps
 

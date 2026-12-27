@@ -30,11 +30,13 @@ loop records `parse_failed` (and reflects once if the reflection budget allows).
 | `click` / `left_single` / `tap` | `click` | write / allow | point or box (centre) |
 | `left_double` / `double_click` | `double` | write / allow | point or box |
 | `right_single` / `right_click` | `right_click` | write / allow | point or box |
-| `drag` | `drag` | write / allow | `start_box`/`start_point` + `end_box`/`end_point` |
+| `drag` / `select` | `drag` | write / allow | `start_box`/`start_point` + `end_box`/`end_point` |
 | `scroll` | `scroll` | write / allow | point + `direction` in up/down/left/right |
 | `type` | `type` | write / allow | `content`; credential text is blocked |
-| `hotkey` | `press` | write / allow | `key='ctrl c'` |
-| `key` / `press_enter` | `key` | write / allow | `key='enter'` |
+| `hotkey` | `press` | write / allow | `key='ctrl c'` (chord) |
+| `press` / `key` / `press_enter` | `key` | write / allow | `key='enter'` (single key) |
+| `keydown` / `hold` | `hold` | write / allow | `key='shift'` (key down) |
+| `keyup` / `release` | `release` | write / allow | `key='shift'` (key up) |
 | `wait` | `wait` | read / allow | re-observes on the next step |
 | `finished` / `terminate` | `done` | read / allow | ends the run as `done` |
 | `call_user` / `ask_user_question` | `call_user` | read / allow | ends the run as `user_input_required` |
@@ -148,10 +150,24 @@ savvy run --instruction "Search for the quarterly report" \
 # Dry run against a served OpenAI-compatible endpoint
 savvy run --instruction "Open settings" \
   --base-url http://127.0.0.1:8000/v1 --model ui-tars-1.5-7b
+
+# Parse a native reply and render pyautogui code for an OSWorld-style runner
+savvy parse "Action: click(start_box='<|box_start|>(500,500)<|box_end|>')" \
+  --native --width 1280 --height 800 --pyautogui --json
 ```
 
 Exit codes: `0` when the run ends `done`, `1` for any other status or a
 refused `--live`, `2` for usage errors.
+
+**pyautogui interop.** `to_pyautogui(action, width, height, input_swap=False)`
+renders one parsed action as pyautogui code using the same conventions as the
+UI-TARS `parsing_response_to_pyautogui_code` helper (pixel coordinates from the
+normalized point, `hotkey` split on spaces, clipboard paste when `input_swap`
+is true, trailing newline presses enter, `finished` renders as `DONE`). It is
+code generation only: Savvy never executes the generated string, and actions
+pyautogui cannot express render as a single-line comment. `hotkey` keys are
+split on spaces (`ctrl c`), matching the UI-TARS helper; `ctrl+c` is a single
+token and should be written with a space.
 
 ## 9. Library
 

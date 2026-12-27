@@ -11,9 +11,10 @@ Supported reply shapes (all fail closed to ``None`` when malformed):
 * ``Action: click(point='<point>x y</point>')``, ``click(x=.., y=..)`` and
   ``click(x, y)``;
 * the desktop/mobile action space: ``left_double``, ``right_single``,
-  ``left_single``, ``drag``, ``scroll``, ``type``, ``hotkey``, ``wait``,
-  ``finished``, ``call_user``, ``long_press``, ``open_app``, ``press_home``,
-  ``press_back``, ``press_enter``;
+  ``left_single``, ``drag``, ``select``, ``scroll``, ``type``, ``hotkey``,
+  ``press``, ``keydown``, ``keyup``, ``release``, ``wait``, ``finished``,
+  ``call_user``, ``long_press``, ``open_app``, ``press_home``, ``press_back``,
+  ``press_enter``, ``hover``;
 * hybrid SDK actions: ``run(command='...')`` / ``shell(...)`` -> ``script``
   and ``tool(name='...', arguments='...')`` -> ``api``;
 * JSON action objects (``{"action": "click", "x": .., "y": ..}``,
@@ -57,12 +58,19 @@ _ACTION_NAMES = {
     "right_click": "right_click",
     "drag": "drag",
     "left_click_drag": "drag",
+    "select": "drag",
     "scroll": "scroll",
     "hscroll": "scroll",
     "type": "type",
     "hotkey": "press",
-    "press": "press",
+    "press": "key",
     "key": "key",
+    "keydown": "hold",
+    "key_down": "hold",
+    "hold": "hold",
+    "keyup": "release",
+    "key_up": "release",
+    "release": "release",
     "wait": "wait",
     "finished": "done",
     "finish": "done",
@@ -124,7 +132,8 @@ class NativeAction:
             return Action(kind="drag", text="", target=f"{start},{end}" if start and end else "")
         if kind == "scroll":
             return Action(kind="scroll", text=self.text, target=_point_target(self.point, width, height))
-        if kind in ("type", "press", "key", "done", "call_user", "launch", "script", "api"):
+        if kind in ("type", "press", "key", "hold", "release", "done", "call_user",
+                    "launch", "script", "api"):
             return Action(kind=kind, text=self.text, target="")
         return Action(kind=kind, text=self.text, target="")
 
@@ -137,6 +146,11 @@ class NativeAction:
             "text": self.text,
             "params": dict(self.params),
         }
+
+    def to_pyautogui(self, width: int | None, height: int | None, *,
+                     input_swap: bool = False) -> str:
+        """Render this action as pyautogui code (see :func:`to_pyautogui`)."""
+        return to_pyautogui(self, width, height, input_swap=input_swap)
 
 
 def _point_target(point: tuple[float, float] | None,
@@ -478,10 +492,16 @@ def _json_action(obj: dict, *, family: str, width: float | None, height: float |
             return None
         return NativeAction(name="press", thought=thought, text=key.strip(), raw=json.dumps(obj))
     if canonical == "key":
-        key = args.get("key", args.get("text"))
+        key = args.get("key", args.get("text", args.get("press")))
         if not isinstance(key, str) or not key.strip():
             return None
         return NativeAction(name="key", thought=thought, text=key.strip(), raw=json.dumps(obj))
+    if canonical in ("hold", "release"):
+        key = args.get("key", args.get("keys", args.get("text", args.get("press"))))
+        if not isinstance(key, str) or not key.strip():
+            return None
+        return NativeAction(name=canonical, thought=thought, text=key.strip(),
+                            raw=json.dumps(obj))
     if canonical == "done":
         content = args.get("content", args.get("text", args.get("answer", "")))
         return NativeAction(name="done", thought=thought,
@@ -640,7 +660,7 @@ def parse_native_action(raw: str, model_id: str = "ui-tars-1.5-7b",
         return NativeAction(name="press", thought=thought, text=text, raw=raw)
 
     if canonical == "key":
-        key = kwargs.get("key", kwargs.get("text"))
+        key = kwargs.get("key", kwargs.get("text", kwargs.get("press")))
         if key is None and positional:
             key = positional[0]
         if key is None and name.strip().lower() == "press_enter":
@@ -651,6 +671,17 @@ def parse_native_action(raw: str, model_id: str = "ui-tars-1.5-7b",
         if not text:
             return None
         return NativeAction(name="key", thought=thought, text=text, raw=raw)
+
+    if canonical in ("hold", "release"):
+        key = kwargs.get("key", kwargs.get("keys", kwargs.get("text", kwargs.get("press"))))
+        if key is None and positional:
+            key = positional[0]
+        if key is None:
+            return None
+        text = _unquote(key).strip()
+        if not text:
+            return None
+        return NativeAction(name=canonical, thought=thought, text=text, raw=raw)
 
     if canonical == "done":
         content = kwargs.get("content", kwargs.get("text", ""))
@@ -716,3 +747,128 @@ def parse_native_action(raw: str, model_id: str = "ui-tars-1.5-7b",
         return NativeAction(name="api", thought=thought, text=payload, raw=raw)
 
     return None
+
+
+# ---------------------------------------------------------------------------
+# pyautogui interop (code generation only; nothing is executed here)
+# ---------------------------------------------------------------------------
+
+_PYAUTOGUI_ARROWS = {
+    "arrowleft": "left", "arrowright": "right", "arrowup": "up", "arrowdown": "down",
+}
+
+
+def _pyautogui_key(key: str) -> str:
+    k = key.strip().lower()
+    if k in _PYAUTOGUI_ARROWS:
+        return _PYAUTOGUI_ARROWS[k]
+    if k == "space":
+        return " "
+    return k
+
+
+def _pyautogui_quote(text: str) -> str:
+    body = (text.replace("\\", "\\\\").replace("'", "\\'")
+            .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t"))
+    return "'" + body + "'"
+
+
+def _pyautogui_comment(text: str) -> str:
+    return " ".join(str(text).split())
+
+
+def _pyautogui_point(point: tuple[float, float] | None,
+                     width: int | None, height: int | None
+                     ) -> tuple[float, float] | None:
+    if point is None or not width or not height:
+        return None
+    return round(point[0] * width, 3), round(point[1] * height, 3)
+
+
+def to_pyautogui(action: NativeAction, width: int | None, height: int | None, *,
+                 input_swap: bool = False) -> str:
+    """Render one parsed action as pyautogui code for OSWorld-style runners.
+
+    Mirrors the UI-TARS ``parsing_response_to_pyautogui_code`` conventions:
+    pixel coordinates come from the normalized point and the frame size,
+    ``hotkey`` splits keys on spaces, ``type`` pastes through the clipboard
+    when ``input_swap`` is true and writes otherwise, and a trailing newline
+    presses enter. ``finished`` renders as ``DONE``. Actions pyautogui cannot
+    express render as a comment line; nothing here is executed by Savvy.
+    """
+    name = action.name
+    if name == "done":
+        return "DONE"
+    if name == "wait":
+        return "time.sleep(5)"
+    if name in ("click", "double", "right_click", "move", "long_press"):
+        pt = _pyautogui_point(action.point, width, height)
+        if pt is None:
+            return f"# {name}: no pixel target"
+        x, y = pt
+        if name == "click":
+            return f"pyautogui.click({x}, {y}, button='left')"
+        if name == "double":
+            return f"pyautogui.doubleClick({x}, {y}, button='left')"
+        if name == "right_click":
+            return f"pyautogui.click({x}, {y}, button='right')"
+        if name == "move":
+            return f"pyautogui.moveTo({x}, {y})"
+        return f"pyautogui.mouseDown({x}, {y})\ntime.sleep(0.5)\npyautogui.mouseUp({x}, {y})"
+    if name == "drag":
+        start = _pyautogui_point(action.point, width, height)
+        end = _pyautogui_point(action.end_point, width, height)
+        if start is None or end is None:
+            return "# drag: no pixel target"
+        return (f"pyautogui.moveTo({start[0]}, {start[1]})\n"
+                f"pyautogui.dragTo({end[0]}, {end[1]}, duration=1.0)")
+    if name == "scroll":
+        pt = _pyautogui_point(action.point, width, height)
+        direction = action.text.lower()
+        if direction in ("up", "down"):
+            amount = 5 if direction == "up" else -5
+            if pt is None:
+                return f"pyautogui.scroll({amount})"
+            return f"pyautogui.scroll({amount}, x={pt[0]}, y={pt[1]})"
+        if direction in ("left", "right"):
+            amount = -5 if direction == "left" else 5
+            if pt is None:
+                return f"pyautogui.hscroll({amount})"
+            return f"pyautogui.hscroll({amount}, x={pt[0]}, y={pt[1]})"
+        return f"# scroll: unknown direction {_pyautogui_comment(direction)}"
+    if name == "type":
+        content = action.text
+        stripped = content.rstrip("\n")
+        lines: list[str] = []
+        if input_swap:
+            lines.append("import pyperclip")
+            lines.append(f"pyperclip.copy({_pyautogui_quote(stripped)})")
+            lines.append("pyautogui.hotkey('ctrl', 'v')")
+        else:
+            lines.append(f"pyautogui.write({_pyautogui_quote(stripped)}, interval=0.1)")
+        lines.append("time.sleep(0.5)")
+        if content.endswith("\n"):
+            lines.append("pyautogui.press('enter')")
+        return "\n".join(lines)
+    if name == "press":
+        keys = [_pyautogui_key(k) for k in action.text.split() if k.strip()]
+        if not keys:
+            return "# hotkey: no keys"
+        return "pyautogui.hotkey(" + ", ".join(repr(k) for k in keys) + ")"
+    if name == "key":
+        return f"pyautogui.press({_pyautogui_key(action.text)!r})"
+    if name == "hold":
+        return f"pyautogui.keyDown({_pyautogui_key(action.text)!r})"
+    if name == "release":
+        return f"pyautogui.keyUp({_pyautogui_key(action.text)!r})"
+    if name == "home":
+        return "pyautogui.press('home')"
+    if name == "back":
+        return "pyautogui.hotkey('alt', 'left')"
+    if name == "launch":
+        return f"# open_app: {_pyautogui_comment(action.text)}"
+    if name == "call_user":
+        return f"# call_user: {_pyautogui_comment(action.text)}"
+    if name in ("script", "api", "navigate"):
+        return f"# {name}: {_pyautogui_comment(action.text)}"
+    return f"# Unrecognized action type: {name}"

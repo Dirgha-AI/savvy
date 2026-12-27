@@ -63,6 +63,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/test_model_profiles.py`, `tests/test_native_cli.py`,
   `tests/test_bounds_verifier.py` (80). Closes CU-51 to CU-58 in
   `docs/computer-use/GAP-MATRIX.md`.
+- Full native action-space parity (`savvy.native_actions`): `select` maps to
+  `drag`, `keydown`/`hold` to `hold`, `keyup`/`release` to `release`, and
+  `press` is a single key (`key`) while `hotkey` stays a chord (`press`);
+  `to_pyautogui()` renders any parsed action as pyautogui code for
+  OSWorld-style runners (code generation only, never executed) and
+  `savvy parse --native --pyautogui --width W --height H` exposes it. Tests in
+  `tests/test_native_action_space.py` (22). Closes CU-59.
 
 ### Docs
 - `docs/computer-use/NATIVE-ACTIONS.md` (protocol, loop, history, reflection,
