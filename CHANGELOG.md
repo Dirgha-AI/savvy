@@ -149,6 +149,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fails closed; `RunResult.task_verified` is `True`/`False`/`None` and is
   carried in the trace and events. Tests in `tests/test_native_task_verify.py`
   (14). Closes CU-63.
+- Trajectory export/import for the native loop (`savvy.native_trajectories`,
+  `savvy run --export-trajectories <path>`, `savvy trajectories show <path>`):
+  one JSONL file per run with a header row (deterministic `trajectory_id`,
+  instruction, model, status, `sdk_status`, `task_verified`, counts) and one
+  state-action row per step (observation sha256, thought, parsed action, raw
+  action text, status, reason, reflection, receipt hash, `samples`, `chosen`,
+  `elapsed_ms`), redacted like the trace; `trajectory_rows()` and
+  `export_trajectory()` require a keyword-only `secrets` tuple (the CLI passes
+  the loop's vault secrets); `load_trajectory()` validates the header,
+  trajectory id, step numbering and step count. Tests in
+  `tests/test_native_trajectories.py` (8). Closes CU-64.
 
 ### Docs
 - `docs/computer-use/NATIVE-ACTIONS.md` (protocol, loop, history, reflection,

@@ -83,19 +83,21 @@ def main(argv: list[str] | None = None) -> int:
         handlers = {"local": surface_cli.cmd_local, "code": surface_cli.cmd_code,
                     "verify": surface_cli.cmd_verify}
         return handlers[args[0]](args[1:])
-    if args[0] in ("run", "models", "parse"):
+    if args[0] in ("run", "models", "parse", "trajectories"):
         from . import native_cli
 
         handlers = {"run": native_cli.cmd_run, "models": native_cli.cmd_models,
-                    "parse": native_cli.cmd_parse}
+                    "parse": native_cli.cmd_parse,
+                    "trajectories": native_cli.cmd_trajectories}
         return handlers[args[0]](args[1:])
     if args[0] in ("-h", "--help", "help"):
         print("usage: savvy [doctor [--fix] [--json] | demo [--out DIR] [--quiet] | mcp] | noca ...")
         print("       savvy task start|status|pause|resume|stop|inject|respond|events"
               "|screenshots|serve ...")
         print("       savvy run --instruction TEXT (--script FILE | --base-url URL)")
-        print("       savvy models list|show <id>")
+        print("       savvy models list|show|serve <id>")
         print("       savvy parse TEXT [--native] [--json]")
+        print("       savvy trajectories show <path> [--json]")
         return 0
     print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, run, models, parse)")
     return 2

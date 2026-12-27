@@ -27,6 +27,8 @@ from .native_loop import (
 )
 from .receipts import ReceiptLog
 from .task_verify import FileExistsVerifier, TextContainsVerifier
+from .native_trajectories import export_trajectory, load_trajectory
+from .privacy import known_secret_values
 
 EXIT_OK = 0
 EXIT_REFUSED = 1
@@ -246,6 +248,8 @@ def cmd_run(argv: list[str]) -> int:
     parser.add_argument("--trace", default=None, help="write a JSONL trace to this path")
     parser.add_argument("--events", default=None,
                         help="write the JSONL event stream (run/step/action events) to this path")
+    parser.add_argument("--export-trajectories", default=None,
+                        help="write the run as a trajectory JSONL (state-action pairs) to this path")
     parser.add_argument("--receipts", default=None,
                         help="receipts JSONL path (default: a fresh temp directory)")
     parser.add_argument("--approve", action="store_true",
@@ -333,6 +337,10 @@ def cmd_run(argv: list[str]) -> int:
         zoom_policy=zoom_policy, task_verifier=task_verifier)
     result = loop.run(args.instruction, trace_path=args.trace)
     payload = result.to_dict()
+    if args.export_trajectories:
+        payload["trajectories_path"] = export_trajectory(
+            result, args.export_trajectories,
+            secrets=known_secret_values(loop.vault))
     if args.json:
         _print_json(payload)
     else:
@@ -351,5 +359,36 @@ def cmd_run(argv: list[str]) -> int:
             print(f"trace: {result.trace_path}")
         if args.events:
             print(f"events: {args.events}")
+        if args.export_trajectories:
+            print(f"trajectories: {args.export_trajectories}")
         print(f"receipts: {result.receipts_path}")
     return EXIT_OK if result.status == "done" else EXIT_REFUSED
+
+
+def cmd_trajectories(argv: list[str]) -> int:
+    """Inspect a trajectory JSONL file written by `savvy run --export-trajectories`."""
+    parser = argparse.ArgumentParser(
+        prog="savvy trajectories",
+        description="Inspect a trajectory JSONL file (state-action pairs).")
+    sub = parser.add_subparsers(dest="command", required=True)
+    p_show = sub.add_parser("show", help="validate and summarize one trajectory file")
+    p_show.add_argument("path", help="trajectory JSONL path")
+    p_show.add_argument("--json", action="store_true", help="print machine-readable output")
+    args = parser.parse_args(argv)
+    try:
+        trajectory = load_trajectory(args.path)
+    except (OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_REFUSED
+    if args.json:
+        _print_json(trajectory.to_dict())
+    else:
+        print(f"trajectory_id: {trajectory.trajectory_id}")
+        print(f"model: {trajectory.model}")
+        print(f"status: {trajectory.status}")
+        print(f"task_verified: {trajectory.task_verified}")
+        print(f"steps: {len(trajectory.steps)}")
+        for step in trajectory.steps:
+            action = step.get("action") or {}
+            print(f"  {step.get('step')}. {action.get('name', '-'):<12} {step.get('status', '')}")
+    return EXIT_OK
