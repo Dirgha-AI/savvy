@@ -230,6 +230,8 @@ def cmd_run(argv: list[str]) -> int:
                         help="frames kept in the history window")
     parser.add_argument("--max-reflections", type=int, default=2,
                         help="retries allowed after a refused or failed action")
+    parser.add_argument("--best-of-n", type=int, default=1,
+                        help="sample N model replies per step and pick the best (default 1)")
     parser.add_argument("--width", type=int, default=1280, help="dry-run observation width")
     parser.add_argument("--height", type=int, default=800, help="dry-run observation height")
     parser.add_argument("--trace", default=None, help="write a JSONL trace to this path")
@@ -263,6 +265,9 @@ def cmd_run(argv: list[str]) -> int:
         print("error: --max-steps and --max-observations must be >= 1; "
               "--max-reflections must be >= 0", file=sys.stderr)
         return EXIT_USAGE
+    if args.best_of_n < 1:
+        print("error: --best-of-n must be >= 1", file=sys.stderr)
+        return EXIT_USAGE
     if args.script:
         try:
             replies = _load_script(args.script)
@@ -286,7 +291,7 @@ def cmd_run(argv: list[str]) -> int:
         mode="dry-run", max_steps=args.max_steps,
         max_observations=args.max_observations,
         max_reflections=args.max_reflections, approved=args.approve,
-        events_path=args.events)
+        events_path=args.events, best_of_n=args.best_of_n)
     result = loop.run(args.instruction, trace_path=args.trace)
     payload = result.to_dict()
     if args.json:
