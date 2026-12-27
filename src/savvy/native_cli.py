@@ -1,0 +1,256 @@
+"""CLI handlers for `savvy run` and `savvy models`.
+
+Kept apart from ``cli.py`` so the dispatcher stays a table. ``savvy run`` is
+dry-run only: it parses, gates and receipts every proposed action and never
+dispatches to a device (live dispatch needs an executor wired by the
+embedding product). ``savvy models`` lists or shows the static model profiles.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+from .gate import classify
+from .grammar import parse_line
+from .model_profiles import get_profile, list_profiles
+from .native_actions import parse_native_action
+from .native_loop import (
+    NativeLoop,
+    OpenAICompatibleTransport,
+    ScriptedTransport,
+    StaticObserver,
+)
+from .receipts import ReceiptLog
+
+EXIT_OK = 0
+EXIT_REFUSED = 1
+EXIT_USAGE = 2
+
+
+def _print_json(payload: dict) -> None:
+    print(json.dumps(payload, indent=2, sort_keys=True))
+
+
+def cmd_models(argv: list[str]) -> int:
+    """List known model profiles or show one resolved profile."""
+    parser = argparse.ArgumentParser(
+        prog="savvy models",
+        description="List or show native model profiles (coordinate space, prompt, context, licence).")
+    sub = parser.add_subparsers(dest="command", required=True)
+    p_list = sub.add_parser("list", help="list known model profiles")
+    p_list.add_argument("--json", action="store_true", help="print machine-readable output")
+    p_show = sub.add_parser("show", help="show one model profile (unknown ids resolve to generic)")
+    p_show.add_argument("model", help="model id or family alias")
+    p_show.add_argument("--json", action="store_true", help="print machine-readable output")
+    args = parser.parse_args(argv)
+
+    if args.command == "list":
+        profiles = [profile.to_dict() for profile in list_profiles()]
+        if args.json:
+            _print_json({"profiles": profiles})
+        else:
+            print(f"{'id':<16} {'family':<11} {'coords':<16} {'context':>9}  licence")
+            for profile in list_profiles():
+                context = str(profile.context_tokens) if profile.context_tokens else "-"
+                print(f"{profile.id:<16} {profile.family:<11} "
+                      f"{profile.coordinate_space:<16} {context:>9}  {profile.licence}")
+        return EXIT_OK
+
+    profile = get_profile(args.model)
+    payload = profile.to_dict()
+    payload["requested"] = args.model
+    payload["resolved"] = profile.id
+    if args.json:
+        _print_json(payload)
+    else:
+        print(f"id: {profile.id} (requested {args.model!r})")
+        print(f"family: {profile.family}")
+        print(f"display_name: {profile.display_name}")
+        print(f"coordinate_space: {profile.coordinate_space}")
+        print(f"prompt_template: {profile.prompt_template}")
+        print(f"context_tokens: {profile.context_tokens}")
+        print(f"licence: {profile.licence}")
+        print(f"serving: {', '.join(profile.serving)}")
+        if profile.notes:
+            print(f"notes: {profile.notes}")
+    return EXIT_OK
+
+
+def cmd_parse(argv: list[str]) -> int:
+    """Parse a command line or a native VLM reply without acting."""
+    parser = argparse.ArgumentParser(
+        prog="savvy parse",
+        description="Parse a command line (or a native VLM reply with --native) without acting.")
+    parser.add_argument("text", help="command line (e.g. 'click 10, 20') or native reply")
+    parser.add_argument("--native", action="store_true",
+                        help="parse a native Thought/Action reply")
+    parser.add_argument("--model", default="ui-tars-1.5-7b",
+                        help="model id or profile id for --native coordinates")
+    parser.add_argument("--width", type=int, default=None, help="frame width for pixel targets")
+    parser.add_argument("--height", type=int, default=None, help="frame height for pixel targets")
+    parser.add_argument("--element-ids", default="",
+                        help="comma-separated element ids shown to the planner")
+    parser.add_argument("--json", action="store_true", help="print machine-readable output")
+    args = parser.parse_args(argv)
+
+    if args.native:
+        native = parse_native_action(args.text, model_id=args.model,
+                                     width=args.width, height=args.height)
+        if native is None:
+            payload = {"parsed": False, "reason": "no valid native action"}
+            if args.json:
+                _print_json(payload)
+            else:
+                print("not parsed: no valid native action", file=sys.stderr)
+            return EXIT_REFUSED
+        action = native.to_action(args.width, args.height)
+        risk, decision, reason = classify(action)
+        payload = {
+            "parsed": True,
+            "native": native.to_dict(),
+            "action": {"kind": action.kind, "text": action.text, "target": action.target},
+            "gate": {"risk": risk.value, "decision": decision.value, "reason": reason},
+        }
+        if args.json:
+            _print_json(payload)
+        else:
+            print(f"native: {native.name} point={native.point} text={native.text!r}")
+            print(f"action: {action.kind} {action.text!r} {action.target!r}")
+            print(f"gate: {risk.value}/{decision.value} ({reason})")
+        return EXIT_OK
+
+    ids = ({int(part) for part in args.element_ids.split(",") if part.strip()}
+           if args.element_ids else None)
+    parsed = parse_line(args.text, ids)
+    if parsed is None:
+        payload = {"parsed": False, "reason": "not a command line"}
+        if args.json:
+            _print_json(payload)
+        else:
+            print("not parsed: not a command line", file=sys.stderr)
+        return EXIT_REFUSED
+    payload = {"parsed": True, "verb": parsed.verb, "args": list(parsed.args),
+               "element_id": parsed.element_id, "coords": list(parsed.coords)}
+    if args.json:
+        _print_json(payload)
+    else:
+        print(f'ParsedCommand {{ verb: "{parsed.verb}", args: {list(parsed.args)!r}, '
+              f"element_id: {parsed.element_id}, coords: {list(parsed.coords)!r} }}")
+    return EXIT_OK
+
+
+def _load_script(path: str) -> list[str]:
+    """Read a JSONL script of model replies (a JSON string or {"reply": ...})."""
+    replies: list[str] = []
+    for lineno, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError as exc:
+            raise ValueError(f"{path}:{lineno}: invalid JSON: {exc}") from exc
+        if isinstance(obj, str):
+            replies.append(obj)
+        elif isinstance(obj, dict) and isinstance(obj.get("reply"), str):
+            replies.append(obj["reply"])
+        else:
+            raise ValueError(
+                f"{path}:{lineno}: expected a JSON string or {{\"reply\": \"...\"}}")
+    if not replies:
+        raise ValueError(f"{path}: no replies")
+    return replies
+
+
+def cmd_run(argv: list[str]) -> int:
+    """Run one governed native-VLM task loop in dry-run mode."""
+    parser = argparse.ArgumentParser(
+        prog="savvy run",
+        description="Run one governed native-VLM task loop (dry-run: gate and receipts, no dispatch).")
+    parser.add_argument("--instruction", required=True, help="task instruction for the model")
+    parser.add_argument("--model", default="ui-tars-1.5-7b",
+                        help="model id or profile id (default: ui-tars-1.5-7b)")
+    parser.add_argument("--script", default=None,
+                        help="JSONL file of scripted model replies (offline dry run)")
+    parser.add_argument("--base-url", default=None,
+                        help="OpenAI-compatible endpoint base URL (e.g. http://127.0.0.1:8000/v1)")
+    parser.add_argument("--api-key-env", default="SAVVY_API_KEY",
+                        help="environment variable holding the endpoint key (never printed)")
+    parser.add_argument("--max-tokens", type=int, default=None,
+                        help="max_tokens sent to the endpoint")
+    parser.add_argument("--max-steps", type=int, default=10, help="step budget")
+    parser.add_argument("--max-observations", type=int, default=5,
+                        help="frames kept in the history window")
+    parser.add_argument("--max-reflections", type=int, default=2,
+                        help="retries allowed after a refused or failed action")
+    parser.add_argument("--width", type=int, default=1280, help="dry-run observation width")
+    parser.add_argument("--height", type=int, default=800, help="dry-run observation height")
+    parser.add_argument("--trace", default=None, help="write a JSONL trace to this path")
+    parser.add_argument("--receipts", default=None,
+                        help="receipts JSONL path (default: a fresh temp directory)")
+    parser.add_argument("--approve", action="store_true",
+                        help="approve CONFIRM-class actions for this run (gate still applies)")
+    parser.add_argument("--live", action="store_true",
+                        help="request live dispatch (refused: the CLI has no executor)")
+    parser.add_argument("--json", action="store_true", help="print machine-readable output")
+    args = parser.parse_args(argv)
+
+    if args.live:
+        payload = {
+            "status": "refused",
+            "reason_code": "live_requires_executor",
+            "reason": ("live mode requires an executor wired by the embedding product; "
+                       "the CLI runs dry-run only"),
+        }
+        if args.json:
+            _print_json(payload)
+        else:
+            print("refused: " + payload["reason"], file=sys.stderr)
+        return EXIT_REFUSED
+    if bool(args.script) == bool(args.base_url):
+        print("error: pass exactly one of --script or --base-url", file=sys.stderr)
+        return EXIT_USAGE
+    if args.script:
+        try:
+            replies = _load_script(args.script)
+        except (OSError, ValueError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return EXIT_USAGE
+        transport = ScriptedTransport(replies)
+    else:
+        key = os.environ.get(args.api_key_env, "") if args.api_key_env else ""
+        transport = OpenAICompatibleTransport(
+            args.base_url, model=args.model, api_key=key, max_tokens=args.max_tokens)
+
+    if args.receipts:
+        receipts_path = Path(args.receipts)
+    else:
+        receipts_path = Path(tempfile.mkdtemp(prefix="savvy-run-")) / "receipts.jsonl"
+    receipts = ReceiptLog(receipts_path)
+    loop = NativeLoop(
+        receipts=receipts, transport=transport, model=args.model,
+        observer=StaticObserver(width=args.width, height=args.height),
+        mode="dry-run", max_steps=args.max_steps,
+        max_observations=args.max_observations,
+        max_reflections=args.max_reflections, approved=args.approve)
+    result = loop.run(args.instruction, trace_path=args.trace)
+    payload = result.to_dict()
+    if args.json:
+        _print_json(payload)
+    else:
+        print(f"status={result.status} steps={len(result.steps)} receipts={result.receipts} "
+              f"reflections={result.reflections} receipts_verified={result.receipts_verified}")
+        for step in result.steps:
+            action = step.action.name if step.action else "-"
+            print(f"  {step.index}. {action:<12} {step.status:<18} {step.reason[:80]}")
+        if result.final_text:
+            print(f"final: {result.final_text}")
+        if result.reason:
+            print(f"reason: {result.reason}")
+        if result.trace_path:
+            print(f"trace: {result.trace_path}")
+        print(f"receipts: {result.receipts_path}")
+    return EXIT_OK if result.status == "done" else EXIT_REFUSED

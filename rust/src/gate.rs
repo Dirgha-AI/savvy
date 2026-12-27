@@ -157,7 +157,7 @@ pub fn classify(action: &Action) -> (Risk, GateDecision, String) {
         "type" | "key" | "script" | "api" if !action.text.is_empty() => {
             (Risk::Write, GateDecision::Allow, "state-changing input".into())
         }
-        "click" | "press" | "double" | "drag" | "scroll" => {
+        "click" | "right_click" | "press" | "double" | "drag" | "scroll" => {
             (Risk::Write, GateDecision::Allow, "may change state; verifier must re-observe".into())
         }
         _ => (Risk::Read, GateDecision::Allow, "non-mutating observation".into()),

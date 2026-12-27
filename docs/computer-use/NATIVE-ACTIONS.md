@@ -1,0 +1,176 @@
+# Native VLM action protocol and loop
+
+Savvy's governed multi-step loop for native GUI agent models: one reply is a
+thought plus one action, every action passes the same gate, pre-verify, mode
+and receipt ladder as the rest of Savvy, and the run ends on `finished()`,
+`call_user()`, a refusal, or the step budget. Dry-run is the default: actions
+are parsed, gated and receipted, and nothing is dispatched until a live mode
+and an executor are wired.
+
+Modules: `src/savvy/native_actions.py` (parser), `src/savvy/native_loop.py`
+(loop, transports, history, trace), `src/savvy/model_profiles.py` (static
+model metadata), `src/savvy/native_cli.py` (`savvy run`, `savvy models`).
+
+## 1. Reply format
+
+```text
+Thought: <one sentence plan and target>
+Action: <one action from the action space>
+```
+
+`Action:` may also be a JSON object (`{"action": "click", "x": 100, "y": 200}`,
+`{"point_2d": [250, 750]}`) or a `<tool_call>` block with a `computer_use`
+call. Malformed, unknown or out-of-range replies fail closed to `None` and the
+loop records `parse_failed` (and reflects once if the reflection budget allows).
+
+## 2. Action space
+
+| Native action | Savvy kind | Gate class | Notes |
+|---|---|---|---|
+| `click` / `left_single` / `tap` | `click` | write / allow | point or box (centre) |
+| `left_double` / `double_click` | `double` | write / allow | point or box |
+| `right_single` / `right_click` | `right_click` | write / allow | point or box |
+| `drag` | `drag` | write / allow | `start_box`/`start_point` + `end_box`/`end_point` |
+| `scroll` | `scroll` | write / allow | point + `direction` in up/down/left/right |
+| `type` | `type` | write / allow | `content`; credential text is blocked |
+| `hotkey` | `press` | write / allow | `key='ctrl c'` |
+| `key` / `press_enter` | `key` | write / allow | `key='enter'` |
+| `wait` | `wait` | read / allow | re-observes on the next step |
+| `finished` / `terminate` | `done` | read / allow | ends the run as `done` |
+| `call_user` / `ask_user_question` | `call_user` | read / allow | ends the run as `user_input_required` |
+| `long_press` | `long_press` | write / allow | point or box |
+| `open_app` | `launch` | write / allow | `app_name` |
+| `press_home` / `press_back` | `home` / `back` | write / allow | |
+| `move` / `hover` / `mouse_move` | `move` | read / allow | point |
+| `visit_url` | `navigate` | write / allow | URL goes through the domain guard |
+| `run` / `shell` / `exec` / `terminal` | `script` | write / allow | hybrid SDK; hard rules still block |
+| `tool` / `mcp` | `api` | write / allow | hybrid SDK; JSON payload `{name, arguments}` |
+
+The gate is exhaustive: an unknown kind fails closed with
+`unsupported action kind`. `script` and `api` actions go through the same
+`classify()` call as GUI actions, so `sudo`, destructive shell commands,
+credential text and domain-guard refusals block before anything runs.
+
+## 3. Coordinates
+
+Coordinates are normalized to `[0, 1]`; a point becomes pixels only when the
+observation size is known (`NativeAction.to_action(width, height)`).
+
+| Model family | Coordinate space | Parser rule |
+|---|---|---|
+| `ui-tars` | 0-1000 relative | values in `[0, 1]` kept as normalized; a 4-number box uses its centre |
+| `qwen3-vl` | 0-1000 relative | same; JSON `point_2d` / `coordinate` / `x`,`y` |
+| `qwen2.5-vl` | absolute pixels in the model input frame | `width`/`height` required; out-of-frame rejected |
+| `fara` | 0-1000 display space | `<tool_call>` `computer_use` JSON |
+| unknown | 0-1000 relative | generic fallback |
+
+Out-of-range values, negative values, wrong arity and non-numeric placeholders
+(`(x1,y1)`) return `None`.
+
+## 4. History window
+
+`build_native_messages()` builds the chat messages for one step:
+
+1. system: the family's action template with the instruction (`computer_use`
+   or `mobile_use`; `allow_tools=True` appends the hybrid `run`/`tool` lines);
+2. for each prior step: the observation (an image for the last
+   `max_observations - 1` steps), the assistant's `Thought`/`Action`, and a
+   `Result: <status> (<reason>)` message, plus any `Reflection:` line;
+3. the current observation and `Step k of N`.
+
+Oldest step groups are dropped when the text history exceeds
+`max_history_chars` (default 12,000); the current observation is always last.
+Frames are sent as data URLs only when the bytes are PNG or JPEG, or when the
+embedding passes a `frame_encoder`.
+
+## 5. Loop outcomes
+
+`NativeLoop.run()` returns a `RunResult` with `status` in:
+
+| Status | Meaning |
+|---|---|
+| `done` | the model emitted `finished()`; `final_text` carries its content |
+| `user_input_required` | the model emitted `call_user()`; nothing was dispatched |
+| `needs_approval` | a CONFIRM-class action needs `approved=True` |
+| `blocked` | gate refusal, missing executor, or tool executor error |
+| `verify_failed` | the click point did not verify against the element table |
+| `identity_failed` / `readback_failed` | live actuator identity or read-back refusal |
+| `parse_failed` | the reply had no valid action after the reflection budget |
+| `model_error` / `observe_failed` | transport or observer failure (fail closed) |
+| `step_budget_exhausted` | `max_steps` reached without `finished()` |
+
+A refused or failed action appends a reflection to the history and the model
+gets another attempt, up to `max_reflections` (default 2). `needs_approval`
+stops immediately; pass `approved=True` (CLI `--approve`) to let the gate's
+confirmation pass for that run.
+
+## 6. Receipts and trace
+
+Every step appends one hash-chained receipt: `actuation` (GUI actions through
+the actuator), `native.done`, `native.call_user`, `native.tool_dry_run`,
+`native.tool_executed`, `native.tool_blocked`, `native.tool_needs_approval`,
+`native.tool_error`. Receipts carry hashes, lengths and fixed reason codes,
+never raw action text, typed content or credentials. `RunResult.receipts_verified`
+is the result of `verify()` on the receipt file.
+
+`--trace PATH` writes JSONL: one `{"type": "step", ...}` line per step and a
+final `{"type": "summary", ...}` line. Trace text is redacted: known vault
+secrets are scrubbed and credential-like text becomes `[redacted credential]`.
+
+## 7. Safety posture
+
+- **Dry-run default.** `savvy run` never dispatches; `--live` is refused by
+  the CLI because it has no executor. Live dispatch is a library call with an
+  injected executor (and, for writes, an identity gate and read-back probe).
+- **Gate before dispatch.** Every action is classified by `gate.classify()`;
+  unknown kinds fail closed.
+- **Pre-verify.** A click point is resolved to the smallest enabled element
+  containing it and checked by the actuator's verifier. Pixel-only models with
+  no element table can opt into `BoundsVerifier(width, height)` (frame-bounds
+  check, confidence 0.5) composed with `GeometryVerifier`.
+- **No raw text in receipts.** Only hashes, lengths and fixed codes.
+
+## 8. CLI
+
+```bash
+savvy models list
+savvy models show ui-tars-1.5-7b --json
+
+# Offline dry run with a scripted transcript
+savvy run --instruction "Search for the quarterly report" \
+  --script examples/native_run_script.jsonl \
+  --trace /tmp/savvy-native-trace.jsonl \
+  --receipts /tmp/savvy-native-receipts.jsonl --json
+
+# Dry run against a served OpenAI-compatible endpoint
+savvy run --instruction "Open settings" \
+  --base-url http://127.0.0.1:8000/v1 --model ui-tars-1.5-7b
+```
+
+Exit codes: `0` when the run ends `done`, `1` for any other status or a
+refused `--live`, `2` for usage errors.
+
+## 9. Library
+
+```python
+from savvy.native_loop import NativeLoop, ScriptedTransport, StaticObserver
+from savvy.receipts import ReceiptLog
+
+receipts = ReceiptLog("/tmp/receipts.jsonl")
+loop = NativeLoop(receipts=receipts, transport=ScriptedTransport(replies),
+                  model="ui-tars-1.5-7b", observer=StaticObserver(),
+                  mode="dry-run", max_steps=10, max_reflections=2)
+result = loop.run("Search for the quarterly report", trace_path="/tmp/trace.jsonl")
+print(result.status, result.receipts, result.receipts_verified)
+```
+
+`OpenAICompatibleTransport(base_url, model, api_key=...)` is the explicit
+network transport; core imports never instantiate it.
+
+## 10. Status
+
+`Real` in `GAP-MATRIX.md` (CU-51 to CU-58): implemented and exercised by
+deterministic tests with a scripted transport, a static observer and a fake
+executor. Live desktop/browser/phone execution is still CU-49 (Missing); the
+loop's live path is exercised with a fake actuator and fails closed on
+identity without a planned target context.

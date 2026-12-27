@@ -66,10 +66,10 @@ _TAP_KINDS = frozenset({"click", "tap"})
 # Pointer kinds whose point must be verified before anything is dispatched.
 _VERIFY_KINDS = frozenset({"click", "press", "tap"})
 # Guidance is never a device command: the embedding product speaks/draws it.
-_GUIDANCE_KINDS = frozenset({"point", "say", "done", "wait", "observe", "read"})
+_GUIDANCE_KINDS = frozenset({"point", "say", "done", "wait", "observe", "read", "call_user"})
 # Kinds that mutate state and therefore need identity + read-back when live.
 _WRITE_KINDS = frozenset(
-    {"click", "type", "key", "script", "api", "press", "tap", "scroll"})
+    {"click", "right_click", "type", "key", "script", "api", "press", "tap", "scroll"})
 # Modes that may dispatch: DRY_RUN plans, GUIDE only speaks.
 _LIVE_MODES = frozenset({ActuationMode.BACKGROUND, ActuationMode.DRIVE})
 _KEY_NAMES = frozenset({"back", "home"})

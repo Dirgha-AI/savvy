@@ -6,11 +6,11 @@ missing a real backend or live check, or interface/fixture-tested only;
 **Mock-only** = test double only; **Missing** = not implemented. No capability
 is marked Real on the strength of a mock alone.
 
-Totals (50 rows):
+Totals (58 rows):
 
 | Status | Before this branch | After this branch |
 |---|---|---|
-| Real | 17 | 38 |
+| Real | 17 | 46 |
 | Partial | 15 | 11 |
 | Mock-only | 0 | 0 |
 | Missing | 18 | 1 |
@@ -67,6 +67,14 @@ Totals (50 rows):
 | CU-48 | Benchmark harness (task packs + score regression) | Partial | Real | `benchmark.py`, `conformance.py`, `envrisk.py`; `tests/test_benchmark.py`, `tests/test_conformance.py`, `tests/test_envrisk.py` | Versioned packs, deterministic fixture replay, baseline regression gate wired into CI; no live-device pack (see CU-49) |
 | CU-49 | Live VM/device end-to-end verification | Missing | Missing | Fixtures only (`tests/fixtures/noca/`) | Remaining: live controller VM, real desktop/browser/phone |
 | CU-50 | Multi-target parallel sessions | Missing | Real | `multi_session.py`; `tests/test_multi_session.py` | Registered targets, all-or-nothing plan validation, bounded concurrency refused above the bound, per-session budget, target-isolated failures, one receipt per session (no instruction text) |
+| CU-51 | Native VLM action protocol parser (unified desktop/mobile action space + JSON/tool-call forms) | Missing | Real | `native_actions.py`; `tests/test_native_actions.py` | Thought/Action split; click/double/right_click/drag/scroll/type/hotkey/wait/finished/call_user/long_press/open_app/home/back/enter; 0-1000, 0-1, box-centre and absolute-pixel rules; unknown or out-of-range fails closed |
+| CU-52 | Native multi-step agent loop (observe -> prompt -> parse -> gate -> act -> receipt -> history) | Missing | Real | `native_loop.py`; `tests/test_native_loop.py` | Injected transport/observer/actuator; dry-run default; step budget; receipts verified at end; live path fails closed on identity without a planned target |
+| CU-53 | Bounded observation/thought history window + native action prompt templates | Missing | Real | `native_loop.py`, `grounding_prompts.py`; `tests/test_native_loop.py` | Last N frames + thought/action/result text, trimmed to `max_history_chars`; computer-use and mobile-use templates; optional hybrid SDK action lines |
+| CU-54 | Reflection / error recovery on refusal or verification failure | Missing | Real | `native_loop.py`; `tests/test_native_loop.py` | Refused/failed step appends a reflection to history; bounded by `max_reflections`; reflection reaches the next model call |
+| CU-55 | Human handoff (`call_user`) terminal action | Missing | Real | `native_actions.py`, `native_loop.py`; `tests/test_native_actions.py`, `tests/test_native_loop.py` | `call_user()` ends the run as `user_input_required` with a receipt; never dispatches |
+| CU-56 | Model profile registry + `savvy models` / `savvy run` CLI | Missing | Real | `model_profiles.py`, `native_cli.py`, `cli.py`; `tests/test_model_profiles.py`, `tests/test_native_cli.py` | Static profiles (coordinate space, prompt, context, licence, serving); `models list/show`; `run` dry-run only, `--live` refused; exit codes 0/1/2 |
+| CU-57 | Hybrid GUI + SDK/tool actions under one gate and receipt chain | Missing | Real | `native_actions.py`, `native_loop.py`; `tests/test_native_loop.py` | `run`/`shell` -> `script`, `tool`/`mcp` -> `api`; gate classifies; dry-run receipts; live dispatch only through an injected tool executor |
+| CU-58 | Pixel-only frame-bounds verifier (opt-in) | Missing | Real | `click_verify.py`; `tests/test_bounds_verifier.py` | `BoundsVerifier(width, height)` accepts a finite point inside the frame at confidence 0.5; composes with `GeometryVerifier`; rejects out-of-frame and non-finite points |
 
 ## New in this branch (summary)
 
@@ -81,6 +89,10 @@ Totals (50 rows):
   with an anchor hook, injection/bot-block judge signals, deterministic
   instruction-match verifier, multi-target parallel sessions, benchmark packs
   with a CI regression gate.
+- Native VLM loop: full native action parser (desktop/mobile + hybrid SDK
+  actions), governed multi-step loop with bounded history and reflection,
+  `call_user` handoff, model profile registry, `savvy models` and `savvy run`
+  dry-run CLI, opt-in frame-bounds verifier (CU-51 to CU-58).
 
 ## Honest remaining gaps
 

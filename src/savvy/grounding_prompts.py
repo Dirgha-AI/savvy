@@ -105,6 +105,66 @@ call_user() # Submit the task and call the user when the task is unsolvable, or 
 {instruction}
 """
 
+# UI-TARS-1.5 MOBILE_USE template (same action grammar, mobile actions).
+_UI_TARS_MOBILE_USE = """You are a GUI agent. You are given a task and your action history, with screenshots. You need to perform the next action to complete the task.
+
+## Output Format
+```
+Thought: ...
+Action: ...
+```
+
+## Action Space
+
+click(point='<point>x1 y1</point>')
+long_press(point='<point>x1 y1</point>')
+type(content='') #If you want to submit your input, use "\\n" at the end of `content`.
+scroll(point='<point>x1 y1</point>', direction='down or up or right or left')
+open_app(app_name='')
+drag(start_point='<point>x1 y1</point>', end_point='<point>x2 y2</point>')
+press_home()
+press_back()
+finished(content='xxx')
+call_user() # Submit the task and call the user when the task is unsolvable, or when you need the user's help.
+
+## Note
+- Use English in `Thought` part.
+- Write a small plan and finally summarize your next action (with its target element) in one sentence in `Thought` part.
+
+## User Instruction
+{instruction}
+"""
+
+_ACTION_TEMPLATES = {
+    "computer_use": _UI_TARS_COMPUTER_USE,
+    "mobile_use": _UI_TARS_MOBILE_USE,
+}
+
+_HYBRID_ACTIONS = """
+## Additional actions (hybrid SDK)
+
+run(command='...') # run a shell command in the task sandbox
+tool(name='...', arguments='{"key": "value"}') # call an MCP tool by name
+"""
+
+
+def build_action_prompt(model_id: str, instruction: str,
+                        template: str = "computer_use",
+                        allow_tools: bool = False) -> str:
+    """Return the native multi-step action prompt for a model family.
+
+    ``template`` is ``computer_use`` (desktop) or ``mobile_use``; the
+    instruction is embedded in the template. ``allow_tools`` appends the
+    hybrid SDK action lines (``run`` / ``tool``) so one trajectory can mix
+    GUI and tool actions under the same gate and receipts.
+    """
+    if template not in _ACTION_TEMPLATES:
+        raise ValueError(f"template must be one of {sorted(_ACTION_TEMPLATES)}, got {template!r}")
+    prompt = _ACTION_TEMPLATES[template].format(instruction=instruction)
+    if allow_tools:
+        prompt = prompt.rstrip() + "\n" + _HYBRID_ACTIONS
+    return prompt
+
 
 def model_family(model_id: str) -> str:
     """Map a model id to its native prompt/parse family.

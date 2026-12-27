@@ -124,3 +124,24 @@ print(result["status"], result["commands"])
 
 Swap `dry_runner(seen)` for a real runner, e.g.
 `runner=lambda command: subprocess.run(["adb", "shell", command], check=True)`.
+
+### 4. Run a native VLM task loop (dry-run)
+
+`native_run_script.jsonl` is a scripted model transcript for `savvy run`: a click, a
+typed query, a blocked credential attempt (the gate refuses it and the loop reflects),
+a corrected click, and `finished()`. No model, no screen and no network are touched.
+
+```bash
+PYTHONPATH=src python -m savvy.cli run \
+  --instruction "Search for the quarterly report" \
+  --script examples/native_run_script.jsonl \
+  --trace /tmp/savvy-native-trace.jsonl \
+  --receipts /tmp/savvy-native-receipts.jsonl \
+  --json
+```
+
+Expected: `status=done`, five steps (`dry_run`, `dry_run`, `blocked`, `dry_run`,
+`done`), one reflection, five receipts with `receipts_verified=true`, and a trace
+whose blocked step is redacted (`[redacted credential]`). To point the same loop at a
+served model, replace `--script` with `--base-url http://127.0.0.1:8000/v1` (see
+`docs/models.md`).

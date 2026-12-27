@@ -9,6 +9,9 @@ Files:
 - `GAP-MATRIX.md` — capability -> status -> file/test evidence; before/after
   status for the v2 branch. Keep it honest: what works, what is
   fixture/interface-only, what is missing.
+- `NATIVE-ACTIONS.md` — native VLM action protocol, governed multi-step loop,
+  history window, reflection, `call_user`, hybrid SDK actions, receipts/trace,
+  `savvy run` and `savvy models`.
 
 Invariants for this directory:
 - No competitor names in committed docs (neutral capability names only).
@@ -28,4 +31,9 @@ python3 tests/test_evidence.py
 python3 tests/test_wal.py
 python3 tests/test_code_mode.py
 python3 tests/test_safe_mode.py
+python3 tests/test_native_actions.py
+python3 tests/test_native_loop.py
+python3 tests/test_model_profiles.py
+python3 tests/test_native_cli.py
+python3 tests/test_bounds_verifier.py
 ```
