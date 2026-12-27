@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Northwind Settings</title>
+  <link rel="stylesheet" href="common.css">
+</head>
+<body data-app="settings">
+  <header class="topbar">
+    <div class="brand">Northwind Settings</div>
+    <div class="spacer"></div>
+    <span class="status-pill">Workspace preferences</span>
+  </header>
+  <main class="settings-layout">
+    <div id="settings-form"></div>
+    <div class="settings-footer">
+      <button class="btn primary" onclick="act('save')">Save</button>
+      <button class="btn" onclick="act('reset_draft')">Reset</button>
+      <span id="save-state" class="state"></span>
+    </div>
+  </main>
+  <script src="common.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>
