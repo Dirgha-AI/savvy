@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased] - 2026-12-20
 
 ### Added
+- Live multi-step GUI task benchmark (`benchmarks/gui_tasks/`): 40 deterministic
+  tasks across four local web apps (Northwind Mail, Signet Files, Harbor Chat,
+  Northwind Settings) served on loopback and driven in Chromium on Xvfb with
+  real `xdotool` input; success is scored from server-side state, and every
+  proposed action is gated by Lokahi and appended to a hash-chained ledger
+  verified in memory and offline. Savvy GRPO vs base Qwen3-VL-4B (Q8_0 GGUF,
+  greedy, one run each): 18/40 (45.0%) vs 14/40 (35.0%), +10.0 pp, exact
+  McNemar p = 0.219; 248 vs 262 receipts, both ledgers verified. Scripted
+  oracle self-test 40/40; tests in `tests/test_gui_task_bench.py` (22); docs
+  in `benchmarks/gui_tasks/README.md` and `REPORT.md`.
 - Optional blood-browser backend (`savvy.browser_blood`): `find_blood_browser()`
   and `launch_blood_browser()` start `blood-browser serve --cdp --port <port>`,
   wait (bounded) for `/json/version`, then create a page target with

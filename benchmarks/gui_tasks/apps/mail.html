@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Northwind Mail</title>
+  <link rel="stylesheet" href="common.css">
+</head>
+<body data-app="mail">
+  <header class="topbar">
+    <div class="brand">Northwind Mail</div>
+    <div class="spacer"></div>
+    <button id="compose-btn" class="btn primary" onclick="act('open_compose')">Compose</button>
+  </header>
+  <main class="mail-layout">
+    <nav class="sidebar" id="folders"></nav>
+    <section class="list" id="message-list"></section>
+    <section class="reading" id="reading"></section>
+  </main>
+  <div id="compose-panel" class="compose-panel hidden"></div>
+  <script src="common.js"></script>
+  <script src="mail.js"></script>
+</body>
+</html>

@@ -1,0 +1,86 @@
+{
+ "files": [
+  {
+   "folder": "home",
+   "id": "f1",
+   "modified": "12 Dec 2026",
+   "name": "q4-report.pdf",
+   "shared": false,
+   "size": "2.4 MB",
+   "starred": false
+  },
+  {
+   "folder": "home",
+   "id": "f2",
+   "modified": "10 Dec 2026",
+   "name": "draft-notes.txt",
+   "shared": false,
+   "size": "4 KB",
+   "starred": false
+  },
+  {
+   "folder": "home",
+   "id": "f3",
+   "modified": "14 Dec 2026",
+   "name": "budget-2027.xlsx",
+   "shared": false,
+   "size": "88 KB",
+   "starred": false
+  },
+  {
+   "folder": "home",
+   "id": "f4",
+   "modified": "2 Nov 2026",
+   "name": "old-logo.png",
+   "shared": false,
+   "size": "310 KB",
+   "starred": false
+  },
+  {
+   "folder": "home",
+   "id": "f5",
+   "modified": "15 Dec 2026",
+   "name": "mockup-v2.png",
+   "shared": false,
+   "size": "1.1 MB",
+   "starred": false
+  },
+  {
+   "folder": "invoices",
+   "id": "f6",
+   "modified": "12 Dec 2026",
+   "name": "inv-2041.pdf",
+   "shared": false,
+   "size": "120 KB",
+   "starred": false
+  },
+  {
+   "folder": "reports",
+   "id": "f7",
+   "modified": "1 Oct 2026",
+   "name": "stale-report.pdf",
+   "shared": false,
+   "size": "640 KB",
+   "starred": false
+  },
+  {
+   "folder": "design",
+   "id": "f8",
+   "modified": "20 Nov 2026",
+   "name": "brand-guide.pdf",
+   "shared": false,
+   "size": "3.2 MB",
+   "starred": false
+  }
+ ],
+ "folder": "home",
+ "folders": [
+  "home",
+  "reports",
+  "invoices",
+  "design"
+ ],
+ "panel": null,
+ "panel_file": null,
+ "selected": null
+}

@@ -6,7 +6,7 @@ Every measured result in this project, in one place. Compiled 2026-12-17 from re
 ## 1. Purpose and rules
 
 - **One number, one receipt.** Every row names the file the number came from. If a number is not
-  in this page, it is not measured yet (section 5).
+  in this page, it is not measured yet (section 6).
 - **No number without a receipt.** Derived values (percentages of a recorded count, a rounded
   latency) are marked as derived and point at the exact value they come from.
 - **Benchmark years drift.** These are 2026 runs under Savvy's own prompt harness, not the
@@ -213,7 +213,40 @@ almost perfectly (0.9667 test F1) while the 0.5B prompt-only Qwen collapses on t
 model does not fix a label set that encodes the rules' mistakes. risk-v0 is superseded by the
 risk-v1 plan (source: datasets/risk-v0/DATASET-CARD.md).
 
-## 5. What is NOT yet measured
+## 5. GUI task completion: live multi-step benchmark (27 Dec 2026)
+
+A synthetic 40-task pack across four local web apps (Northwind Mail, Signet Files, Harbor Chat,
+Northwind Settings) served on loopback and driven in Chromium on an Xvfb display with real OS
+input (`xdotool`), scored from each app's server-side state. Every proposed action is gated by
+Lokahi and appended to a hash-chained ledger verified in memory and offline. This is a synthetic
+pack, not OSWorld, AndroidWorld or WorkArena; the OSWorld/AndroidWorld row in section 6 is still
+unmeasured.
+
+Protocol: 1280x800 screenshot per step, one JSON action per turn (click normalized 0-1, type, key,
+done), greedy decoding (temperature 0, max 96 tokens), max 6-12 steps per task, identical prompt
+and parser for both models. Both checkpoints were served with llama.cpp `llama-server` (build
+13683, commit d5805a310) as Q8_0 GGUF with `-ngl 99 -c 8192 -np 1 --jinja --no-cache-prompt
+--no-warmup --metrics --image-max-tokens 4096 --image-min-tokens 1024`, one run each on an RTX
+5090 box.
+
+| Model | GGUF | Passed | Success | Wilson 95% CI | Mean steps | Actions | Refusals | Parse errors | Receipts | Ledger |
+|---|---|---:|---:|---|---:|---:|---:|---:|---:|---|
+| Savvy GRPO | qwen3vl4b_4mp_Q8_0.gguf | 18/40 | 45.0% | [30.7%, 60.2%] | 6.20 | 248 | 1 | 1 | 248 | verified |
+| Base Qwen3-VL-4B-Instruct | Qwen3-VL-4B-Instruct-Q8_0.gguf | 14/40 | 35.0% | [22.1%, 50.5%] | 6.55 | 262 | 5 | 5 | 262 | verified |
+
+Delta: +10.0 pp (+4 tasks); paired both pass 13, Savvy only 5, base only 1, neither 21; exact
+McNemar p = 0.21875 (not significant at n = 40). Per app: chat 8/10 vs 7/10, files 1/10 vs 1/10,
+mail 4/10 vs 4/10, settings 5/10 vs 2/10. The scripted oracle policy passes 40/40 through the same
+live Chromium + xdotool path (127 receipts, ledger verified) - a harness self-test, not a model
+result. Unit tests: `tests/test_gui_task_bench.py` (22). Sources:
+`benchmarks/gui_tasks/results/2026-12-27/{savvy,base}/summary.json`,
+`benchmarks/gui_tasks/results/2026-12-27/comparison.md`, `benchmarks/gui_tasks/REPORT.md`.
+
+Limits: 40 synthetic tasks, one greedy run per model, Q8_0 GGUF quantisation, a grounding-style
+single-action prompt rather than a trained agent loop; the 10-point gap is within noise at this
+sample size.
+
+## 6. What is NOT yet measured
 
 | Not measured | Status | What will replace it | Source |
 |---|---|---|---|
@@ -225,7 +258,7 @@ risk-v1 plan (source: datasets/risk-v0/DATASET-CARD.md).
 | Phone macro/agent eval | No phone numbers | AndroidWorld task success after phone-specific SFT and a phone executor | [ROADMAP.md](../ROADMAP.md) |
 | Agent RL | Nothing started | Not before the evaluation phases have baseline numbers and gates | [ROADMAP.md](../ROADMAP.md) |
 
-## 6. Reproduction
+## 7. Reproduction
 
 All grounding commands are from the usage block and entrypoint signatures of
 `modal/screenspot_eval.py`; decider commands are from `datasets/risk-v0/DATASET-CARD.md` and
@@ -252,6 +285,10 @@ python scripts/eval_risk.py --data datasets/risk-v0/test.jsonl --backend qwen --
 
 # miniLM training (needs torch; Kaggle T4 or CPU)
 python scripts/train_decider.py
+
+# GUI task benchmark (live multi-step; needs lokahi==1.3.3, pillow, Xvfb, chromium, xdotool, scrot)
+PYTHONPATH=. python -m benchmarks.gui_tasks.harness.runner --tasks benchmarks/gui_tasks/tasks.jsonl --out /tmp/oracle --policy scripted:benchmarks/gui_tasks/tests/oracle_policy.json
+PYTHONPATH=. python -m benchmarks.gui_tasks.harness.score --a results/savvy --b results/base --label-a Savvy --label-b Base --out results/comparison.md
 ```
 
 Receipts from the Modal runs live in the `savvy-results` volume; the JSONs cited above

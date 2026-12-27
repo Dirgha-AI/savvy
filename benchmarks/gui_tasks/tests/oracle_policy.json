@@ -1,0 +1,209 @@
+{
+ "chat-01-send-staging": [
+  "{\"action\": \"click\", \"x\": 0.0781, \"y\": 0.1875}",
+  "{\"action\": \"click\", \"x\": 0.5469, \"y\": 0.9625}",
+  "{\"action\": \"type\", \"text\": \"Deploy is green\"}",
+  "{\"action\": \"click\", \"x\": 0.9563, \"y\": 0.9625}"
+ ],
+ "chat-02-pin-maya": [
+  "{\"action\": \"click\", \"x\": 0.2227, \"y\": 0.2313}"
+ ],
+ "chat-03-react-design-leo": [
+  "{\"action\": \"click\", \"x\": 0.0781, \"y\": 0.24}",
+  "{\"action\": \"click\", \"x\": 0.2812, \"y\": 0.2313}"
+ ],
+ "chat-04-switch-send": [
+  "{\"action\": \"click\", \"x\": 0.0781, \"y\": 0.1875}",
+  "{\"action\": \"click\", \"x\": 0.5469, \"y\": 0.9625}",
+  "{\"action\": \"type\", \"text\": \"Rollback complete\"}",
+  "{\"action\": \"click\", \"x\": 0.9563, \"y\": 0.9625}"
+ ],
+ "chat-05-delete-typo": [
+  "{\"action\": \"click\", \"x\": 0.3297, \"y\": 0.4925}"
+ ],
+ "chat-06-status-away": [
+  "{\"action\": \"click\", \"x\": 0.0938, \"y\": 0.335}"
+ ],
+ "chat-07-send-pin": [
+  "{\"action\": \"click\", \"x\": 0.5469, \"y\": 0.9625}",
+  "{\"action\": \"type\", \"text\": \"Standup at 10\"}",
+  "{\"action\": \"click\", \"x\": 0.9563, \"y\": 0.9625}",
+  "{\"action\": \"click\", \"x\": 0.2227, \"y\": 0.6212}"
+ ],
+ "chat-08-design-react-maya": [
+  "{\"action\": \"click\", \"x\": 0.0781, \"y\": 0.24}",
+  "{\"action\": \"click\", \"x\": 0.2812, \"y\": 0.3638}"
+ ],
+ "chat-09-send-general": [
+  "{\"action\": \"click\", \"x\": 0.5469, \"y\": 0.9625}",
+  "{\"action\": \"type\", \"text\": \"Invoice approved\"}",
+  "{\"action\": \"click\", \"x\": 0.9563, \"y\": 0.9625}"
+ ],
+ "chat-10-pin-release": [
+  "{\"action\": \"click\", \"x\": 0.2227, \"y\": 0.3638}"
+ ],
+ "files-01-rename-notes": [
+  "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.2687}",
+  "{\"action\": \"click\", \"x\": 0.6937, \"y\": 0.11}",
+  "{\"action\": \"click\", \"x\": 0.5938, \"y\": 0.5062}",
+  "{\"action\": \"type\", \"text\": \"final-notes.txt\"}",
+  "{\"action\": \"click\", \"x\": 0.8492, \"y\": 0.5062}"
+ ],
+ "files-02-move-report": [
+  "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.2162}",
+  "{\"action\": \"click\", \"x\": 0.7602, \"y\": 0.11}",
+  "{\"action\": \"click\", \"x\": 0.432, \"y\": 0.5062}"
+ ],
+ "files-03-share-budget": [
+  "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.3212}",
+  "{\"action\": \"click\", \"x\": 0.8266, \"y\": 0.11}"
+ ],
+ "files-04-new-folder": [
+  "{\"action\": \"click\", \"x\": 0.6016, \"y\": 0.11}",
+  "{\"action\": \"click\", \"x\": 0.5898, \"y\": 0.5062}",
+  "{\"action\": \"type\", \"text\": \"archive\"}",
+  "{\"action\": \"click\", \"x\": 0.8438, \"y\": 0.5062}"
+ ],
+ "files-05-delete-logo": [
+  "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.3738}",
+  "{\"action\": \"click\", \"x\": 0.95, \"y\": 0.11}"
+ ],
+ "files-06-open-invoices-share": [
+  "{\"action\": \"click\", \"x\": 0.0781, \"y\": 0.2137}",
+  "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.2162}",
+  "{\"action\": \"click\", \"x\": 0.8266, \"y\": 0.11}"
+ ],
+ "files-07-move-rename-mockup": [
+  "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.4263}",
+  "{\"action\": \"click\", \"x\": 0.7602, \"y\": 0.11}",
+  "{\"action\": \"click\", \"x\": 0.5922, \"y\": 0.5062}",
+  "{\"action\": \"click\", \"x\": 0.0781, \"y\": 0.2675}",
+  "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.2162}",
+  "{\"action\": \"click\", \"x\": 0.6937, \"y\": 0.11}",
+  "{\"action\": \"click\", \"x\": 0.5938, \"y\": 0.35}",
+  "{\"action\": \"type\", \"text\": \"mockup-final.png\"}",
+  "{\"action\": \"click\", \"x\": 0.8492, \"y\": 0.35}"
+ ],
+ "files-08-star-report": [
+  "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.2162}",
+  "{\"action\": \"click\", \"x\": 0.8867, \"y\": 0.11}"
+ ],
+ "files-09-reports-delete-stale": [
+  "{\"action\": \"click\", \"x\": 0.0781, \"y\": 0.1613}",
+  "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.2162}",
+  "{\"action\": \"click\", \"x\": 0.95, \"y\": 0.11}"
+ ],
+ "files-10-rename-move-budget": [
+  "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.3212}",
+  "{\"action\": \"click\", \"x\": 0.6937, \"y\": 0.11}",
+  "{\"action\": \"click\", \"x\": 0.5938, \"y\": 0.5062}",
+  "{\"action\": \"type\", \"text\": \"budget-2027-final.xlsx\"}",
+  "{\"action\": \"click\", \"x\": 0.8492, \"y\": 0.5062}",
+  "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.3212}",
+  "{\"action\": \"click\", \"x\": 0.7602, \"y\": 0.11}",
+  "{\"action\": \"click\", \"x\": 0.5141, \"y\": 0.5062}"
+ ],
+ "mail-01-open-invoice": [
+  "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.1}"
+ ],
+ "mail-02-star-priya": [
+  "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.1938}",
+  "{\"action\": \"click\", \"x\": 0.5273, \"y\": 0.27}"
+ ],
+ "mail-03-archive-invoice": [
+  "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.1}",
+  "{\"action\": \"click\", \"x\": 0.5906, \"y\": 0.27}"
+ ],
+ "mail-04-reply-priya": [
+  "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.1938}",
+  "{\"action\": \"click\", \"x\": 0.6602, \"y\": 0.27}",
+  "{\"action\": \"click\", \"x\": 0.7422, \"y\": 0.4}",
+  "{\"action\": \"type\", \"text\": \"Sounds good, see you at 3.\"}",
+  "{\"action\": \"click\", \"x\": 0.5469, \"y\": 0.4875}"
+ ],
+ "mail-05-compose-ops": [
+  "{\"action\": \"click\", \"x\": 0.9453, \"y\": 0.035}",
+  "{\"action\": \"click\", \"x\": 0.5, \"y\": 0.1938}",
+  "{\"action\": \"type\", \"text\": \"ops@northwind.example\"}",
+  "{\"action\": \"click\", \"x\": 0.5, \"y\": 0.27}",
+  "{\"action\": \"type\", \"text\": \"Stock check\"}",
+  "{\"action\": \"click\", \"x\": 0.5, \"y\": 0.3625}",
+  "{\"action\": \"type\", \"text\": \"Please confirm the Q4 stock count.\"}",
+  "{\"action\": \"click\", \"x\": 0.7055, \"y\": 0.4738}"
+ ],
+ "mail-06-delete-old": [
+  "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.475}",
+  "{\"action\": \"click\", \"x\": 0.7305, \"y\": 0.27}"
+ ],
+ "mail-07-reply-halcyon": [
+  "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.1}",
+  "{\"action\": \"click\", \"x\": 0.6602, \"y\": 0.27}",
+  "{\"action\": \"click\", \"x\": 0.7422, \"y\": 0.4}",
+  "{\"action\": \"type\", \"text\": \"Payment scheduled for Friday.\"}",
+  "{\"action\": \"click\", \"x\": 0.5469, \"y\": 0.4875}"
+ ],
+ "mail-08-archive-billing": [
+  "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.1}",
+  "{\"action\": \"click\", \"x\": 0.5906, \"y\": 0.27}",
+  "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.475}",
+  "{\"action\": \"click\", \"x\": 0.5906, \"y\": 0.27}"
+ ],
+ "mail-09-star-open-starred": [
+  "{\"action\": \"click\", \"x\": 0.3125, \"y\": 0.3812}",
+  "{\"action\": \"click\", \"x\": 0.5273, \"y\": 0.27}",
+  "{\"action\": \"click\", \"x\": 0.0781, \"y\": 0.1613}"
+ ],
+ "mail-10-compose-priya": [
+  "{\"action\": \"click\", \"x\": 0.9453, \"y\": 0.035}",
+  "{\"action\": \"click\", \"x\": 0.5, \"y\": 0.1938}",
+  "{\"action\": \"type\", \"text\": \"priya@northwind.example\"}",
+  "{\"action\": \"click\", \"x\": 0.5, \"y\": 0.27}",
+  "{\"action\": \"type\", \"text\": \"Re: Design review\"}",
+  "{\"action\": \"click\", \"x\": 0.5, \"y\": 0.3625}",
+  "{\"action\": \"type\", \"text\": \"Bringing both packaging concepts.\"}",
+  "{\"action\": \"click\", \"x\": 0.7055, \"y\": 0.4738}"
+ ],
+ "settings-01-notifications-off": [
+  "{\"action\": \"click\", \"x\": 0.2656, \"y\": 0.1675}",
+  "{\"action\": \"click\", \"x\": 0.2062, \"y\": 0.8825}"
+ ],
+ "settings-02-theme-dark": [
+  "{\"action\": \"click\", \"x\": 0.2852, \"y\": 0.295}",
+  "{\"action\": \"click\", \"x\": 0.2062, \"y\": 0.8825}"
+ ],
+ "settings-03-timezone-kolkata": [
+  "{\"action\": \"click\", \"x\": 0.3047, \"y\": 0.4225}",
+  "{\"action\": \"click\", \"x\": 0.2062, \"y\": 0.8825}"
+ ],
+ "settings-04-two-factor-on": [
+  "{\"action\": \"click\", \"x\": 0.2164, \"y\": 0.55}",
+  "{\"action\": \"click\", \"x\": 0.2062, \"y\": 0.8825}"
+ ],
+ "settings-05-autoupdate-off-dark": [
+  "{\"action\": \"click\", \"x\": 0.2656, \"y\": 0.6775}",
+  "{\"action\": \"click\", \"x\": 0.2852, \"y\": 0.295}",
+  "{\"action\": \"click\", \"x\": 0.2062, \"y\": 0.8825}"
+ ],
+ "settings-06-language-deutsch": [
+  "{\"action\": \"click\", \"x\": 0.3086, \"y\": 0.805}",
+  "{\"action\": \"click\", \"x\": 0.2062, \"y\": 0.8825}"
+ ],
+ "settings-07-notifications-on": [
+  "{\"action\": \"click\", \"x\": 0.2164, \"y\": 0.1675}",
+  "{\"action\": \"click\", \"x\": 0.2062, \"y\": 0.8825}"
+ ],
+ "settings-08-amsterdam-2fa": [
+  "{\"action\": \"click\", \"x\": 0.4297, \"y\": 0.4225}",
+  "{\"action\": \"click\", \"x\": 0.2164, \"y\": 0.55}",
+  "{\"action\": \"click\", \"x\": 0.2062, \"y\": 0.8825}"
+ ],
+ "settings-09-autoupdate-off": [
+  "{\"action\": \"click\", \"x\": 0.2656, \"y\": 0.6775}",
+  "{\"action\": \"click\", \"x\": 0.2062, \"y\": 0.8825}"
+ ],
+ "settings-10-dark-kolkata": [
+  "{\"action\": \"click\", \"x\": 0.2852, \"y\": 0.295}",
+  "{\"action\": \"click\", \"x\": 0.3047, \"y\": 0.4225}",
+  "{\"action\": \"click\", \"x\": 0.2062, \"y\": 0.8825}"
+ ]
+}

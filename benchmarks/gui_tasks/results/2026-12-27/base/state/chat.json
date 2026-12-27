@@ -1,0 +1,74 @@
+{
+ "channel": "general",
+ "channels": [
+  "general",
+  "staging",
+  "design"
+ ],
+ "messages": [
+  {
+   "author": "Maya",
+   "channel": "general",
+   "id": "c1",
+   "own": false,
+   "pinned": false,
+   "reactions": [],
+   "text": "Morning team, standup at 10."
+  },
+  {
+   "author": "Leo",
+   "channel": "general",
+   "id": "c2",
+   "own": false,
+   "pinned": true,
+   "reactions": [],
+   "text": "Release v2.1 shipped to production."
+  },
+  {
+   "author": "You",
+   "channel": "general",
+   "id": "c3",
+   "own": true,
+   "pinned": false,
+   "reactions": [],
+   "text": "typo"
+  },
+  {
+   "author": "Maya",
+   "channel": "staging",
+   "id": "c4",
+   "own": false,
+   "pinned": false,
+   "reactions": [],
+   "text": "Deploy bot finished the staging build."
+  },
+  {
+   "author": "Leo",
+   "channel": "staging",
+   "id": "c5",
+   "own": false,
+   "pinned": false,
+   "reactions": [],
+   "text": "Smoke tests are green."
+  },
+  {
+   "author": "Leo",
+   "channel": "design",
+   "id": "c6",
+   "own": false,
+   "pinned": false,
+   "reactions": [],
+   "text": "New icons are ready for review."
+  },
+  {
+   "author": "Maya",
+   "channel": "design",
+   "id": "c7",
+   "own": false,
+   "pinned": false,
+   "reactions": [],
+   "text": "Love the new palette."
+  }
+ ],
+ "status": "online"
+}

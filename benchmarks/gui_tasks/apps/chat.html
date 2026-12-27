@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Harbor Chat</title>
+  <link rel="stylesheet" href="common.css">
+</head>
+<body data-app="chat">
+  <header class="topbar">
+    <div class="brand">Harbor Chat</div>
+    <div class="spacer"></div>
+    <span class="status-pill" id="status-pill"></span>
+  </header>
+  <main class="chat-layout">
+    <nav class="sidebar">
+      <div style="font-size:12px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:0.4px;padding:4px 12px">Channels</div>
+      <div id="channels"></div>
+      <div style="font-size:12px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:0.4px;padding:14px 12px 4px">Status</div>
+      <div class="status-row" id="status-buttons"></div>
+    </nav>
+    <section class="chat-main">
+      <div class="chat-header" id="chat-header"></div>
+      <div class="chat-messages" id="chat-messages"></div>
+      <div class="chat-composer">
+        <input id="chat-input" type="text" placeholder="Write a message" />
+        <button class="btn primary" onclick="send()">Send</button>
+      </div>
+    </section>
+  </main>
+  <script src="common.js"></script>
+  <script src="chat.js"></script>
+</body>
+</html>

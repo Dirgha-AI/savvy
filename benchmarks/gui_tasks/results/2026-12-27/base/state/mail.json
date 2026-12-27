@@ -1,0 +1,93 @@
+{
+ "compose": true,
+ "folder": "inbox",
+ "messages": [
+  {
+   "body": "Hi Salik, please find the invoice for the Q4 packaging run. Payment terms are net 14, so the balance is due this Friday.",
+   "email": "billing@halcyon-supply.example",
+   "folder": "inbox",
+   "from": "Halcyon Supply",
+   "id": "m1",
+   "label": "Billing",
+   "preview": "Please find the attached invoice for the Q4 packaging run.",
+   "read": false,
+   "starred": false,
+   "subject": "Invoice INV-2041"
+  },
+  {
+   "body": "Morning, I moved the design review to 3:00 PM so we can spread the boards out. No prep needed.",
+   "email": "priya@northwind.example",
+   "folder": "inbox",
+   "from": "Priya Raman",
+   "id": "m2",
+   "label": "Design",
+   "preview": "Moved us to the small room by the window.",
+   "read": false,
+   "starred": false,
+   "subject": "Design review moved to 3:00 PM"
+  },
+  {
+   "body": "Hi Salik, please confirm the Q4 stock count by Thursday so we can close the quarter.",
+   "email": "ops@northwind.example",
+   "folder": "inbox",
+   "from": "Northwind Ops",
+   "id": "m3",
+   "label": "Ops",
+   "preview": "Please confirm the Q4 stock count by Thursday.",
+   "read": false,
+   "starred": false,
+   "subject": "Warehouse stock count"
+  },
+  {
+   "body": "Here is the draft agenda for the January offsite. Add your sessions by Friday.",
+   "email": "maya@northwind.example",
+   "folder": "inbox",
+   "from": "Maya Chen",
+   "id": "m4",
+   "label": "Team",
+   "preview": "Draft agenda for the January offsite.",
+   "read": true,
+   "starred": false,
+   "subject": "Team offsite agenda"
+  },
+  {
+   "body": "Thanks for your payment. Attached is the receipt for INV-1980.",
+   "email": "billing@halcyon-supply.example",
+   "folder": "archive",
+   "from": "Halcyon Supply",
+   "id": "m5",
+   "label": "Billing",
+   "preview": "Receipt for the November packaging run.",
+   "read": true,
+   "starred": false,
+   "subject": "Receipt for INV-1980"
+  },
+  {
+   "body": "This is the old delivery schedule, superseded by the new one.",
+   "email": "ops@northwind.example",
+   "folder": "inbox",
+   "from": "Northwind Ops",
+   "id": "m6",
+   "label": "Ops",
+   "preview": "Superseded delivery schedule.",
+   "read": true,
+   "starred": false,
+   "subject": "Old delivery schedule"
+  },
+  {
+   "body": "Attached is the packing slip for the Q4 packaging run.",
+   "email": "billing@halcyon-supply.example",
+   "folder": "inbox",
+   "from": "Halcyon Supply",
+   "id": "m7",
+   "label": "Billing",
+   "preview": "Packing slip for the Q4 packaging run.",
+   "read": false,
+   "starred": false,
+   "subject": "Packing slip INV-2041"
+  }
+ ],
+ "open_id": null,
+ "reply_to": null,
+ "sent": []
+}

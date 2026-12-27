@@ -1,0 +1,63 @@
+{
+  "by_app": {
+    "chat": {
+      "mean_steps": 4.3,
+      "n": 10,
+      "passed": 8,
+      "steps": 43,
+      "success_rate": 0.8
+    },
+    "files": {
+      "mean_steps": 7.8,
+      "n": 10,
+      "passed": 1,
+      "steps": 78,
+      "success_rate": 0.1
+    },
+    "mail": {
+      "mean_steps": 6.7,
+      "n": 10,
+      "passed": 4,
+      "steps": 67,
+      "success_rate": 0.4
+    },
+    "settings": {
+      "mean_steps": 6.0,
+      "n": 10,
+      "passed": 5,
+      "steps": 60,
+      "success_rate": 0.5
+    }
+  },
+  "done_emitted": 0,
+  "finished_utc": "2026-12-27T13:00:15Z",
+  "ledger_verified": true,
+  "ledger_verify": {
+    "from_file": [
+      true,
+      248
+    ],
+    "in_memory": [
+      true,
+      248
+    ]
+  },
+  "mean_steps": 6.2,
+  "model": "savvy-grpo",
+  "parse_errors": 1,
+  "passed": 18,
+  "policy": "openai",
+  "prompt_sha256": "58441f6fe815cda66af46dc2ce8120e6417a5a99853b0bdde79b5f22a694dfda",
+  "receipts": 248,
+  "refusals": 1,
+  "started_utc": "2026-12-27T12:56:00Z",
+  "success_rate": 0.45,
+  "tasks": 40,
+  "total_actions": 248,
+  "viewport": "1280x800",
+  "wall_s": 255.4,
+  "wilson95": [
+    0.3071,
+    0.6017
+  ]
+}
