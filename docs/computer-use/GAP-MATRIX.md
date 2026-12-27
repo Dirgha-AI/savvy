@@ -6,11 +6,11 @@ missing a real backend or live check, or interface/fixture-tested only;
 **Mock-only** = test double only; **Missing** = not implemented. No capability
 is marked Real on the strength of a mock alone.
 
-Totals (60 rows):
+Totals (61 rows):
 
 | Status | Before this branch | After this branch |
 |---|---|---|
-| Real | 17 | 48 |
+| Real | 17 | 49 |
 | Partial | 15 | 11 |
 | Mock-only | 0 | 0 |
 | Missing | 18 | 1 |
@@ -77,6 +77,7 @@ Totals (60 rows):
 | CU-58 | Pixel-only frame-bounds verifier (opt-in) | Missing | Real | `click_verify.py`; `tests/test_bounds_verifier.py` | `BoundsVerifier(width, height)` accepts a finite point inside the frame at confidence 0.5; composes with `GeometryVerifier`; rejects out-of-frame and non-finite points |
 | CU-59 | Full native action-space parity + pyautogui interop | Missing | Real | `native_actions.py`, `native_cli.py`; `tests/test_native_action_space.py` | `select` -> `drag`, `keydown`/`hold` -> `hold`, `keyup`/`release` -> `release`, `press` -> single `key` (hotkey stays `press`); `to_pyautogui()` renders code only (never executed); `savvy parse --native --pyautogui` |
 | CU-60 | Expanded model profiles + `savvy models serve` recipes | Missing | Real | `model_profiles.py`, `native_cli.py`; `tests/test_model_serving.py` | UI-TARS-2B-SFT/7B-DPO/72B-DPO + hosted Doubao-1.5-UI-TARS profiles with `hf_id`; closed `ui-tars-2` resolves to `generic`; static vLLM/llama.cpp/HF-endpoint/Ark/OpenAI-compatible recipes; unsupported runtime exits 2 |
+| CU-61 | SDK parity: status enum, event stream, abort, timing, operator adapter | Missing | Real | `native_loop.py`, `native_cli.py`; `tests/test_native_sdk.py` | `RunStatus` + `sdk_status`; JSONL events (`--events`, `on_event`, `on_error`) with redaction; `abort()`/`cancel_event` stops before dispatch; per-step and total `elapsed_ms`; `OperatorAdapter` bridges `screenshot()`/`execute()` operators |
 
 ## New in this branch (summary)
 
@@ -95,8 +96,8 @@ Totals (60 rows):
   actions), governed multi-step loop with bounded history and reflection,
   `call_user` handoff, model profile registry, `savvy models` and `savvy run`
   dry-run CLI, opt-in frame-bounds verifier, full action-space parity and
-  pyautogui interop, expanded model profiles and serving recipes
-  (CU-51 to CU-60).
+  pyautogui interop, expanded model profiles and serving recipes, SDK event stream/abort/timing
+  and operator adapter (CU-51 to CU-61).
 
 ## Honest remaining gaps
 

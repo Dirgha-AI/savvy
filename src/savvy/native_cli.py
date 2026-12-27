@@ -233,6 +233,8 @@ def cmd_run(argv: list[str]) -> int:
     parser.add_argument("--width", type=int, default=1280, help="dry-run observation width")
     parser.add_argument("--height", type=int, default=800, help="dry-run observation height")
     parser.add_argument("--trace", default=None, help="write a JSONL trace to this path")
+    parser.add_argument("--events", default=None,
+                        help="write the JSONL event stream (run/step/action events) to this path")
     parser.add_argument("--receipts", default=None,
                         help="receipts JSONL path (default: a fresh temp directory)")
     parser.add_argument("--approve", action="store_true",
@@ -283,7 +285,8 @@ def cmd_run(argv: list[str]) -> int:
         observer=StaticObserver(width=args.width, height=args.height),
         mode="dry-run", max_steps=args.max_steps,
         max_observations=args.max_observations,
-        max_reflections=args.max_reflections, approved=args.approve)
+        max_reflections=args.max_reflections, approved=args.approve,
+        events_path=args.events)
     result = loop.run(args.instruction, trace_path=args.trace)
     payload = result.to_dict()
     if args.json:
@@ -300,5 +303,7 @@ def cmd_run(argv: list[str]) -> int:
             print(f"reason: {result.reason}")
         if result.trace_path:
             print(f"trace: {result.trace_path}")
+        if args.events:
+            print(f"events: {args.events}")
         print(f"receipts: {result.receipts_path}")
     return EXIT_OK if result.status == "done" else EXIT_REFUSED

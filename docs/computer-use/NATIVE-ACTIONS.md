@@ -186,9 +186,42 @@ print(result.status, result.receipts, result.receipts_verified)
 `OpenAICompatibleTransport(base_url, model, api_key=...)` is the explicit
 network transport; core imports never instantiate it.
 
-## 10. Status
+## 10. Events, cancellation and SDK adapter
 
-`Real` in `GAP-MATRIX.md` (CU-51 to CU-58): implemented and exercised by
+`NativeLoop` emits a JSONL event stream (`events_path=...`, `on_event=...`,
+`savvy run --events <path>`) with the same redaction as the trace:
+
+| Event | Fields |
+|---|---|
+| `run_started` | redacted instruction, model, mode, max_steps, `sdk_status: RUNNING` |
+| `step_started` | step |
+| `observation` | step, width, height, frame sha256 |
+| `model_reply` | step, redacted thought and action text, model latency ms |
+| `action` | step, action name, status, reason, receipt hash, step latency ms |
+| `reflection` | step, redacted reflection text |
+| `error` | step, error kind, redacted message (also passed to `on_error`) |
+| `run_finished` | status, `sdk_status`, steps, receipts, reflections, total ms |
+
+`RunStatus` is the SDK-style status flow (`INIT`, `RUNNING`, `END`, `MAX_LOOP`,
+`CANCELLED`, `ERROR`, `NEEDS_APPROVAL`, `USER_INPUT_REQUIRED`, `BLOCKED`);
+`RunResult.sdk_status` maps the detailed loop status onto it and every
+`StepRecord` / `RunResult` carries `elapsed_ms`. An exception raised by an
+`on_event` or `on_error` callback never breaks the run; it is recorded in
+`loop.events` as a `callback_error` entry (not emitted to the callback).
+
+Cancellation: `loop.abort()` (or a shared `threading.Event` passed as
+`cancel_event`) stops the loop before the next step and before any dispatch
+after a model reply; the run ends `cancelled` with `sdk_status: CANCELLED`.
+`loop.reset_abort()` clears the request.
+
+`OperatorAdapter(operator, width=..., height=...)` bridges a UI-TARS-SDK-style
+operator (`screenshot()` returning `base64` plus optional `width`/`height`, and
+`execute(params)`) to Savvy's observer/executor interfaces; the live loop still
+fails closed on identity without a planned target context.
+
+## 11. Status
+
+`Real` in `GAP-MATRIX.md` (CU-51 to CU-61): implemented and exercised by
 deterministic tests with a scripted transport, a static observer and a fake
 executor. Live desktop/browser/phone execution is still CU-49 (Missing); the
 loop's live path is exercised with a fake actuator and fails closed on

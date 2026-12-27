@@ -83,6 +83,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   65536 input tokens, TGI 3.2.1), VolcEngine Ark and OpenAI-compatible
   recipes, and reject a runtime the profile does not list (exit 2). Tests in
   `tests/test_model_serving.py` (19). Closes CU-60.
+- SDK parity for the native loop (`savvy.native_loop`, `savvy run --events`):
+  `RunStatus` (`INIT`, `RUNNING`, `END`, `MAX_LOOP`, `CANCELLED`, `ERROR`,
+  `NEEDS_APPROVAL`, `USER_INPUT_REQUIRED`, `BLOCKED`) with `RunResult.sdk_status`;
+  a redacted JSONL event stream (`run_started`, `step_started`, `observation`,
+  `model_reply`, `action`, `reflection`, `error`, `run_finished`) through
+  `events_path`, `on_event` and `on_error`; `abort()` / `cancel_event`
+  cancellation that stops before the next step or dispatch; per-step and total
+  `elapsed_ms`; and `OperatorAdapter` bridging UI-TARS-SDK-style
+  `screenshot()`/`execute()` operators to Savvy's observer/executor. Tests in
+  `tests/test_native_sdk.py` (16). Closes CU-61.
 
 ### Docs
 - `docs/computer-use/NATIVE-ACTIONS.md` (protocol, loop, history, reflection,
