@@ -153,7 +153,10 @@ class TransportErrorMappingTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, "unreachable")
 
     def test_closed_port_is_unreachable(self):
-        transport = UrllibNocaTransport(f"http://127.0.0.1:{free_port()}", timeout_s=2)
+        # Windows retransmits SYNs to a closed loopback port for ~2 s before
+        # refusing, so keep the timeout well above that budget.
+        transport = UrllibNocaTransport(f"http://127.0.0.1:{free_port()}",
+                                        timeout_s=DEFAULT_TIMEOUT_S)
         with self.assertRaises(NocaUnreachable):
             transport.request("GET", "/health")
 

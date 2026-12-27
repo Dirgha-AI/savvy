@@ -45,6 +45,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Partial 11, Missing 1 (CU-49, live VM/device checks).
 
 ### Fixed
+- Windows closed-port test no longer races the OS SYN-retransmit budget:
+  `tests/test_noca_transport.py` used `timeout_s=2` against a closed loopback
+  port, but Windows retransmits SYNs for about 2 s before returning
+  `WSAECONNREFUSED`, so the test intermittently failed as `NocaTimeout` on
+  `windows-latest` (also red on `main`). It now uses the transport's 10 s
+  default, keeping the real-socket `NocaUnreachable` assertion deterministic.
 - Linux AT-SPI acceptance installs the typelib it imports: the workflow
   installed `python3-gi` and `gir1.2-gtk-3.0` but not `gir1.2-atspi-2.0`, so
   the live walk failed with `Namespace Atspi not available`. Added the package
