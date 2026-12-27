@@ -9,14 +9,20 @@ waits (bounded) for ``/json/version``, then creates a page target with
 exists. The returned ``BloodBrowserProcess`` exposes ``.port`` for the unchanged
 ``CdpTransport(port=proc.port)``.
 
-Verified live on 26 Dec 2026 against blood-browser 0.1.1 (Linux x86-64, sha256
-6cd83be6e387386ed6bb9106ce8cf79604e10cb27baed76771a5b1b610de897b): navigate,
+Verified live on 26 Dec 2026 against blood-browser 0.1.1 (Linux x86-64): sha256
+of the decompressed binary is
+6cd83be6e387386ed6bb9106ce8cf79604e10cb27baed76771a5b1b610de897b (release asset
+blood-browser-linux-x64.gz is
+0456b8a9be60a4f03fc6be2628e568885d238a7a9d7c631fa8f5a024e8e0bf03). Navigate,
 snapshot, fill, click, a11y_snapshot and screenshot all worked over
 ``CdpTransport`` + ``DomDriver``.
 
-Caveats: Linux x86-64/arm64 and macOS arm64 only (no Windows); Linux needs AVX2
-and glibc >= 2.28; no security audit; heavy pages may time out; the CLI can exit
-0 with empty output, which callers must treat as failure.
+Caveats (0.1.1): Linux x86-64/arm64 and macOS 15+ arm64 only; 0.1.1 has no
+Windows build (upstream 0.1.2/0.1.3 add an experimental Windows x64 build Savvy
+has not verified). Linux x86-64 needs AVX2 and glibc >= 2.28; Linux arm64 needs
+Armv8.2 dot-product. No security audit; heavy pages may time out. Direct CLI use
+can exit 0 with empty output, which callers must treat as failure; the launcher
+reads only the CDP HTTP endpoints.
 """
 from __future__ import annotations
 
@@ -47,19 +53,16 @@ _COMMON_PATHS = (
 
 def find_blood_browser() -> str | None:
     """Locate a blood-browser binary (env override first, then PATH)."""
-    names = []
     override = os.environ.get("SAVVY_BLOOD_BROWSER", "").strip()
     if override:
-        names.append(override)
-    names.append("blood-browser")
-    for name in names:
-        if os.path.sep in name or (os.path.altsep and os.path.altsep in name):
-            if os.path.isfile(name) and os.access(name, os.X_OK):
-                return name
-            continue
-        found = shutil.which(name)
-        if found:
-            return found
+        if os.path.sep in override or (os.path.altsep and os.path.altsep in override):
+            if os.path.isfile(override) and os.access(override, os.X_OK):
+                return override
+            return None
+        return shutil.which(override)
+    found = shutil.which("blood-browser")
+    if found:
+        return found
     for path in _COMMON_PATHS:
         path = os.path.expanduser(path)
         if os.path.isfile(path) and os.access(path, os.X_OK):
@@ -138,22 +141,34 @@ def launch_blood_browser(binary: str | None = None, port: int = 0,
 
     Starts ``blood-browser serve --cdp --port <port>``, waits up to ``timeout``
     seconds for ``/json/version``, then creates a page target with
-    ``PUT /json/new?url=about:blank``. On timeout or failure the child is
-    stopped before ``CdpError("launch", ...)`` is raised.
+    ``PUT /json/new?url=about:blank`` using the remaining budget (clamped to
+    0.5-2 s). On timeout, failure or interruption the child is stopped before
+    ``CdpError("launch", ...)`` (or the interrupting exception) propagates.
     """
     timeout = float(timeout)
     if timeout <= 0:
         raise CdpError("launch", "timeout must be positive")
-    binary = binary or find_blood_browser()
+    if binary is None:
+        binary = find_blood_browser()
+        if not binary:
+            override = os.environ.get("SAVVY_BLOOD_BROWSER", "").strip()
+            if override:
+                raise CdpError(
+                    "launch",
+                    f"SAVVY_BLOOD_BROWSER is set to {override!r} but no "
+                    "executable blood-browser was found there",
+                )
     if not binary:
         raise CdpError(
             "launch",
             "no blood-browser binary found; "
             "set SAVVY_BLOOD_BROWSER or install blood-browser",
         )
+    if isinstance(port, bool) or not isinstance(port, int):
+        raise CdpError("launch", f"port must be 1..65535, got {port!r}")
     if port == 0:
         port = _free_port()
-    if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
+    if not 1 <= port <= 65535:
         raise CdpError("launch", f"port must be 1..65535, got {port!r}")
 
     args = [binary, "serve", "--cdp", "--port", str(port)]
@@ -170,51 +185,47 @@ def launch_blood_browser(binary: str | None = None, port: int = 0,
     except (OSError, subprocess.SubprocessError) as exc:
         raise CdpError("launch", f"failed to start {binary}: {exc}") from exc
 
-    ready = probe if probe is not None else _devtools_ready
-    deadline = monotonic() + timeout
-    exposed = False
-    while True:
-        try:
-            if process.poll() is not None:
+    try:
+        ready = probe if probe is not None else _devtools_ready
+        deadline = monotonic() + timeout
+        exposed = False
+        while True:
+            try:
+                if process.poll() is not None:
+                    break
+            except Exception:
+                pass
+            try:
+                if ready(port):
+                    exposed = True
+                    break
+            except Exception:
+                pass
+            if monotonic() >= deadline:
                 break
-        except Exception:
-            pass
-        try:
-            if ready(port):
-                exposed = True
-                break
-        except Exception:
-            pass
-        if monotonic() >= deadline:
-            break
-        sleep(min(0.1, max(0.0, deadline - monotonic())))
+            sleep(min(0.1, max(0.0, deadline - monotonic())))
 
-    if not exposed:
-        code = None
-        try:
-            code = process.poll()
-        except Exception:
-            pass
-        _stop_process(process)
-        if code is not None:
+        if not exposed:
+            code = None
+            try:
+                code = process.poll()
+            except Exception:
+                pass
+            if code is not None:
+                raise CdpError(
+                    "launch",
+                    f"blood-browser exited with code {code} before exposing CDP "
+                    f"on port {port}",
+                )
             raise CdpError(
                 "launch",
-                f"blood-browser exited with code {code} before exposing CDP "
-                f"on port {port}",
+                f"blood-browser did not expose CDP on port {port} within {timeout:g}s",
             )
-        raise CdpError(
-            "launch",
-            f"blood-browser did not expose CDP on port {port} within {timeout:g}s",
-        )
 
-    try:
-        _create_page_target(port)
-    except Exception as exc:
+        remaining = deadline - monotonic()
+        _create_page_target(port, timeout=max(0.5, min(2.0, remaining)))
+    except BaseException:
         _stop_process(process)
-        if isinstance(exc, CdpError):
-            raise
-        raise CdpError(
-            "launch", f"failed to create a page target on port {port}: {exc}"
-        ) from exc
+        raise
 
     return BloodBrowserProcess(process, port, binary)

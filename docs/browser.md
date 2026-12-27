@@ -13,7 +13,7 @@ browser plugin is required; the extension is an optional second path.
 | Path | Needs | Drives | Status |
 |---|---|---|---|
 | `CdpTransport` (`browser_cdp.py`) | Chrome started with `--remote-debugging-port=9222`, or `launch_chromium()` | That Chrome instance | Stdlib WebSocket client; exercised against headless Chrome and loopback fakes |
-| `launch_blood_browser()` (`browser_blood.py`) | Optional blood-browser 0.1.1 binary (Linux x86-64/arm64, macOS arm64) | That blood-browser CDP server | Optional, never the default; verified live 26 Dec 2026; unit-tested with a fake binary and loopback server |
+| `launch_blood_browser()` (`browser_blood.py`) | Optional blood-browser 0.1.1 binary (Linux x86-64/arm64, macOS 15+ arm64) | That blood-browser CDP server | Optional, never the default; verified live 26 Dec 2026; unit-tested with a fake binary and loopback server |
 | `ExtensionBridge` (`browser_extension.py`) + `extension/` | Load the unpacked extension at `chrome://extensions` | The already open Chrome (existing logins and tabs) | Unit-tested with a loopback fake server; live logged-in session not yet exercised |
 | `PlaywrightTransport` (`browser_dom.py`) | The optional `dirgha-savvy[ui]` extra | A Playwright-launched page | Tested against a fake page; real-browser smoke pending |
 
@@ -108,22 +108,34 @@ with launch_blood_browser() as proc:          # SAVVY_BLOOD_BROWSER, PATH, then 
 `launch_blood_browser()` starts `blood-browser serve --cdp --port <port>`, waits
 (bounded, default 10 s) for `/json/version`, then creates a page target with
 `PUT /json/new?url=about:blank` — required because `/json/list` is empty until a
-target exists. On timeout or failure the child is stopped and
-`CdpError("launch", ...)` is raised. `find_blood_browser()` checks
-`SAVVY_BLOOD_BROWSER`, then `blood-browser` on `PATH`, then common install paths
-(`~/.local/bin`, `/usr/local/bin`, `/usr/bin`, `/opt/homebrew/bin`).
+target exists. The page-target request uses the remaining budget (clamped to
+0.5–2 s), so the worst-case launch is about `timeout + 1 s` with the default
+probe. On timeout, failure or interruption (for example Ctrl-C) the child is
+stopped before `CdpError("launch", ...)` (or the interrupting exception)
+propagates. `find_blood_browser()` checks `SAVVY_BLOOD_BROWSER` (an unusable
+override is reported, not silently skipped), then `blood-browser` on `PATH`,
+then common install paths (`~/.local/bin`, `/usr/local/bin`, `/usr/bin`,
+`/opt/homebrew/bin`).
 
 Caveats (blood-browser 0.1.1, 26 Dec 2026):
 
-- **Platforms:** Linux x86-64/arm64 and macOS arm64 only; no Windows build.
-- **CPU and libc:** Linux builds need AVX2 and glibc >= 2.28.
+- **Platforms:** 0.1.1 ships Linux x86-64/arm64 and macOS 15+ on Apple silicon
+  only; no Windows build in 0.1.1. Upstream 0.1.2/0.1.3 (26 Dec 2026) add an
+  experimental Windows x64 build that Savvy has not verified.
+- **CPU and libc:** Linux x86-64 needs AVX2 and glibc >= 2.28; Linux arm64 needs
+  Armv8.2 dot-product; macOS needs 15 or later on Apple silicon.
 - **Security:** no security audit; do not point it at untrusted pages or expose
   its CDP port.
 - **Heavy pages:** may time out or stall; keep Chromium as the fallback.
-- **Empty output:** the CLI can exit 0 with empty output on success; treat empty
-  output as failure.
-- **Pinned build:** the verified Linux x86-64 binary is blood-browser 0.1.1,
-  sha256 `6cd83be6e387386ed6bb9106ce8cf79604e10cb27baed76771a5b1b610de897b`.
+- **Empty output:** direct CLI use (for example `html` or `eval`) can exit 0
+  with empty output on success; treat empty output as failure. The launcher
+  does not parse CLI output — it decides readiness from `/json/version` and
+  requires a page target from `/json/new`.
+- **Pinned build:** the verified Linux x86-64 build is blood-browser 0.1.1;
+  sha256 of the decompressed binary is
+  `6cd83be6e387386ed6bb9106ce8cf79604e10cb27baed76771a5b1b610de897b` (the release
+  asset `blood-browser-linux-x64.gz` is
+  `0456b8a9be60a4f03fc6be2628e568885d238a7a9d7c631fa8f5a024e8e0bf03`).
 
 ## Browser executor plug: a11y fast path and selector-free replay
 

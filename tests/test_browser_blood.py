@@ -227,13 +227,13 @@ class FindBloodBrowserTests(unittest.TestCase):
                 mock.patch("savvy.browser_blood.os.path.isfile", return_value=False):
             self.assertIsNone(find_blood_browser())
 
-    def test_missing_override_falls_through_to_path(self):
+    def test_unusable_override_returns_none(self):
         with mock.patch.dict(os.environ, {"SAVVY_BLOOD_BROWSER": "/missing/blood-browser"}, clear=False), \
                 mock.patch("savvy.browser_blood.os.path.isfile", return_value=False), \
                 mock.patch("savvy.browser_blood.shutil.which",
                            side_effect=lambda name: "/usr/bin/blood-browser"
                            if name == "blood-browser" else None):
-            self.assertEqual(find_blood_browser(), "/usr/bin/blood-browser")
+            self.assertIsNone(find_blood_browser())
 
 
 class LaunchBloodBrowserTests(unittest.TestCase):
@@ -390,11 +390,22 @@ class LaunchBloodBrowserTests(unittest.TestCase):
         self.assertTrue(proc.terminated)
 
     def test_launch_missing_binary_is_honest(self):
-        with mock.patch("savvy.browser_blood.find_blood_browser", return_value=None):
+        with mock.patch.dict(os.environ, {"SAVVY_BLOOD_BROWSER": ""}, clear=False), \
+                mock.patch("savvy.browser_blood.find_blood_browser", return_value=None):
+            with self.assertRaises(CdpError) as caught:
+                launch_blood_browser(timeout=0.1)
+        self.assertEqual(caught.exception.method, "launch")
+        self.assertIn("no blood-browser binary found", str(caught.exception))
+        self.assertIn("SAVVY_BLOOD_BROWSER", str(caught.exception))
+
+    def test_launch_reports_unusable_override(self):
+        with mock.patch.dict(os.environ, {"SAVVY_BLOOD_BROWSER": "/missing/blood-browser"}, clear=False), \
+                mock.patch("savvy.browser_blood.os.path.isfile", return_value=False):
             with self.assertRaises(CdpError) as caught:
                 launch_blood_browser(timeout=0.1)
         self.assertEqual(caught.exception.method, "launch")
         self.assertIn("SAVVY_BLOOD_BROWSER", str(caught.exception))
+        self.assertIn("/missing/blood-browser", str(caught.exception))
 
     def test_launch_rejects_non_positive_timeout(self):
         with self.assertRaises(CdpError) as caught:
@@ -403,13 +414,55 @@ class LaunchBloodBrowserTests(unittest.TestCase):
         self.assertIn("timeout must be positive", str(caught.exception))
 
     def test_launch_rejects_bad_port(self):
-        for bad in (70000, -1, True):
+        for bad in (70000, -1, True, False, 0.0):
             with self.subTest(port=bad):
                 with self.assertRaises(CdpError) as caught:
                     launch_blood_browser(
                         binary="/usr/bin/blood-browser", port=bad, timeout=1.0)
                 self.assertEqual(caught.exception.method, "launch")
                 self.assertIn("port must be 1..65535", str(caught.exception))
+
+    def test_keyboard_interrupt_during_wait_stops_child(self):
+        proc = FakeProcess(poll_value=None)
+
+        def interrupt(_):
+            raise KeyboardInterrupt()
+
+        with self.assertRaises(KeyboardInterrupt):
+            launch_blood_browser(
+                binary="/usr/bin/blood-browser", port=9222, timeout=10.0,
+                popen=lambda args, **kwargs: proc,
+                probe=lambda port: False,
+                sleep=interrupt)
+        self.assertTrue(proc.terminated)
+
+    def test_keyboard_interrupt_during_page_target_stops_child(self):
+        proc = FakeProcess(poll_value=None)
+        with mock.patch("savvy.browser_blood._create_page_target",
+                        side_effect=KeyboardInterrupt()):
+            with self.assertRaises(KeyboardInterrupt):
+                launch_blood_browser(
+                    binary="/usr/bin/blood-browser", port=9222, timeout=1.0,
+                    popen=lambda args, **kwargs: proc,
+                    probe=lambda port: True, sleep=lambda _: None)
+        self.assertTrue(proc.terminated)
+
+    def test_page_target_timeout_uses_remaining_budget(self):
+        proc = FakeProcess()
+        seen = {}
+
+        def create(port, timeout=2.0):
+            seen["timeout"] = timeout
+
+        ticks = iter([0.0, 9.9])
+        with mock.patch("savvy.browser_blood._create_page_target", side_effect=create):
+            launched = launch_blood_browser(
+                binary="/usr/bin/blood-browser", port=9222, timeout=10.0,
+                popen=lambda args, **kwargs: proc,
+                probe=lambda port: True, sleep=lambda _: None,
+                monotonic=lambda: next(ticks, 99.0))
+        self.assertEqual(seen["timeout"], 0.5)
+        launched.close()
 
     def test_launch_popen_failure_raises_cdp_error(self):
         def popen(args, **kwargs):
