@@ -104,6 +104,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `elapsed_ms`; and `OperatorAdapter` bridging UI-TARS-SDK-style
   `screenshot()`/`execute()` operators to Savvy's observer/executor. Tests in
   `tests/test_native_sdk.py` (16). Closes CU-61.
+- Best-of-N inference-time scaling for the native loop (`NativeLoop(best_of_n=N)`,
+  `savvy run --best-of-n N`): samples N replies per step and selects one
+  deterministically with a lexicographic key (parseable beats unparseable,
+  gate ALLOW beats CONFIRM beats BLOCK as the dominant tier, optional
+  `sample_scorer` breaks ties within a tier, ties to the earliest sample);
+  `samples` (successful replies) and `chosen` (attempt index) recorded on
+  steps and events, one `model_reply` event per successful sample, partial
+  transport failure tolerated, all samples failing is `model_error`. Tests in
+  `tests/test_native_best_of_n.py` (14). Closes CU-62.
 
 ### Docs
 - `docs/computer-use/NATIVE-ACTIONS.md` (protocol, loop, history, reflection,

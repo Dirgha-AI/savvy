@@ -223,9 +223,29 @@ operator (`screenshot()` returning `base64` plus optional `width`/`height`, and
 `execute(params)`) to Savvy's observer/executor interfaces; the live loop still
 fails closed on identity without a planned target context.
 
-## 11. Status
+## 11. Inference-time scaling (Best-of-N)
 
-`Real` in `GAP-MATRIX.md` (CU-51 to CU-61): implemented and exercised by
+`NativeLoop(best_of_n=N)` samples `N` model replies per step (default `1`) and
+chooses one deterministically with a lexicographic key:
+
+1. a parseable action beats an unparseable reply;
+2. a gate `ALLOW` beats `CONFIRM`, which beats `BLOCK` — the gate tier is
+   dominant, so a scorer cannot lift a blocked sample above an allowed one;
+3. an optional `sample_scorer(native_action, observation) -> float` breaks
+   ties within the same gate tier (a verifier or reward model can be plugged
+   in; an exception in the scorer is ignored and counts as `0.0`);
+4. ties go to the earliest sample.
+
+Each `StepRecord` records `samples` (the number of successful replies) and
+`chosen` (the index of the chosen reply among the `N` attempts); the event
+stream emits one `model_reply` per successful sample with `sample` and
+`chosen` flags. `--best-of-n N` exposes it on `savvy run`; `N < 1` is a usage
+error. A transport error on one sample is tolerated when another sample
+succeeds; all samples failing is `model_error`.
+
+## 12. Status
+
+`Real` in `GAP-MATRIX.md` (CU-51 to CU-62): implemented and exercised by
 deterministic tests with a scripted transport, a static observer and a fake
 executor. Live desktop/browser/phone execution is still CU-49 (Missing); the
 loop's live path is exercised with a fake actuator and fails closed on

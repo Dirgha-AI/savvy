@@ -287,6 +287,8 @@ class StepRecord:
     observation_sha256: str = ""
     reflection: str = ""
     elapsed_ms: float = 0.0
+    samples: int = 1
+    chosen: int = 0
     zoom: dict | None = None
     frame: bytes | None = field(default=None, repr=False)
 
@@ -308,6 +310,8 @@ class StepRecord:
             "observation_sha256": self.observation_sha256,
             "reflection": _safe(self.reflection, secrets),
             "elapsed_ms": self.elapsed_ms,
+            "samples": self.samples,
+            "chosen": self.chosen,
         }
         if self.zoom is not None:
             out["zoom"] = self.zoom
@@ -470,7 +474,9 @@ class NativeLoop:
                  clock=None, on_event: Callable[[dict], None] | None = None,
                  on_error: Callable[[dict], None] | None = None,
                  events_path: str | Path | None = None,
-                 cancel_event: threading.Event | None = None):
+                 cancel_event: threading.Event | None = None,
+                 best_of_n: int = 1,
+                 sample_scorer: Callable[[NativeAction, Observation], float] | None = None):
         if mode not in ("dry-run", "live"):
             raise ValueError("mode must be 'dry-run' or 'live'")
         if int(max_steps) < 1:
@@ -479,6 +485,8 @@ class NativeLoop:
             raise ValueError("max_observations must be >= 1")
         if int(max_reflections) < 0:
             raise ValueError("max_reflections must be >= 0")
+        if int(best_of_n) < 1:
+            raise ValueError("best_of_n must be >= 1")
         self.receipts = receipts
         self.transport = transport
         self.model = model
@@ -503,6 +511,8 @@ class NativeLoop:
         self.on_error = on_error
         self.events_path = Path(events_path) if events_path is not None else None
         self._abort = cancel_event if cancel_event is not None else threading.Event()
+        self.best_of_n = int(best_of_n)
+        self.sample_scorer = sample_scorer
         self.events: list[dict] = []
         self._has_executor = actuator is not None or executor is not None
         if self.actuator is not None and mode == "dry-run":
@@ -549,6 +559,8 @@ class NativeLoop:
         reason = ""
         final_text = ""
         started = time.monotonic()
+        chosen_index = 0
+        successful_samples = 0
         self.events = []
         events_file = None
         if self.events_path is not None:
@@ -579,6 +591,8 @@ class NativeLoop:
                                         "error": type(exc).__name__})
 
         def emit_action(record: StepRecord) -> None:
+            record.samples = successful_samples
+            record.chosen = chosen_index
             emit({
                 "type": "action",
                 "step": record.index,
@@ -587,6 +601,8 @@ class NativeLoop:
                 "reason": _safe(record.reason, secrets),
                 "receipt_hash": record.receipt_hash,
                 "elapsed_ms": record.elapsed_ms,
+                "samples": record.samples,
+                "chosen": record.chosen,
             })
             if record.reflection:
                 emit({"type": "reflection", "step": record.index,
@@ -629,24 +645,67 @@ class NativeLoop:
                     max_history_chars=self.max_history_chars,
                     allow_tools=self.allow_tools, frame_encoder=self.frame_encoder)
                 model_started = time.monotonic()
-                try:
-                    raw = self.transport.complete(messages)
-                except Exception as exc:
-                    status = "model_error"
-                    reason = f"model transport error: {type(exc).__name__}"
-                    emit_error(step_index, "model_error", reason)
-                    break
+                replies: list[str | None] = []
+                last_error = ""
+                for _sample in range(self.best_of_n):
+                    try:
+                        reply = self.transport.complete(messages)
+                    except Exception as exc:
+                        last_error = type(exc).__name__
+                        replies.append(None)
+                        continue
+                    if not isinstance(reply, str):
+                        last_error = "non-string reply"
+                        replies.append(None)
+                        continue
+                    replies.append(reply)
                 model_ms = elapsed_since(model_started)
-                if not isinstance(raw, str):
+                successful_samples = sum(1 for reply in replies if reply is not None)
+                if all(reply is None for reply in replies):
                     status = "model_error"
-                    reason = "model transport returned a non-string reply"
+                    if self.best_of_n == 1:
+                        reason = (f"model transport error: {last_error}"
+                                  if last_error != "non-string reply"
+                                  else "model transport returned a non-string reply")
+                    else:
+                        reason = (f"model transport error: all {self.best_of_n} "
+                                  f"samples failed ({last_error})")
                     emit_error(step_index, "model_error", reason)
                     break
+                candidates: list[tuple[int, str, NativeAction | None, tuple]] = []
+                for sample_index, reply in enumerate(replies):
+                    if reply is None:
+                        continue
+                    sample_native = parse_native_action(
+                        reply, model_id=self.model, width=obs.width, height=obs.height)
+                    if sample_native is None:
+                        key = (0, 0, 0.0)
+                    else:
+                        sample_action = sample_native.to_action(obs.width, obs.height)
+                        _risk, decision, _reason = classify(sample_action)
+                        gate_rank = {GateDecision.ALLOW: 2,
+                                     GateDecision.CONFIRM: 1}.get(decision, 0)
+                        scorer_value = 0.0
+                        if self.sample_scorer is not None:
+                            try:
+                                scorer_value = float(self.sample_scorer(sample_native, obs))
+                            except Exception:
+                                scorer_value = 0.0
+                        key = (1, gate_rank, scorer_value)
+                    candidates.append((sample_index, reply, sample_native, key))
+                chosen_index, raw, native, _key = max(
+                    candidates, key=lambda item: (item[3], -item[0]))
+                for sample_index, reply in enumerate(replies):
+                    if reply is None:
+                        continue
+                    s_thought, s_action_raw = split_thought_action(reply)
+                    emit({"type": "model_reply", "step": step_index,
+                          "sample": sample_index,
+                          "chosen": sample_index == chosen_index,
+                          "thought": _safe(s_thought, secrets),
+                          "action_raw": _safe(s_action_raw, secrets),
+                          "elapsed_ms": model_ms})
                 thought, action_raw = split_thought_action(raw)
-                emit({"type": "model_reply", "step": step_index,
-                      "thought": _safe(thought, secrets),
-                      "action_raw": _safe(action_raw, secrets),
-                      "elapsed_ms": model_ms})
                 if self._abort.is_set():
                     record = StepRecord(
                         index=step_index, thought=thought, action_raw=action_raw,
@@ -657,8 +716,6 @@ class NativeLoop:
                     emit_action(record)
                     status, reason = "cancelled", "aborted"
                     break
-                native = parse_native_action(raw, model_id=self.model,
-                                             width=obs.width, height=obs.height)
                 if native is None:
                     record = StepRecord(
                         index=step_index, thought=thought, action_raw=action_raw,
