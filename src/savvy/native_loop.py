@@ -337,6 +337,7 @@ class RunResult:
     receipts_chain: str = ""
     elapsed_ms: float = 0.0
     task_verified: bool | None = None
+    memory_recalled: int = 0
 
     @property
     def sdk_status(self) -> RunStatus:
@@ -360,6 +361,7 @@ class RunResult:
             "trace_path": self.trace_path,
             "elapsed_ms": self.elapsed_ms,
             "task_verified": self.task_verified,
+            "memory_recalled": self.memory_recalled,
         }
 
 
@@ -480,7 +482,8 @@ class NativeLoop:
                  cancel_event: threading.Event | None = None,
                  best_of_n: int = 1,
                  sample_scorer: Callable[[NativeAction, Observation], float] | None = None,
-                 task_verifier=None):
+                 task_verifier=None, memory=None, memory_limit: int = 3,
+                 memory_write: bool = False, memory_task_id: str = "native"):
         if mode not in ("dry-run", "live"):
             raise ValueError("mode must be 'dry-run' or 'live'")
         if int(max_steps) < 1:
@@ -491,6 +494,8 @@ class NativeLoop:
             raise ValueError("max_reflections must be >= 0")
         if int(best_of_n) < 1:
             raise ValueError("best_of_n must be >= 1")
+        if int(memory_limit) < 0:
+            raise ValueError("memory_limit must be >= 0")
         self.receipts = receipts
         self.transport = transport
         self.model = model
@@ -518,6 +523,10 @@ class NativeLoop:
         self.best_of_n = int(best_of_n)
         self.sample_scorer = sample_scorer
         self.task_verifier = task_verifier
+        self.memory = memory
+        self.memory_limit = int(memory_limit)
+        self.memory_write = bool(memory_write)
+        self.memory_task_id = memory_task_id
         self.events: list[dict] = []
         self._has_executor = actuator is not None or executor is not None
         if self.actuator is not None and mode == "dry-run":
@@ -558,6 +567,24 @@ class NativeLoop:
         approved_flag = self.approved if approved is None else bool(approved)
         start_seq = int(getattr(self.receipts, "_seq", 0))
         secrets = known_secret_values(self.vault)
+        memory_text = ""
+        memory_recalled = 0
+        if self.memory is not None and self.memory_limit > 0:
+            try:
+                notes = self.memory.search(instruction, limit=self.memory_limit)
+                lines: list[str] = []
+                total = 0
+                for note in notes:
+                    line = f"- {_safe(getattr(note, 'text', str(note)), secrets, limit=400)}"
+                    extra = len(line) + (1 if lines else 0)
+                    if total + extra > 2000:
+                        break
+                    lines.append(line)
+                    total += extra
+                memory_text = "\n".join(lines)
+                memory_recalled = len(lines)
+            except Exception:
+                memory_text = ""
         history: list[StepRecord] = []
         reflections = 0
         status = "step_budget_exhausted"
@@ -620,7 +647,8 @@ class NativeLoop:
         try:
             emit({"type": "run_started", "instruction": _safe(instruction, secrets),
                   "model": self.model, "mode": self.mode, "max_steps": steps_limit,
-                  "sdk_status": RunStatus.RUNNING.value})
+                  "sdk_status": RunStatus.RUNNING.value,
+                  "memory_recalled": memory_recalled})
             if self.mode == "live" and not self._has_executor:
                 status, reason = "blocked", "live mode requires an executor"
 
@@ -650,6 +678,10 @@ class NativeLoop:
                     max_observations=self.max_observations,
                     max_history_chars=self.max_history_chars,
                     allow_tools=self.allow_tools, frame_encoder=self.frame_encoder)
+                if memory_text:
+                    messages[0]["content"] = (
+                        str(messages[0].get("content", "")).rstrip()
+                        + "\n\n## Relevant prior experience\n" + memory_text)
                 model_started = time.monotonic()
                 replies: list[str | None] = []
                 last_error = ""
@@ -801,6 +833,16 @@ class NativeLoop:
                     emit_action(record)
                     status, final_text = "done", native.text
                     task_verified = True if verified is not None else None
+                    if (self.memory_write and self.memory is not None
+                            and hasattr(self.memory, "add")):
+                        try:
+                            note_text = _safe(
+                                f"{instruction} -> {native.text or 'done'}",
+                                secrets, limit=500)
+                            self.memory.add(note_text, tags=("native", "done"),
+                                            task_id=self.memory_task_id)
+                        except Exception:
+                            pass
                     break
 
                 if native.name == "call_user":
@@ -929,14 +971,16 @@ class NativeLoop:
                 receipts=receipts_count, reflections=reflections, final_text=final_text,
                 reason=reason, receipts_path=receipts_path,
                 receipts_verified=receipts_verified, receipts_chain=receipts_chain,
-                elapsed_ms=elapsed_since(started), task_verified=task_verified)
+                elapsed_ms=elapsed_since(started), task_verified=task_verified,
+                memory_recalled=memory_recalled)
             if trace_path is not None:
                 result.trace_path = write_trace(trace_path, result, secrets=secrets)
             emit({"type": "run_finished", "status": result.status,
                   "sdk_status": result.sdk_status.value, "steps": len(history),
                   "receipts": receipts_count, "reflections": reflections,
                   "elapsed_ms": result.elapsed_ms,
-                  "task_verified": result.task_verified})
+                  "task_verified": result.task_verified,
+                  "memory_recalled": result.memory_recalled})
             return result
         finally:
             if events_file is not None:

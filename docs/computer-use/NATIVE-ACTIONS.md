@@ -288,9 +288,40 @@ and `export_trajectory` take a required keyword-only `secrets` tuple: pass
 `known_secret_values(vault)` when the run used a vault (the CLI wires this up
 itself) or `()` when it did not; credential patterns are always redacted.
 
-## 14. Status
+## 14. Memory recall and write-back
 
-`Real` in `GAP-MATRIX.md` (CU-51 to CU-64): implemented and exercised by
+`NativeLoop(memory=..., memory_limit=3, memory_write=False)` connects a
+`SessionMemory` (or any object with `search(query, limit)` and optionally
+`add(text, tags=..., task_id=...)`):
+
+- **Recall:** at run start the loop searches memory with the instruction,
+  takes up to `memory_limit` notes, redacts them like the trace and appends a
+  `## Relevant prior experience` block to the system prompt. Notes are added
+  whole until the 2,000-character block budget is reached (a note that would
+  overflow is dropped, never cut mid-line); `memory_recalled` counts the notes
+  actually kept. `memory_limit=0` disables recall; a search failure is ignored
+  (the run continues without memory). `RunResult.memory_recalled` and the
+  `run_started`/`run_finished` events report the kept count.
+- **Write-back:** with `memory_write=True`, a run that ends `done` stores one
+  short note (`"<instruction> -> <final text>"`, tags `native`, `done`,
+  task id `native`) through `memory.add`. The note passes through the same
+  credential-pattern and vault-secret redactor as the trace before it is
+  stored, so the memory file never holds raw credential text or vault values;
+  a rejected or failed write is ignored and never changes the run outcome.
+
+```bash
+savvy run --instruction "Search for the quarterly report" \
+  --script examples/native_run_script.jsonl \
+  --memory /tmp/savvy-memory.json --memory-write
+```
+
+`--memory-write` without `--memory` is a usage error (exit 2). The run result
+is printed before the memory file is saved; a save failure reports the error
+and exits 2.
+
+## 15. Status
+
+`Real` in `GAP-MATRIX.md` (CU-51 to CU-65): implemented and exercised by
 deterministic tests with a scripted transport, a static observer and a fake
 executor. Live desktop/browser/phone execution is still CU-49 (Missing); the
 loop's live path is exercised with a fake actuator and fails closed on

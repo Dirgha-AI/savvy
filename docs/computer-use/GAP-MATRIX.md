@@ -6,11 +6,11 @@ missing a real backend or live check, or interface/fixture-tested only;
 **Mock-only** = test double only; **Missing** = not implemented. No capability
 is marked Real on the strength of a mock alone.
 
-Totals (64 rows):
+Totals (65 rows):
 
 | Status | Before this branch | After this branch |
 |---|---|---|
-| Real | 17 | 52 |
+| Real | 17 | 53 |
 | Partial | 15 | 11 |
 | Mock-only | 0 | 0 |
 | Missing | 18 | 1 |
@@ -81,6 +81,7 @@ Totals (64 rows):
 | CU-62 | Inference-time scaling (Best-of-N with gate-aware selection) | Missing | Real | `native_loop.py`, `native_cli.py`; `tests/test_native_best_of_n.py` | `best_of_n=N` samples per step; parseable > gate ALLOW > CONFIRM > BLOCK; optional `sample_scorer`; ties to earliest; `samples`/`chosen` on steps and events; `--best-of-n`; partial transport failure tolerated |
 | CU-63 | Task completion verification on `finished()` claims | Missing | Real | `task_verify.py`, `native_loop.py`, `native_cli.py`; `tests/test_native_task_verify.py` | `task_verifier` callable/object; `FileExistsVerifier`, `TextContainsVerifier`, `AllOfVerifier`; unverified claim reflects and retries, terminal `task_unverified` with `task_verified: False`; verifier exception fails closed; `--verify-file`/`--verify-text` |
 | CU-64 | Trajectory export/import (state-action pairs) | Missing | Real | `native_trajectories.py`, `native_cli.py`, `cli.py`; `tests/test_native_trajectories.py` | JSONL header + step rows (observation sha, thought, action, status, reflection, receipt hash, samples/chosen, elapsed_ms); redacted; `--export-trajectories`; `savvy trajectories show`; `load_trajectory` validates header/id/step numbering/count |
+| CU-65 | Memory recall and write-back in the native loop | Missing | Real | `native_loop.py`, `native_cli.py`; `tests/test_native_memory.py` | `memory`/`memory_limit`/`memory_write`; recalled notes redacted into `## Relevant prior experience`; search failure ignored; `done` stores one note via `add`; `memory_recalled` in result/events; `--memory`/`--memory-write` |
 
 ## New in this branch (summary)
 
@@ -97,11 +98,12 @@ Totals (64 rows):
   with a CI regression gate.
 - Native VLM loop: full native action parser (desktop/mobile + hybrid SDK
   actions), governed multi-step loop with bounded history and reflection,
-  `call_user` handoff, model profile registry, `savvy models` and `savvy run`
-  dry-run CLI, opt-in frame-bounds verifier, full action-space parity and
-  pyautogui interop, expanded model profiles and serving recipes, SDK event stream/abort/timing
-  operator adapter Best-of-N inference-time scaling task completion verification and trajectory export/import
-  (CU-51 to CU-64).
+  `call_user` handoff, model profile registry and serving recipes,
+  `savvy models`/`savvy run`/`savvy parse`/`savvy trajectories` CLI, opt-in
+  frame-bounds verifier, full action-space parity with pyautogui interop,
+  SDK event stream/abort/timing and operator adapter, Best-of-N
+  inference-time scaling, task completion verification, trajectory
+  export/import and memory recall/write-back (CU-51 to CU-65).
 
 ## Honest remaining gaps
 
