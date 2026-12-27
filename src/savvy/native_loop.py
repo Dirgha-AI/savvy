@@ -714,7 +714,7 @@ class NativeLoop:
                 action = native.to_action(obs.width, obs.height)
 
                 zoom_outcome = None
-                if (self.zoom is not None and frame is not None
+                if (self.zoom is not None
                         and native.point is not None
                         and native.name in _ZOOM_POINT_ACTIONS):
                     zoom_element = resolve_element(native.point, obs.elements,

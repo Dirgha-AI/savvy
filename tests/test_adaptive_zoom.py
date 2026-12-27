@@ -121,6 +121,15 @@ class ParseTests(unittest.TestCase):
     def test_image_size_png_and_jpeg(self):
         self.assertEqual(image_size(fake_png(3840, 2160)), (3840, 2160))
         self.assertEqual(image_size(fake_jpeg(1920, 1080)), (1920, 1080))
+
+    def test_image_size_jpeg_with_app0_segment(self):
+        app0 = (b"\xff\xe0" + (16).to_bytes(2, "big")
+                + b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00")
+        sof = (b"\xff\xc0" + (17).to_bytes(2, "big") + b"\x08"
+               + (1080).to_bytes(2, "big") + (1920).to_bytes(2, "big")
+               + b"\x03\x01\x11\x00\x02\x11\x01\x03\x11\x01")
+        self.assertEqual(image_size(b"\xff\xd8" + app0 + sof + b"\xff\xd9"),
+                         (1920, 1080))
         with self.assertRaises(ValueError):
             image_size(b"not an image")
 
@@ -422,6 +431,39 @@ class NativeLoopZoomTests(unittest.TestCase):
         self.assertEqual(first.zoom["source"], "pass2")
         self.assertIsNone(first.zoom["verified"])
         self.assertFalse(first.zoom["fail_closed"])
+
+    def test_missing_frame_risky_click_fails_closed(self):
+        tmp = tempfile.mkdtemp(prefix="savvy-zoom-")
+        receipts = ReceiptLog(Path(tmp) / "receipts.jsonl")
+        loop = NativeLoop(
+            receipts=receipts, transport=ScriptedTransport([self.CLICK]),
+            model=self.MODEL,
+            observer=StaticObserver(width=3840, height=2160, frame=None),
+            mode="dry-run", zoom_policy=ZoomPolicy(), image_ops=FakeImageOps())
+        result = loop.run("click save")
+        self.assertEqual(result.status, "needs_approval")
+        first = result.steps[0]
+        self.assertEqual(first.status, "needs_approval")
+        self.assertTrue(first.zoom["fail_closed"])
+        self.assertIn("no image to verify", first.zoom["reason"])
+        ok, _chain = verify(receipts.path)
+        self.assertTrue(ok)
+
+    def test_missing_frame_read_action_unchanged(self):
+        hover = ("Thought: hover the icon.\n"
+                 "Action: hover(x=500, y=500)")
+        tmp = tempfile.mkdtemp(prefix="savvy-zoom-")
+        receipts = ReceiptLog(Path(tmp) / "receipts.jsonl")
+        loop = NativeLoop(
+            receipts=receipts, transport=ScriptedTransport([hover, self.DONE]),
+            model=self.MODEL,
+            observer=StaticObserver(width=3840, height=2160, frame=None),
+            mode="dry-run", zoom_policy=ZoomPolicy(), image_ops=FakeImageOps())
+        result = loop.run("hover the icon")
+        self.assertEqual(result.status, "done")
+        first = result.steps[0]
+        self.assertFalse(first.zoom["fail_closed"])
+        self.assertEqual(first.action.point, (0.5, 0.5))
 
     def test_zoom_disabled_keeps_original_behaviour(self):
         loop, _receipts = self._loop([self.CLICK, self.DONE],

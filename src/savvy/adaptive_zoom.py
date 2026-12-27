@@ -2,11 +2,11 @@
 
 A single full-screen grounding pass loses small targets on high-resolution
 screens.  A second pass on a zoomed crop centred on the first-pass point
-recovers them: on ScreenSpot-Pro the zoom-4 crop-and-refine ladder lifted the
-Savvy 4B grounder by +11 pp (SANC-210) and zero-shot 8B grounders by a
-similar margin (SANC-337).  Running that second pass on every click is
-wasteful on low-resolution screens and large targets, so the crop is
-adaptive: it triggers only on
+recovers them: on the ScreenSpot-Pro slice the zoom-4 crop-and-refine ladder
+improved grounding accuracy for both the Savvy 4B grounder and zero-shot 8B
+grounders.  Running that second pass on every click is wasteful on
+low-resolution screens and large targets, so the crop is adaptive: it
+triggers only on
 
 * a high-resolution screen (``width * height >= min_screen_pixels``),
 * a small target element (bounds area ``<= max_element_pixels``), or
@@ -40,7 +40,7 @@ DEFAULT_MAX_PIXELS = 4_194_304
 DEFAULT_MIN_SCREEN_PIXELS = 2_073_600  # 1920 x 1080
 DEFAULT_MAX_ELEMENT_PIXELS = 4_096  # 64 x 64
 DEFAULT_LOW_CONFIDENCE = 0.6
-DEFAULT_AGREE_TOLERANCE = 0.05  # normalized inf-norm; SANC-210 fail-closed gate
+DEFAULT_AGREE_TOLERANCE = 0.05  # normalized inf-norm; fail-closed disagreement gate
 DEFAULT_MARKER_RADIUS = 0.018  # fraction of the longer image side
 VERIFY_RISKS = ("write", "spend", "destructive")
 _ROUND_FACTOR = 32
@@ -155,7 +155,7 @@ def image_size(data: bytes) -> tuple[int, int]:
                 if w > 0 and h > 0:
                     return (w, h)
                 break
-            i += 2 + seg_len
+            i += seg_len
         raise ValueError("JPEG without SOF dimensions")
     raise ValueError("unsupported image format (need PNG or JPEG)")
 
