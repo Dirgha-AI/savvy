@@ -27,7 +27,16 @@ from .identity_gate import (
     ObservationContextProvider, TargetContext, WindowIdentity,
 )
 from .judge import InjectionJudge, JudgeSignals, collect_text, empty_signals, judge, receipt_fields
-from .model_profiles import ModelProfile, get_profile, list_profiles, profile_ids
+from .model_profiles import (
+    DEFAULT_PROFILE_ID,
+    LAPTOP_FALLBACK_PROFILE_ID,
+    ModelProfile,
+    default_profile,
+    get_profile,
+    laptop_fallback_profile,
+    list_profiles,
+    profile_ids,
+)
 from .native_actions import NativeAction, parse_native_action, split_thought_action
 from .native_loop import (
     ModelTransportError,
@@ -106,6 +115,8 @@ __all__ = [
     "LineParser",
     "MacroStep",
     "ModelCalibration",
+    "DEFAULT_PROFILE_ID",
+    "LAPTOP_FALLBACK_PROFILE_ID",
     "ModelProfile",
     "ModelTransportError",
     "NativeAction",
@@ -163,12 +174,14 @@ __all__ = [
     "cli_hub_command",
     "collect_text",
     "compile_workflow",
+    "default_profile",
     "empty_signals",
     "get_profile",
     "has_placeholder",
     "is_credential_text",
     "judge",
     "judged",
+    "laptop_fallback_profile",
     "key_id_for",
     "list_profiles",
     "mode_allows",

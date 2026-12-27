@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **GitHub Actions pinned to commit SHAs; publish workflow no longer uses the vulnerable download-artifact commit.** Every `uses:` in `.github/workflows/*.yml` is pinned to a full 40-hex commit SHA (14 references across `ci.yml`, `acceptance-linux.yml` and `acceptance-macos.yml`), and `publish-pypi.yml` moves `actions/download-artifact` from `d3f86a10` (GHSA-cxww-7g56-2vh6) to v4.2.1 (`95815c38`). Regression test: `tests/test_workflow_pins.py`.
 
 ### Added
+- Default 8B grounder profile `indeed-ui-8b` (Qwen3-VL-8B backbone, 0-1000
+  `point_2d` JSON, vLLM / OpenAI-compatible) paired with adaptive two-pass
+  zoom: 70.33% two-pass and 62.00% one-shot on the ScreenSpot-Pro 300 slice.
+  `qwen3-vl-4b` stays as the laptop fallback (4B SFT fine-tune: 64.33%
+  two-pass, 53.33% one-shot). `default_profile()` / `laptop_fallback_profile()`
+  and `DEFAULT_PROFILE_ID` / `LAPTOP_FALLBACK_PROFILE_ID` expose the choice;
+  `docs/models.md` has the serving recommendation (ModelScope weights, vLLM
+  command, `--zoom`). Tests in `tests/test_model_profiles.py` and
+  `tests/test_model_serving.py`.
 - Adaptive two-pass zoom and click verifier (`savvy.adaptive_zoom`): a zoom-4
   crop centred on the first-pass point (upscaled to the 4 MP budget) runs only
   on high-resolution screens, small target elements, or a low-confidence /

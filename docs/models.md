@@ -10,6 +10,7 @@ profile.
 
 | Id | Family | Coordinates | Prompt | Context | Licence | Serving |
 |---|---|---|---|---|---:|---|
+| `indeed-ui-8b` | `qwen3-vl` | 0-1000 | `computer_use` | — | not declared | vLLM, OpenAI-compatible |
 | `ui-tars-1.5-7b` | `ui-tars` | 0-1000 | `computer_use` | 32,768 | Apache-2.0 | vLLM, llama.cpp, OpenAI-compatible, HF endpoint |
 | `ui-tars-2b-sft` | `ui-tars` | 0-1000 | `computer_use` | 32,768 | Apache-2.0 | vLLM, llama.cpp, OpenAI-compatible, HF endpoint |
 | `ui-tars-7b-dpo` | `ui-tars` | 0-1000 | `computer_use` | 32,768 | Apache-2.0 | vLLM, llama.cpp, OpenAI-compatible, HF endpoint |
@@ -30,7 +31,10 @@ UI-TARS Desktop quick start for the hosted Doubao-1.5-UI-TARS Ark endpoint
 the Qwen3-VL-4B-Instruct model card (native 256K context, expandable to 1M);
 the Qwen2.5-VL-7B-Instruct model card (`config.json` context 32,768;
 absolute-pixel coordinates); the Fara1.5-9B model card (MIT, 262,144-token
-context, `<tool_call>` `computer_use` JSON). UI-TARS-2 weights are not open,
+context, `<tool_call>` `computer_use` JSON); the ModelScope card for
+Indeed-UI-8B (`IntellgenceIndeed/Indeed-UI-8B`, Qwen3-VL-8B backbone, 0-1000
+`point_2d` JSON; the card declares no licence and no context length, and the
+Hugging Face copy is unavailable). UI-TARS-2 weights are not open,
 so `ui-tars-2` resolves to `generic` rather than silently to the 1.5-7B
 profile; Seed-1.5-VL/1.6 are closed hosted models with no public profile.
 
@@ -42,6 +46,35 @@ savvy models serve ui-tars-1.5-7b --json  # serving recipe (default runtime)
 savvy models serve ui-tars-1.5-7b --runtime llama.cpp
 savvy models serve doubao-1.5-ui-tars --json
 ```
+
+### Default 8B profile and laptop fallback
+
+`default_profile()` (`DEFAULT_PROFILE_ID = "indeed-ui-8b"`) is the default 8B
+grounder, paired with adaptive two-pass zoom (`--zoom`, section 5). On the
+ScreenSpot-Pro 300-item slice it scores **70.33%** two-pass and 62.00%
+one-shot (4 MP, native prompt, greedy, official point-in-bbox judge).
+`laptop_fallback_profile()` (`LAPTOP_FALLBACK_PROFILE_ID = "qwen3-vl-4b"`) is
+the 4B fallback for laptops and CPU-only machines: the Savvy 4B SFT fine-tune
+scores 64.33% two-pass and 53.33% one-shot on the same slice and runs on
+llama.cpp.
+
+Serving recommendation for the default 8B profile (vLLM 0.35+, Qwen3-VL
+architecture, BF16 weights ~17.6 GB):
+
+```bash
+modelscope download --model IntellgenceIndeed/Indeed-UI-8B --local_dir indeed-ui-8b
+vllm serve ./indeed-ui-8b --served-model-name indeed-ui-8b \
+  --max-model-len 16384 --limit-mm-per-prompt '{"image":1}' \
+  --gpu-memory-utilization 0.85 --dtype bfloat16
+
+savvy run --instruction "Click Save" --base-url http://127.0.0.1:8000/v1 \
+  --model indeed-ui-8b --frame /tmp/shot.png --zoom
+```
+
+`--max-model-len 8192` is enough for single-shot grounding; 16384 covers the
+multi-step loop. Indeed-UI-8B is a grounding model (it returns a point, not a
+JSON action), so a multi-step JSON-action harness needs an output adapter.
+The ModelScope card declares no licence; confirm terms before redistribution.
 
 ## 2. Serving recipes
 
@@ -122,7 +155,7 @@ zoomed crop and a pre-dispatch click verifier. It is opt-in:
 
 ```bash
 savvy run --instruction "Click Save" --base-url http://127.0.0.1:8000/v1 \
-  --model qwen3-vl-8b --frame /tmp/shot.png --zoom
+  --model indeed-ui-8b --frame /tmp/shot.png --zoom
 ```
 
 - **Adaptive trigger.** The zoom-4 crop (same documented crop rule as the
