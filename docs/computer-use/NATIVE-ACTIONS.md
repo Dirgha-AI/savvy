@@ -151,6 +151,10 @@ savvy run --instruction "Search for the quarterly report" \
 savvy run --instruction "Open settings" \
   --base-url http://127.0.0.1:8000/v1 --model ui-tars-1.5-7b
 
+# Dry run with a screenshot and the adaptive two-pass zoom + click verifier
+savvy run --instruction "Click Save" --base-url http://127.0.0.1:8000/v1 \
+  --model qwen3-vl-8b --frame /tmp/shot.png --zoom
+
 # Parse a native reply and render pyautogui code for an OSWorld-style runner
 savvy parse "Action: click(start_box='<|box_start|>(500,500)<|box_end|>')" \
   --native --width 1280 --height 800 --pyautogui --json

@@ -12,6 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **GitHub Actions pinned to commit SHAs; publish workflow no longer uses the vulnerable download-artifact commit.** Every `uses:` in `.github/workflows/*.yml` is pinned to a full 40-hex commit SHA (14 references across `ci.yml`, `acceptance-linux.yml` and `acceptance-macos.yml`), and `publish-pypi.yml` moves `actions/download-artifact` from `d3f86a10` (GHSA-cxww-7g56-2vh6) to v4.2.1 (`95815c38`). Regression test: `tests/test_workflow_pins.py`.
 
 ### Added
+- Adaptive two-pass zoom and click verifier (`savvy.adaptive_zoom`): a zoom-4
+  crop centred on the first-pass point (upscaled to the 4 MP budget) runs only
+  on high-resolution screens, small target elements, or a low-confidence /
+  unparsed first pass; on write, spend and destructive actions a red marker is
+  drawn on the cropped target and the model must answer yes before dispatch,
+  and a pass-1/pass-2 disagreement or a non-yes answer fails closed and asks
+  the user. `NativeLoop(zoom_policy=...)` and `savvy run --zoom
+  [--zoom-factor N] [--frame shot.png]` enable it; every decision appends a
+  `native.zoom` receipt and the step trace carries the same record under
+  `zoom`. Tests in `tests/test_adaptive_zoom.py` (36); docs in
+  `docs/models.md` section 5.
 - Live multi-step GUI task benchmark (`benchmarks/gui_tasks/`): 40 deterministic
   tasks across four local web apps (Northwind Mail, Signet Files, Harbor Chat,
   Northwind Settings) served on loopback and driven in Chromium on Xvfb with
