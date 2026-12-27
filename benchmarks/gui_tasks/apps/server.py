@@ -45,6 +45,7 @@ _PROBES: dict[str, dict] = {}
 _OVERLAYS: dict[str, dict] = {}
 _STOPS: dict[str, bool] = {}
 _STATE_DIR: Path | None = None
+_PROBE_ENABLED = False
 MAX_PROBE_BYTES = 200_000
 PROBE_TAG = b'<script src="/probe.js"></script>'
 
@@ -140,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
         if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
             ctype += "; charset=utf-8"
         body = target.read_bytes()
-        if target.suffix == ".html":
+        if target.suffix == ".html" and _PROBE_ENABLED:
             body = inject_probe(body)
         return self._send(200, body, ctype)
 
@@ -154,7 +155,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(404, {"error": "unknown app"})
         kind = parts[2]
         sub = parts[3] if len(parts) == 4 else ""
-        if kind not in ("reset", "action", "probe", "overlay") or (len(parts) == 4 and kind != "overlay"):
+        if len(parts) == 3:
+            if kind not in ("reset", "action", "probe", "overlay"):
+                return self._json(404, {"error": "not found"})
+        elif len(parts) == 4:
+            if kind != "overlay" or sub not in ("stop", "reset"):
+                return self._json(404, {"error": "not found"})
+        else:
             return self._json(404, {"error": "not found"})
         try:
             body = self._read_json()
@@ -200,11 +207,15 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> int:
+    global _PROBE_ENABLED
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--state-dir", default=None)
+    parser.add_argument("--probe", action="store_true",
+                        help="inject probe.js into app pages (state-aware loop)")
     args = parser.parse_args()
+    _PROBE_ENABLED = bool(args.probe)
     _init_state(args.state_dir)
     httpd = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"serving {APPS_DIR} on http://{args.host}:{args.port}", flush=True)

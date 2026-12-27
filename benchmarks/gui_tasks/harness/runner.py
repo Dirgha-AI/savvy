@@ -384,8 +384,10 @@ def main() -> int:
     parser.add_argument("--no-overlay", action="store_true")
     parser.add_argument("--overlay-dwell", type=float, default=0.4)
     parser.add_argument("--noop-radius", type=float, default=14.0)
-    parser.add_argument("--screen-diff-threshold", type=float, default=0.35)
+    parser.add_argument("--screen-diff-threshold", type=float, default=0.02)
     args = parser.parse_args()
+    if args.history_steps < 1:
+        raise SystemExit("--history-steps must be >= 1")
 
     tasks = load_tasks(Path(args.tasks))
     errors = validate_tasks(tasks)
@@ -444,11 +446,11 @@ def main() -> int:
 
     port = free_port()
     server_url = f"http://127.0.0.1:{port}"
-    server = subprocess.Popen(
-        [sys.executable, str(APPS_DIR / "server.py"), "--port", str(port),
-         "--state-dir", str(out / "state")],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
+    server_cmd = [sys.executable, str(APPS_DIR / "server.py"), "--port", str(port),
+                  "--state-dir", str(out / "state")]
+    if args.loop == "state":
+        server_cmd.append("--probe")
+    server = subprocess.Popen(server_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     desktop = Desktop(args.display, viewport, settle=args.settle)
     gate = Gate(out / "receipts.jsonl")
     started = utc_now()

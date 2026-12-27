@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -128,6 +129,9 @@ class FakeDesktop:
     def open_app(self, url):
         self.opened.append(url)
 
+    def close_app(self):
+        return None
+
     def screenshot_bytes(self):
         return self.screens[-1]
 
@@ -192,11 +196,13 @@ class TestUiState(unittest.TestCase):
         self.assertIs(state.focused_editable(), state.editables[0])
         self.assertEqual(state.next_empty_editable(state.focused_editable())["label"], "Subject")
         self.assertEqual(state.next_empty_editable(state.editables[1])["label"], "Body")
-        self.assertEqual(state.next_empty_editable(state.editables[2])["label"], "Subject")
+        self.assertIsNone(state.next_empty_editable(state.editables[2]))
         filled = UiState.from_snapshot(snap(editables=[
             editable("To", [640, 140, 600, 36], value="a"),
             editable("Subject", [640, 200, 600, 36], value="b")]))
         self.assertIsNone(filled.next_empty_editable(filled.editables[1]))
+        self.assertFalse(UiState.from_snapshot({}).available)
+        self.assertTrue(state.available)
 
     def test_summary_lines(self):
         state = UiState.from_snapshot(snap(
@@ -229,6 +235,8 @@ class TestRiskClassification(unittest.TestCase):
         click = ParsedAction(action="click", x=10, y=10)
         self.assertEqual(classify_action_risk(click, delete), "destructive")
         self.assertEqual(classify_action_risk(click, compose), "write")
+        self.assertEqual(classify_action_risk(click, {"kind": "button", "text": "Sender"}), "write")
+        self.assertEqual(classify_action_risk(click, {"kind": "button", "text": "Send Reply"}), "destructive")
         self.assertEqual(classify_action_risk(click, row_hit), "read")
         self.assertEqual(classify_action_risk(click, field_hit), "read")
         self.assertEqual(classify_action_risk(click, None), "read")
@@ -246,6 +254,9 @@ class TestRiskClassification(unittest.TestCase):
                               target_rect=[600, 300, 400, 40])
         self.assertEqual((spec["x"], spec["y"]), (800.0, 320.0))
         self.assertEqual(spec["label"], 'type "hello"')
+        spec = hud.build_spec(ParsedAction(action="key", key="enter"), None, "write", 5, "t-1")
+        self.assertEqual((spec["x"], spec["y"]), (None, None))
+        self.assertEqual(spec["label"], "key enter")
 
 
 class TestPrompt(unittest.TestCase):
@@ -401,6 +412,76 @@ class TestPreconditions(unittest.TestCase):
         self.assertEqual([p.action for p in desktop.executed], ["click", "click", "click"])
         self.assertIn("NO-OP", policy.calls[1]["prompt"])
 
+    def test_replace_field_uses_ctrl_a(self):
+        field = editable("New file name", [600, 300, 400, 40], value="old.txt", focused=True)
+        server = FakeServer(probe=snap(seq=1, editables=[field]))
+        desktop = FakeDesktop()
+
+        def on_exec(parsed, d):
+            if parsed.action == "key":
+                server.probe = snap(seq=2, editables=[editable("New file name", [600, 300, 400, 40],
+                                                               value="old.txt", focused=True)])
+            elif parsed.action == "type":
+                server.probe = snap(seq=3, editables=[editable("New file name", [600, 300, 400, 40],
+                                                               value=parsed.text, focused=True)])
+                d.screens = [b"screen-typed"]
+
+        desktop.on_execute = on_exec
+        policy = FakePolicy([json.dumps({"action": "type", "text": "new.txt"})])
+        result, gate = run_loop(server, desktop, policy, task=make_task(max_steps=1))
+        self.assertEqual([p.action for p in desktop.executed], ["key", "type"])
+        self.assertEqual(desktop.executed[0].key, "ctrl+a")
+        self.assertEqual(result["actions"][0]["precondition"], "replace_field")
+        self.assertEqual(gate.calls[1]["purpose_suffix"], ":repair")
+
+    def test_empty_type_blocked(self):
+        server = FakeServer(probe=snap(seq=1, editables=[editable("To", [640, 140, 600, 36])]))
+        desktop = FakeDesktop()
+        policy = FakePolicy([json.dumps({"action": "type", "text": ""})])
+        result, _ = run_loop(server, desktop, policy, task=make_task(max_steps=1))
+        self.assertEqual(desktop.executed, [])
+        self.assertEqual(result["actions"][0]["precondition"], "empty_type")
+
+    def test_probe_unavailable_skips_probe_checks(self):
+        server = FakeServer(probe={})
+        desktop = FakeDesktop()
+        desktop.on_execute = lambda parsed, d: d.screens.append(b"screen-typed")
+        policy = FakePolicy([json.dumps({"action": "type", "text": "hello"})])
+        result, _ = run_loop(server, desktop, policy, task=make_task(max_steps=1))
+        self.assertEqual([p.action for p in desktop.executed], ["type"])
+        self.assertEqual(result["actions"][0]["precondition"], "probe_unavailable")
+        self.assertIn("UI state: unavailable", policy.calls[0]["prompt"])
+
+    def test_model_error_breaks(self):
+        class BoomPolicy(FakePolicy):
+            def generate(self, image_png, prompt, max_new_tokens=96, history_images=None):
+                raise RuntimeError("model down")
+
+        server = FakeServer(probe=snap(seq=1))
+        desktop = FakeDesktop()
+        result, _ = run_loop(server, desktop, BoomPolicy([]), task=make_task(max_steps=3))
+        self.assertEqual(result["steps"], 1)
+        self.assertEqual(result["actions"][0]["action"], "error")
+        self.assertFalse(result["success"])
+
+    def test_gate_refused_repair_blocks_type(self):
+        class RefuseRepairGate(FakeGate):
+            def evaluate(self, parsed, task_id, step, viewport=(1280, 800), purpose_suffix="", extra_fields=None):
+                decision, entry = super().evaluate(parsed, task_id, step, viewport, purpose_suffix, extra_fields)
+                if purpose_suffix == ":repair":
+                    decision = FakeDecision(allowed=False, verdict="blocked", reasons=["forbidden_target:test"])
+                return decision, entry
+
+        server = FakeServer(probe=snap(seq=1, editables=[editable("To", [640, 140, 600, 36])]))
+        desktop = FakeDesktop()
+        policy = FakePolicy([json.dumps({"action": "type", "text": "hello"})])
+        gate = RefuseRepairGate()
+        loop = StateAwareLoop(LoopConfig(overlay_dwell_s=0.0), "http://fake", desktop, gate, policy, server)
+        result = loop.run_task(make_task(max_steps=1))
+        self.assertEqual(desktop.executed, [])
+        self.assertEqual(result["actions"][0]["precondition"], "focus_failed")
+        self.assertEqual(result["actions"][0]["repairs"][0]["refused"], ["forbidden_target:test"])
+
     def test_no_editable_type_blocked(self):
         server = FakeServer(probe=snap(seq=1, buttons=[button("Compose", [1150, 10, 100, 36])]))
         desktop = FakeDesktop()
@@ -459,6 +540,19 @@ class TestOverlayHud(unittest.TestCase):
         self.assertEqual(result["overlay_stopped"], 1)
         self.assertEqual(result["actions"][0]["result"], "stopped")
         self.assertFalse(result["success"])
+
+    def test_overlay_dwell_zero_still_polls_stop(self):
+        probe = snap(seq=1, buttons=[button("Delete", [1180, 70, 70, 40])],
+                     rows=[row("draft-notes.txt", [220, 180, 1000, 50], selected=True)])
+        server = FakeServer(probe=probe)
+        server.stop_after_show = True
+        desktop = FakeDesktop()
+        policy = FakePolicy([json.dumps({"action": "click", "x": 0.94, "y": 0.1})])
+        result, _ = run_loop(server, desktop, policy, task=make_task(max_steps=2),
+                             config=LoopConfig(overlay_dwell_s=0.0))
+        self.assertEqual(desktop.executed, [])
+        self.assertTrue(result["stopped"])
+        self.assertEqual(result["overlay_stopped"], 1)
 
     def test_overlay_screenshot_saved(self):
         probe = snap(seq=1, buttons=[button("Delete", [1180, 70, 70, 40])],
@@ -532,6 +626,7 @@ class TestServerEndpoints(unittest.TestCase):
     def setUpClass(cls):
         from benchmarks.gui_tasks.apps import server as srv
         cls.srv = srv
+        srv._PROBE_ENABLED = True
         srv._init_state(None)
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), srv.Handler)
         cls.port = cls.httpd.server_address[1]
@@ -542,6 +637,7 @@ class TestServerEndpoints(unittest.TestCase):
     def tearDownClass(cls):
         cls.httpd.shutdown()
         cls.httpd.server_close()
+        cls.srv._PROBE_ENABLED = False
 
     def url(self, path):
         return f"http://127.0.0.1:{self.port}{path}"
@@ -567,6 +663,23 @@ class TestServerEndpoints(unittest.TestCase):
         self.assertIn("pointer-events:none", js)
         self.assertEqual(self.srv.inject_probe(html.encode()).decode().count("/probe.js"), 1)
 
+    def test_probe_injection_gated_by_flag(self):
+        self.srv._PROBE_ENABLED = False
+        try:
+            html = self.get("/mail.html").decode()
+        finally:
+            self.srv._PROBE_ENABLED = True
+        self.assertNotIn("/probe.js", html)
+
+    def test_bad_post_paths_rejected(self):
+        for path in ("/api/mail/overlay/stop/extra", "/api/mail/probe/deep/nest",
+                     "/api/mail/overlay/other", "/api/mail/action/extra"):
+            req = urllib.request.Request(self.url(path), data=b"{}",
+                                         headers={"Content-Type": "application/json"}, method="POST")
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(req, timeout=5)
+            self.assertEqual(ctx.exception.code, 404, path)
+
     def test_probe_overlay_stop_and_reset(self):
         self.post("/api/mail/reset", {"state": {}})
         self.assertEqual(json.loads(self.get("/api/mail/probe")), {})
@@ -590,10 +703,9 @@ class TestBaselinePrompt(unittest.TestCase):
         digest = hashlib.sha256(runner.SYSTEM_PROMPT.encode("utf-8")).hexdigest()
         self.assertEqual(digest, "58441f6fe815cda66af46dc2ce8120e6417a5a99853b0bdde79b5f22a694dfda")
 
-    def test_state_prompt_hash_is_recorded(self):
+    def test_state_prompt_hash_is_pinned(self):
         digest = hashlib.sha256(STATE_SYSTEM_PROMPT.encode("utf-8")).hexdigest()
-        self.assertEqual(len(digest), 64)
-        self.assertIn("UI state", STATE_SYSTEM_PROMPT + " UI state")
+        self.assertEqual(digest, "36442bc4b534a117da818fbcb7ce7ca266493d9181b1aaba42f48a0aa6569281")
         self.assertIn("NO-OP", STATE_SYSTEM_PROMPT)
 
 

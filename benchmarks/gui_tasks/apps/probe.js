@@ -157,7 +157,8 @@
       return;
     }
     overlayVisible = true;
-    var x = Number(spec.x || 0), y = Number(spec.y || 0);
+    var hasPoint = spec.x !== null && spec.x !== undefined && spec.y !== null && spec.y !== undefined;
+    var x = hasPoint ? Number(spec.x) : 0, y = hasPoint ? Number(spec.y) : 0;
     var risk = spec.risk === 'destructive' ? 'destructive' : 'write';
     var amber = '#f59e0b';
     var title = risk === 'destructive'
@@ -165,15 +166,17 @@
       : 'WRITE · CONFIRM / STOP (Esc×2)';
     var label = esc(spec.label || '');
     var r = 30;
-    el.innerHTML =
-      '<svg width="100%" height="100%" style="position:absolute;left:0;top:0">' +
-      '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="rgba(245,158,11,0.14)" stroke="' + amber + '" stroke-width="4"/>' +
-      '<circle cx="' + x + '" cy="' + y + '" r="4" fill="' + amber + '"/>' +
-      '<line x1="' + (x - 44) + '" y1="' + y + '" x2="' + (x - r) + '" y2="' + y + '" stroke="' + amber + '" stroke-width="3"/>' +
-      '<line x1="' + (x + r) + '" y1="' + y + '" x2="' + (x + 44) + '" y2="' + y + '" stroke="' + amber + '" stroke-width="3"/>' +
-      '<line x1="' + x + '" y1="' + (y - 44) + '" x2="' + x + '" y2="' + (y - r) + '" stroke="' + amber + '" stroke-width="3"/>' +
-      '<line x1="' + x + '" y1="' + (y + r) + '" x2="' + x + '" y2="' + (y + 44) + '" stroke="' + amber + '" stroke-width="3"/>' +
-      '</svg>' +
+    var svg = hasPoint
+      ? '<svg width="100%" height="100%" style="position:absolute;left:0;top:0">' +
+        '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="rgba(245,158,11,0.14)" stroke="' + amber + '" stroke-width="4"/>' +
+        '<circle cx="' + x + '" cy="' + y + '" r="4" fill="' + amber + '"/>' +
+        '<line x1="' + (x - 44) + '" y1="' + y + '" x2="' + (x - r) + '" y2="' + y + '" stroke="' + amber + '" stroke-width="3"/>' +
+        '<line x1="' + (x + r) + '" y1="' + y + '" x2="' + (x + 44) + '" y2="' + y + '" stroke="' + amber + '" stroke-width="3"/>' +
+        '<line x1="' + x + '" y1="' + (y - 44) + '" x2="' + x + '" y2="' + (y - r) + '" stroke="' + amber + '" stroke-width="3"/>' +
+        '<line x1="' + x + '" y1="' + (y + r) + '" x2="' + x + '" y2="' + (y + 44) + '" stroke="' + amber + '" stroke-width="3"/>' +
+        '</svg>'
+      : '';
+    el.innerHTML = svg +
       '<div style="position:absolute;left:50%;top:10px;transform:translateX(-50%);background:#111827;' +
       'color:' + amber + ';border:2px solid ' + amber + ';border-radius:8px;padding:8px 16px;font-weight:800;' +
       'font-size:16px;letter-spacing:0.3px;box-shadow:0 6px 20px rgba(0,0,0,0.35);white-space:nowrap;">' +

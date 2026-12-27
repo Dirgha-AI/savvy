@@ -66,7 +66,7 @@ class LoopConfig:
     overlay: bool = True
     overlay_dwell_s: float = 0.4
     noop_radius_px: float = 14.0
-    screen_diff_threshold: float = 0.35
+    screen_diff_threshold: float = 0.02
 
     def to_dict(self) -> dict:
         return {
@@ -125,9 +125,11 @@ def build_state_prompt(task: dict, step: int, history: list[HistoryEntry],
                        ui_state: UiState | None, recovery_hint: str = "",
                        n_images: int = 1) -> str:
     lines = [STATE_SYSTEM_PROMPT, f"Task: {task['instruction']}", f"Step {step} of {task['max_steps']}."]
-    if ui_state is not None:
+    if ui_state is not None and ui_state.available:
         lines.append("UI state (live):")
         lines.append(ui_state.summary())
+    else:
+        lines.append("UI state: unavailable (the page probe has not reported yet).")
     if history:
         lines.append(f"History (last {len(history)} steps, oldest first):")
         lines.extend(f"- {h.format()}" for h in history)
@@ -196,6 +198,8 @@ class StateAwareLoop:
                                 hint="the type action had no text; reply with the text to type.")
             if not cfg.preconditions:
                 return Precheck(ok=True)
+            if not probe.available:
+                return Precheck(ok=True, kind="probe_unavailable")
             focused = probe.focused_editable()
             if focused is not None:
                 val = str(focused.get("value") or "")
@@ -235,6 +239,8 @@ class StateAwareLoop:
                             hint=(f"you already clicked {what} and nothing changed. Do not click it again "
                                   "until the screen changes; change the state first (for example select "
                                   "the item) or pick another target."))
+            if not probe.available:
+                return Precheck(ok=True, kind="probe_unavailable")
             hit = probe.hit_test(parsed.x, parsed.y)
             if cfg.preconditions and hit is not None and hit.get("kind") == "button" and hit.get("disabled"):
                 label = str(hit.get("text") or "button")
@@ -254,6 +260,7 @@ class StateAwareLoop:
         app = task["app"]
         cfg = self.config
         t0 = time.time()
+        self.desktop.close_app()
         self.http_json(f"{self.server_url}/api/{app}/reset", {"state": task.get("setup") or {}})
         self.desktop.open_app(f"{self.server_url}/{app}.html")
         if hasattr(self.policy, "start_task"):
@@ -299,7 +306,7 @@ class StateAwareLoop:
                 break
             model_ms = round((time.time() - t_model) * 1000, 1)
             if hist_imgs:
-                counters["history_images_sent"] += 1
+                counters["history_images_sent"] += len(hist_imgs)
             parsed = parse_action(raw, self.desktop.viewport)
             pre = self.precheck(parsed, probe, noop_clicks)
             t_gate = time.time()
@@ -390,7 +397,8 @@ class StateAwareLoop:
                             counters["precondition_repairs"] += 1
                         except Exception as exc:  # noqa: BLE001
                             repairs.append({"kind": pre.kind, "error": str(exc)})
-                if parsed.action == "type" and cfg.preconditions and probe.focused_editable() is None:
+                if (parsed.action == "type" and cfg.preconditions and probe.available
+                        and probe.focused_editable() is None):
                     outcome = "blocked"
                     note = "no text field could be focused; click the text field first."
                     counters["precondition_blocks"] += 1
@@ -448,7 +456,7 @@ class StateAwareLoop:
                             pixel_diff = screen_diff(pre_action_shot, post_shot)
                             changed = post_sha != pre_action_sha
                             if pixel_diff is not None:
-                                changed = changed and pixel_diff > cfg.screen_diff_threshold
+                                changed = pixel_diff > cfg.screen_diff_threshold
                             screen_changed = changed
                             if parsed.action == "click" and not screen_changed and cfg.noop_recovery:
                                 noop = True

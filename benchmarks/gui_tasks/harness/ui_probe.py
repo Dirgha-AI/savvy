@@ -72,6 +72,11 @@ class UiState:
             nav=[n for n in snap.get("nav") or [] if isinstance(n, dict)],
         )
 
+    @property
+    def available(self) -> bool:
+        """True once the page has pushed at least one snapshot."""
+        return self.seq > 0
+
     # -- focus / fields -------------------------------------------------
     def focused_editable(self) -> dict | None:
         for e in self.editables:
@@ -91,6 +96,7 @@ class UiState:
         return self.editables[0] if self.editables else None
 
     def next_empty_editable(self, after: dict | None) -> dict | None:
+        """First empty editable field after ``after`` in DOM order (no wrap-around)."""
         if after is None:
             return self.first_empty_editable()
         idx = -1
@@ -99,9 +105,6 @@ class UiState:
                 idx = i
                 break
         for e in self.editables[idx + 1:]:
-            if not str(e.get("value") or "").strip():
-                return e
-        for e in self.editables[:max(idx, 0)]:
             if not str(e.get("value") or "").strip():
                 return e
         return None

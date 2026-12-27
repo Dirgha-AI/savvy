@@ -13,6 +13,7 @@ spec per gated step.
 from __future__ import annotations
 
 import hashlib
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,15 +24,16 @@ DESTRUCTIVE_WORDS = (
     "clear", "sign out", "log out", "pay", "buy", "purchase", "order",
     "transfer", "publish", "deploy",
 )
+_DESTRUCTIVE_RE = re.compile(r"\b(?:" + "|".join(re.escape(w) for w in DESTRUCTIVE_WORDS) + r")\b")
 
 
 def classify_action_risk(parsed, hit: dict | None = None) -> str:
     """Return ``read``, ``write`` or ``destructive`` for one parsed action.
 
     ``type`` and ``key`` are writes. A click is destructive when it lands on a
-    button whose label names a destructive verb, a write when it lands on any
-    other button, and a read when it lands on a row, nav item, text field or
-    empty space (selection / navigation / focus).
+    button whose label names a destructive verb (whole word), a write when it
+    lands on any other button, and a read when it lands on a row, nav item,
+    text field or empty space (selection / navigation / focus).
     """
     action = getattr(parsed, "action", "")
     if action in ("type", "key"):
@@ -39,7 +41,7 @@ def classify_action_risk(parsed, hit: dict | None = None) -> str:
     if action == "click":
         if hit and hit.get("kind") == "button":
             label = str(hit.get("text") or "").lower()
-            if any(word in label for word in DESTRUCTIVE_WORDS):
+            if _DESTRUCTIVE_RE.search(label):
                 return "destructive"
             return "write"
         return "read"
@@ -81,8 +83,11 @@ class OverlayHud:
         self.enabled = bool(enabled)
 
     def target_point(self, parsed, hit=None, target_rect=None) -> tuple[float, float] | None:
-        if getattr(parsed, "action", "") == "click" and parsed.x is not None and parsed.y is not None:
+        action = getattr(parsed, "action", "")
+        if action == "click" and parsed.x is not None and parsed.y is not None:
             return float(parsed.x), float(parsed.y)
+        if action == "key":
+            return None
         rect = target_rect or (hit.get("rect") if hit else None)
         if rect and len(rect) == 4:
             return round(float(rect[0]) + float(rect[2]) / 2.0, 2), round(float(rect[1]) + float(rect[3]) / 2.0, 2)
@@ -90,11 +95,11 @@ class OverlayHud:
 
     def build_spec(self, parsed, hit, risk: str, step: int, task_id: str,
                    target_rect=None) -> dict:
-        point = self.target_point(parsed, hit, target_rect) or (0.0, 0.0)
+        point = self.target_point(parsed, hit, target_rect)
         return {
             "visible": True,
-            "x": point[0],
-            "y": point[1],
+            "x": point[0] if point else None,
+            "y": point[1] if point else None,
             "risk": risk,
             "label": action_label(parsed, hit),
             "step": step,
@@ -112,10 +117,21 @@ class OverlayHud:
         shot_sha = ""
         stopped = False
         shot_taken = False
-        while True:
+
+        def poll_stop() -> bool:
+            try:
+                status = self.http_json(f"{self.server_url}/api/{app}/overlay")
+                return bool(isinstance(status, dict) and status.get("stopped"))
+            except Exception:  # noqa: BLE001
+                return False
+
+        shot_at = min(0.15, self.dwell_s * 0.4) if self.dwell_s >= 0.15 else self.dwell_s
+        if poll_stop():
+            stopped = True
+        while not stopped:
             elapsed = time.time() - t0
             if (save_path is not None and not shot_taken and self.screenshot_fn is not None
-                    and elapsed >= min(0.15, self.dwell_s * 0.4)):
+                    and elapsed >= shot_at):
                 try:
                     shot = self.screenshot_fn()
                     save_path.parent.mkdir(parents=True, exist_ok=True)
@@ -126,16 +142,14 @@ class OverlayHud:
                 shot_taken = True
             if elapsed >= self.dwell_s:
                 break
-            try:
-                status = self.http_json(f"{self.server_url}/api/{app}/overlay")
-                if isinstance(status, dict) and status.get("stopped"):
-                    stopped = True
-                    break
-            except Exception:  # noqa: BLE001
-                pass
+            if poll_stop():
+                stopped = True
+                break
             time.sleep(min(0.05, max(0.0, self.dwell_s - elapsed)))
         self.http_json(f"{self.server_url}/api/{app}/overlay", {"visible": False})
         time.sleep(0.08)
+        if not stopped and poll_stop():
+            stopped = True
         return HudResult(shown=True, confirmed=not stopped, stopped=stopped,
                          dwell_ms=round((time.time() - t0) * 1000, 1),
                          screenshot_sha256=shot_sha, spec=spec)

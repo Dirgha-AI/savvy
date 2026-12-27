@@ -77,28 +77,37 @@ state-aware agent loop (`harness/agent_loop.py`, `harness/ui_probe.py`,
   current last) are sent as separate images in one chat turn, and the prompt
   carries the last three actions with their target and outcome (screen
   changed / NO-OP / blocked / repaired).
-- **Precondition checks** — `apps/probe.js` (injected by `apps/server.py`
-  before `</body>`) pushes a DOM snapshot to `POST /api/<app>/probe` on every
-  change: focused element, visible text fields, buttons with enabled/disabled
-  state, rows with selected state. Before a `type` the loop checks for a
-  focused editable and clicks the right field if none is focused (or advances
-  to the next empty field when the focused one is filled; `ctrl+a` before
-  replacing text). Before a `click` it hit-tests the snapshot: a disabled
-  button is not clicked, the step is recorded as `blocked: disabled_target`,
-  and the next prompt names the button and the reason ("no row is selected").
+- **Precondition checks** — `apps/probe.js` (injected by `apps/server.py
+  --probe` before `</body>`; the runner passes `--probe` for `--loop state`
+  only) pushes a DOM snapshot to `POST /api/<app>/probe` on every change:
+  focused element, visible text fields, buttons with enabled/disabled state,
+  rows with selected state. Before a `type` the loop checks for a focused
+  editable and clicks the right field if none is focused. Typing policy: a
+  `type` action fills the focused empty field; if the focused field is
+  already filled, the loop advances to the next empty field in DOM order (no
+  wrap-around); if none follows, it selects all (`ctrl+a`) and replaces the
+  focused field's text. The model chooses the text and the order; the loop
+  routes each `type` to the field. Before a `click` it hit-tests the
+  snapshot: a disabled button is not clicked, the step is recorded as
+  `blocked: disabled_target`, and the next prompt names the button and the
+  reason ("no row is selected"). If the probe has not reported yet
+  (`seq == 0`), probe-dependent checks are skipped and the prompt says so.
 - **No-op recovery** — after every executed action the screen is compared
-  before/after (sha256 + 64x40 grayscale mean abs diff). An unchanged screen
-  marks a click as NO-OP, blocks repeats of the same coordinates (14 px
-  radius) until the screen changes, and feeds a recovery hint into the next
-  prompt.
+  before/after (sha256 + 64x40 grayscale mean abs diff; unchanged when the
+  diff is ≤ 0.02, which separates byte-identical no-ops from small real
+  changes such as a "Saved" label or a focus ring). An unchanged screen marks
+  a click as NO-OP, blocks repeats of the same coordinates (14 px radius)
+  until the screen changes, and feeds a recovery hint into the next prompt.
 - **On-screen target overlay HUD** — before a write/spend/destructive step
   (typing, keys, any button click; destructive verbs such as Delete, Send,
-  Save, Move, Rename, Share, Create, Reset are labelled DESTRUCTIVE) the page
-  draws an amber circle around the planned target plus a crisp amber
-  `CONFIRM / STOP (Esc×2)` banner for a 0.4 s dwell. The runner captures one
-  overlay screenshot as evidence, polls the stop flag (two Escape presses in
-  the page or `POST /api/<app>/overlay/stop`) and hides the overlay before the
-  action executes; a stop aborts the action before it touches the desktop.
+  Save, Move, Rename, Share, Create, Reset are matched as whole words and
+  labelled DESTRUCTIVE) the page draws an amber circle around the planned
+  target (banner-only for `key` actions, which have no target point) plus a
+  crisp amber `CONFIRM / STOP (Esc×2)` banner for a 0.4 s dwell. The runner
+  captures one overlay screenshot as evidence, polls the stop flag (two
+  Escape presses in the page or `POST /api/<app>/overlay/stop`) before,
+  during and after the dwell, and hides the overlay before the action
+  executes; a stop aborts the action before it touches the desktop.
 
 Every proposed action and every precondition repair click still goes through
 the Lokahi gate and the hash-chained ledger (repair clicks carry the purpose
@@ -108,7 +117,7 @@ reproduces the 27 Dec 2026 baseline prompt path unchanged (prompt sha256
 
 Flags: `--loop {state,single}`, `--history-steps 3`, `--no-history-images`,
 `--no-preconditions`, `--no-noop-recovery`, `--no-overlay`,
-`--overlay-dwell 0.4`, `--noop-radius 14`, `--screen-diff-threshold 0.35`.
+`--overlay-dwell 0.4`, `--noop-radius 14`, `--screen-diff-threshold 0.02`.
 
 Dry run (CPU, no model): `tests/naive_policy.json` is a scripted policy that
 reproduces the SANC-290 failure modes (typing without focusing the field,
