@@ -19,6 +19,9 @@ Sources for the recorded facts (checked 2026-12-27):
   and model ``doubao-1.5-ui-tars-250328``.
 * Qwen3-VL-4B-Instruct: model card (Apache-2.0, native 256K context,
   expandable to 1M; 0-1000 ``point_2d`` JSON grounding).
+* Indeed-UI-8B: ModelScope model card ``IntellgenceIndeed/Indeed-UI-8B``
+  (Qwen3-VL-8B backbone, 0-1000 ``point_2d`` JSON grounding; the card declares
+  no licence and no context length; the Hugging Face copy is unavailable).
 * Qwen2.5-VL-7B-Instruct: model card (Apache-2.0, config.json context 32,768;
   absolute-pixel coordinates in the model input frame).
 * Fara1.5-9B: model card (MIT, 262,144-token context; ``<tool_call>``
@@ -66,6 +69,24 @@ class ModelProfile:
 
 
 PROFILES: tuple[ModelProfile, ...] = (
+    ModelProfile(
+        id="indeed-ui-8b",
+        family="qwen3-vl",
+        display_name="Indeed-UI-8B",
+        coordinate_space="0-1000",
+        prompt_template="computer_use",
+        context_tokens=None,
+        licence="not declared",
+        serving=("vllm", "openai-compatible"),
+        hf_id="IntellgenceIndeed/Indeed-UI-8B",
+        notes=(
+            "Qwen3-VL-8B backbone; native point JSON {\"point_2d\": [x, y]} on 0-1000. "
+            "Default 8B grounder with adaptive two-pass zoom (70.33% two-pass, 62.00% "
+            "one-shot on the ScreenSpot-Pro 300 slice). Weights are published on "
+            "ModelScope (IntellgenceIndeed/Indeed-UI-8B); the card declares no licence "
+            "or context length."
+        ),
+    ),
     ModelProfile(
         id="ui-tars-1.5-7b",
         family="ui-tars",
@@ -153,7 +174,8 @@ PROFILES: tuple[ModelProfile, ...] = (
         hf_id="Qwen/Qwen3-VL-4B-Instruct",
         notes=(
             "Native point JSON {\"point_2d\": [x, y]} on 0-1000; native 256K context "
-            "expandable to 1M. Savvy's default grounder."
+            "expandable to 1M. Laptop fallback grounder (4B SFT fine-tune: 64.33% "
+            "two-pass, 53.33% one-shot on the ScreenSpot-Pro 300 slice)."
         ),
     ),
     ModelProfile(
@@ -230,6 +252,8 @@ _ALIASES: tuple[tuple[str, str], ...] = (
     ("ui-tars", "ui-tars-1.5-7b"),
     ("ui_tars", "ui-tars-1.5-7b"),
     ("uitars", "ui-tars-1.5-7b"),
+    ("indeed-ui-8b", "indeed-ui-8b"),
+    ("indeed_ui_8b", "indeed-ui-8b"),
     ("qwen3-vl-4b", "qwen3-vl-4b"),
     ("qwen3-vl", "qwen3-vl-4b"),
     ("qwen3_vl", "qwen3-vl-4b"),
@@ -249,6 +273,20 @@ def list_profiles() -> tuple[ModelProfile, ...]:
 
 def profile_ids() -> tuple[str, ...]:
     return tuple(profile.id for profile in PROFILES)
+
+
+DEFAULT_PROFILE_ID = "indeed-ui-8b"
+LAPTOP_FALLBACK_PROFILE_ID = "qwen3-vl-4b"
+
+
+def default_profile() -> ModelProfile:
+    """The default 8B grounder profile; pair it with adaptive two-pass zoom."""
+    return _BY_ID[DEFAULT_PROFILE_ID]
+
+
+def laptop_fallback_profile() -> ModelProfile:
+    """The 4B profile for laptops and CPU-only machines."""
+    return _BY_ID[LAPTOP_FALLBACK_PROFILE_ID]
 
 
 def get_profile(model_id: str) -> ModelProfile:
@@ -329,11 +367,23 @@ def serving_recipe(profile: ModelProfile, runtime: str | None = None) -> Serving
     ctx = str(profile.context_tokens or 32768)
     hf_id = profile.hf_id or profile.id
     if chosen == "vllm":
-        command = ("vllm", "serve", hf_id, "--served-model-name", model,
-                   "--max-model-len", ctx, "--limit-mm-per-prompt", "image=5")
+        if profile.id == "indeed-ui-8b":
+            # Weights live on ModelScope (no HF copy) and the card states no
+            # context length; serve the downloaded directory at the tested
+            # 16,384-token window with one image per prompt.
+            command = ("vllm", "serve", "./indeed-ui-8b", "--served-model-name", model,
+                       "--max-model-len", "16384", "--limit-mm-per-prompt", "image=1")
+            notes = ("OpenAI-compatible server; point savvy run at the endpoint with "
+                     f"--model {model}. Weights are published on ModelScope "
+                     "(IntellgenceIndeed/Indeed-UI-8B); download them first "
+                     "(modelscope download --model IntellgenceIndeed/Indeed-UI-8B "
+                     "--local_dir indeed-ui-8b) and serve the local directory.")
+        else:
+            command = ("vllm", "serve", hf_id, "--served-model-name", model,
+                       "--max-model-len", ctx, "--limit-mm-per-prompt", "image=5")
+            notes = ("OpenAI-compatible server; point savvy run at the endpoint with "
+                     f"--model {model}.")
         env: tuple[tuple[str, str], ...] = ()
-        notes = ("OpenAI-compatible server; point savvy run at the endpoint with "
-                 f"--model {model}.")
     elif chosen == "llama.cpp":
         command = ("llama-server", "-m", f"{profile.id}.gguf", "--mmproj", "mmproj.gguf",
                    "--host", "127.0.0.1", "--port", "8080", "--ctx-size", ctx)

@@ -6,8 +6,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from savvy.model_profiles import (  # noqa: E402
+    DEFAULT_PROFILE_ID,
+    LAPTOP_FALLBACK_PROFILE_ID,
     ModelProfile,
+    default_profile,
     get_profile,
+    laptop_fallback_profile,
     list_profiles,
     profile_ids,
 )
@@ -17,6 +21,7 @@ class ModelProfileTests(unittest.TestCase):
     def test_profiles_are_unique_and_serializable(self):
         ids = profile_ids()
         self.assertEqual(len(ids), len(set(ids)))
+        self.assertIn("indeed-ui-8b", ids)
         self.assertIn("ui-tars-1.5-7b", ids)
         self.assertIn("qwen3-vl-4b", ids)
         self.assertIn("qwen2.5-vl-7b", ids)
@@ -36,6 +41,9 @@ class ModelProfileTests(unittest.TestCase):
         self.assertEqual(get_profile("Qwen/Qwen3-VL-4B-Instruct").id, "qwen3-vl-4b")
         self.assertEqual(get_profile("Qwen/Qwen2.5-VL-7B-Instruct").id, "qwen2.5-vl-7b")
         self.assertEqual(get_profile("microsoft/Fara1.5-9B").id, "fara1.5-9b")
+        self.assertEqual(get_profile("IntellgenceIndeed/Indeed-UI-8B").id, "indeed-ui-8b")
+        self.assertEqual(get_profile("Indeed-UI-8B").id, "indeed-ui-8b")
+        self.assertEqual(get_profile("indeed_ui_8b").id, "indeed-ui-8b")
 
     def test_unknown_model_falls_back_to_generic(self):
         profile = get_profile("vendor/unknown-7B")
@@ -58,6 +66,24 @@ class ModelProfileTests(unittest.TestCase):
         self.assertEqual(fara.context_tokens, 262144)
         qwen3 = get_profile("qwen3-vl-4b")
         self.assertEqual(qwen3.context_tokens, 262144)
+        indeed = get_profile("indeed-ui-8b")
+        self.assertEqual(indeed.family, "qwen3-vl")
+        self.assertEqual(indeed.coordinate_space, "0-1000")
+        self.assertEqual(indeed.prompt_template, "computer_use")
+        self.assertEqual(indeed.licence, "not declared")
+        self.assertIsNone(indeed.context_tokens)
+        self.assertEqual(indeed.hf_id, "IntellgenceIndeed/Indeed-UI-8B")
+        self.assertEqual(indeed.serving, ("vllm", "openai-compatible"))
+
+    def test_default_and_laptop_fallback_profiles(self):
+        self.assertEqual(DEFAULT_PROFILE_ID, "indeed-ui-8b")
+        self.assertEqual(LAPTOP_FALLBACK_PROFILE_ID, "qwen3-vl-4b")
+        self.assertEqual(default_profile().id, "indeed-ui-8b")
+        self.assertEqual(laptop_fallback_profile().id, "qwen3-vl-4b")
+        self.assertIn("Default 8B grounder", default_profile().notes)
+        self.assertIn("Laptop fallback", laptop_fallback_profile().notes)
+        self.assertIn("vllm", default_profile().serving)
+        self.assertIn("llama.cpp", laptop_fallback_profile().serving)
 
 
 if __name__ == "__main__":

@@ -107,6 +107,23 @@ class ServingRecipeTests(unittest.TestCase):
         self.assertEqual(recipe.command[recipe.command.index("--max-model-len") + 1], "32768")
         self.assertEqual(recipe.env, ())
 
+    def test_indeed_ui_8b_vllm_recipe(self):
+        profile = get_profile("indeed-ui-8b")
+        recipe = serving_recipe(profile)
+        self.assertEqual(recipe.runtime, "vllm")
+        self.assertEqual(recipe.model, "indeed-ui-8b")
+        self.assertEqual(recipe.command[:3], ("vllm", "serve", "./indeed-ui-8b"))
+        self.assertIn("--served-model-name", recipe.command)
+        self.assertEqual(recipe.command[recipe.command.index("--max-model-len") + 1], "16384")
+        self.assertEqual(recipe.command[recipe.command.index("--limit-mm-per-prompt") + 1],
+                         "image=1")
+        self.assertIn("ModelScope", recipe.notes)
+        self.assertIn("modelscope download", recipe.notes)
+        for runtime in ("llama.cpp", "hf-endpoint", "volcengine-ark"):
+            with self.subTest(runtime=runtime):
+                with self.assertRaises(ValueError):
+                    serving_recipe(profile, runtime)
+
     def test_llama_cpp_recipe(self):
         recipe = serving_recipe(get_profile("ui-tars-1.5-7b"), "llama.cpp")
         self.assertEqual(recipe.endpoint, "http://127.0.0.1:8080/v1")
@@ -200,6 +217,20 @@ class ModelsServeCliTests(unittest.TestCase):
                                   ["serve", "ui-tars-1.5-7b", "--runtime", "volcengine-ark"])
         self.assertEqual(code, 2)
         self.assertIn("not available", err)
+
+    def test_serve_and_show_indeed_ui_8b(self):
+        code, out, _err = run_cli(native_cli.cmd_models, ["serve", "indeed-ui-8b", "--json"])
+        self.assertEqual(code, 0)
+        payload = json.loads(out)
+        self.assertEqual(payload["resolved"], "indeed-ui-8b")
+        self.assertEqual(payload["runtime"], "vllm")
+        self.assertEqual(payload["command"][0], "vllm")
+        code, out, _err = run_cli(native_cli.cmd_models,
+                                  ["show", "IntellgenceIndeed/Indeed-UI-8B", "--json"])
+        self.assertEqual(code, 0)
+        payload = json.loads(out)
+        self.assertEqual(payload["resolved"], "indeed-ui-8b")
+        self.assertEqual(payload["licence"], "not declared")
 
     def test_models_list_includes_new_profiles(self):
         code, out, _err = run_cli(native_cli.cmd_models, ["list", "--json"])
