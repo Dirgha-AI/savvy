@@ -114,6 +114,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   steps and events, one `model_reply` event per successful sample, partial
   transport failure tolerated, all samples failing is `model_error`. Tests in
   `tests/test_native_best_of_n.py` (14). Closes CU-62.
+- Task completion verification for the native loop (`savvy.task_verify`,
+  `NativeLoop(task_verifier=...)`, `savvy run --verify-file/--verify-text`):
+  a `finished()` claim is checked by a deterministic verifier
+  (`FileExistsVerifier`, `TextContainsVerifier`, `AllOfVerifier`, or any
+  callable/object returning `(ok, reason)`); a failed check records
+  `task_unverified` with a `native.done_unverified` receipt, reflects and
+  retries within `max_reflections`, and ends `task_unverified` with
+  `task_verified: False` when the budget is exhausted; a verifier exception
+  fails closed; `RunResult.task_verified` is `True`/`False`/`None` and is
+  carried in the trace and events. Tests in `tests/test_native_task_verify.py`
+  (14). Closes CU-63.
 
 ### Docs
 - `docs/computer-use/NATIVE-ACTIONS.md` (protocol, loop, history, reflection,

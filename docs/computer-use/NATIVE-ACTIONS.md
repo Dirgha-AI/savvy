@@ -243,9 +243,30 @@ stream emits one `model_reply` per successful sample with `sample` and
 error. A transport error on one sample is tolerated when another sample
 succeeds; all samples failing is `model_error`.
 
-## 12. Status
+## 12. Task completion verification
 
-`Real` in `GAP-MATRIX.md` (CU-51 to CU-62): implemented and exercised by
+A model's `finished()` claim is not taken on trust when a task verifier is
+configured (`NativeLoop(task_verifier=...)`, `savvy run --verify-file <path>`
+or `--verify-text <text>`). A verifier is a callable or an object with
+`verify(observation, final_text) -> (ok, reason)`; the built-ins in
+`savvy.task_verify` are `FileExistsVerifier(path)`, `TextContainsVerifier(needle)`
+and `AllOfVerifier(*verifiers)`. They are deterministic — no model, no network.
+A verifier must return a `(ok, reason)` pair; a bare `bool` fails closed as
+`verifier error: TypeError`.
+
+- Verified: the run ends `done`, `RunResult.task_verified` is `True`, and the
+  `native.done` receipt carries `task_verified: true`.
+- Not verified: the step is recorded `task_unverified` with a
+  `native.done_unverified` receipt, a reflection is appended and the model gets
+  another attempt (bounded by `max_reflections`); when the budget is exhausted
+  the run ends `task_unverified` with `task_verified: False` and
+  `sdk_status: ERROR`.
+- A verifier exception fails closed as `verifier error: <Type>`.
+- Without a verifier `task_verified` is `None` (unchanged behaviour).
+
+## 13. Status
+
+`Real` in `GAP-MATRIX.md` (CU-51 to CU-63): implemented and exercised by
 deterministic tests with a scripted transport, a static observer and a fake
 executor. Live desktop/browser/phone execution is still CU-49 (Missing); the
 loop's live path is exercised with a fake actuator and fails closed on
