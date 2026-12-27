@@ -54,7 +54,7 @@ for _ in $(seq 1 30); do
   sleep 2
 done
 if [ "$ready" -ne 1 ]; then
-  echo "fixture window not visible after 60 s; asking TextEdit for a new document"
+  echo "fixture window not visible after polling; asking TextEdit for a new document"
   osascript -e 'with timeout of 20 seconds' \
     -e 'tell application "TextEdit" to make new document with properties {text:"Hello from AX fixture"}' \
     -e 'end timeout'
