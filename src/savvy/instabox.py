@@ -301,6 +301,8 @@ class UrllibInstaboxTransport:
     def _read_body(read, verb: str, path: str, *, status: int | None = None) -> bytes:
         try:
             body = read(MAX_BODY_BYTES + 1) or b""
+        except (socket.timeout, TimeoutError):
+            raise InstaboxTimeout("request timed out", method=verb, path=path, status=status) from None
         except http.client.IncompleteRead:
             raise InstaboxProtocolError("response body was truncated",
                                         method=verb, path=path, status=status) from None
