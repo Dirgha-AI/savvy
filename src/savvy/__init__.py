@@ -27,6 +27,13 @@ from .identity_gate import (
     ObservationContextProvider, TargetContext, WindowIdentity,
 )
 from .judge import InjectionJudge, JudgeSignals, collect_text, empty_signals, judge, receipt_fields
+from .failure_classifier import (
+    FAILURE_CLASSES,
+    classify_local_record,
+    classify_osworld_results,
+    classify_osworld_task,
+    summarize as summarize_failures,
+)
 from .model_profiles import (
     DEFAULT_PROFILE_ID,
     LAPTOP_FALLBACK_PROFILE_ID,
@@ -100,6 +107,7 @@ __all__ = [
     "Ed25519Verifier",
     "ElementKey",
     "EncryptedFileVault",
+    "FAILURE_CLASSES",
     "FakeClock",
     "FakeSleeper",
     "FileAnchor",
@@ -171,6 +179,9 @@ __all__ = [
     "changed_regions",
     "classify",
     "classify_json",
+    "classify_local_record",
+    "classify_osworld_results",
+    "classify_osworld_task",
     "cli_hub_command",
     "collect_text",
     "compile_workflow",
@@ -196,6 +207,7 @@ __all__ = [
     "resolve_text",
     "route_macro",
     "split_thought_action",
+    "summarize_failures",
     "timing_payload",
     "verify",
     "verify_anchor",
