@@ -237,6 +237,7 @@ class DomainGuardTests(unittest.TestCase):
             "chrome://webstore", "chrome://extensions", "chrome://flags",
             "chrome://settings:8080", "chrome://settings.evil.test",
             "chrome://settings@evil.test", "chrome://password-manager/passwords",
+            "chrome://settings/../extensions", "chrome://settings/%2e%2e/extensions",
         ):
             with self.subTest(blocked=url):
                 decision, reason = guard.check(url)

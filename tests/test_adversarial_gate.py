@@ -112,6 +112,11 @@ class FindExecTests(unittest.TestCase):
             "find /tmp -execdir rm {} \\;",
             "find /tmp -exec sudo rm {} \\;",
             "find /tmp -exec find {} -delete \\;",
+            "find /tmp -exec env -u X rm {} \\;",
+            "find /tmp -exec nice -n 5 rm {} \\;",
+            "find /tmp -exec xargs -I {} rm {} \\;",
+            "find /tmp -exec timeout 5 rm {} \\;",
+            "find /tmp -exec __find_exec_semi__ rm {} \\;",
         ):
             with self.subTest(text=text):
                 _risk, decision, reason = classify(Action(kind="script", text=text))
@@ -180,6 +185,12 @@ class CredentialAndConfirmTests(unittest.TestCase):
             "sudo bash -c 'rm -rf /'", "sudo find /tmp -delete",
             "sudo -a type rm -rf /tmp/x", "sudo -D /tmp rm -rf /tmp/x",
             "sudo -B rm -rf /tmp/x", "sudo -E rm -rf /tmp/x",
+            "sudo -H rm -rf /tmp/x", "sudo -Hu root rm -rf /tmp/x",
+            "sudo -Eu root rm -rf /tmp/x", "sudo -iu root rm -rf /tmp/x",
+            "sudo -u root -H rm -rf /tmp/x", "sudo -P rm -rf /tmp/x",
+            "sudo -A rm -rf /tmp/x", "env -u X rm -rf /tmp/x",
+            "nice -n 10 rm -rf /tmp/x", "timeout 5 rm -rf /tmp/x",
+            "nice -n 10 find /tmp -delete", "timeout 5 find /tmp -delete",
         ):
             with self.subTest(text=text):
                 _risk, decision, reason = classify(Action(kind="script", text=text))

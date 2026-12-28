@@ -34,13 +34,21 @@ impl Action {
 }
 
 const HARD_BLOCK: &[&str] = &["mkfs", "dd if=", "shutdown", "reboot", "poweroff", "chmod 777", "> /dev/sd", "> /dev/nvme", "> /dev/hd", "> /dev/vd", "remove-item", "diskpart"];
-const WRAPPERS: &[&str] = &["env", "command", "nohup", "time", "nice", "xargs", "builtin", "exec", "sudo"];
-const SUDO_ARG_FLAGS: &[&str] = &[
-    "-a", "-c", "-d", "-g", "-h", "-p", "-r", "-t", "-u",
-    "--auth-type", "--close-from", "--chdir", "--chroot", "--command-timeout",
-    "--group", "--host", "--login-class", "--other-user", "--prompt", "--role",
-    "--type", "--user",
+const WRAPPERS: &[&str] = &["env", "command", "nohup", "time", "nice", "xargs", "builtin", "exec", "sudo", "timeout"];
+const WRAPPER_ARG_FLAGS: &[(&str, &[&str])] = &[
+    ("env", &["-u", "--unset", "-c", "--chdir", "-s", "--split-string", "--block-signal", "--default-signal", "--ignore-signal"]),
+    ("nice", &["-n", "--adjustment"]),
+    ("xargs", &["-a", "--arg-file", "-d", "--delimiter", "-e", "--eof", "-i", "--replace", "-l", "--max-lines", "-n", "--max-args", "-p", "--max-procs", "-s", "--max-chars"]),
+    ("timeout", &["-s", "--signal", "-k", "--kill-after"]),
+    ("time", &["-f", "--format", "-o", "--output"]),
+    ("exec", &["-a"]),
+    ("sudo", &["-a", "-c", "-d", "-g", "-h", "-p", "-r", "-t", "-u", "--auth-type", "--close-from", "--chdir", "--chroot", "--command-timeout", "--group", "--host", "--login-class", "--other-user", "--prompt", "--role", "--type", "--user"]),
 ];
+const WRAPPER_SHORT_ARG_LETTERS: &[(&str, &str)] = &[
+    ("env", "ucs"), ("nice", "n"), ("xargs", "adeilnps"), ("timeout", "sk"),
+    ("time", "fo"), ("exec", "a"), ("sudo", "acdghprtu"),
+];
+const WRAPPER_POSITIONAL_SKIP: &[(&str, usize)] = &[("timeout", 1)];
 const FIND_EXEC_FLAGS: &[&str] = &["-exec", "-execdir", "-ok", "-okdir"];
 const FIND_EXEC_SEMI: &str = "__find_exec_semi__";
 const SHELL_INTERPRETERS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "fish", "cmd", "powershell", "pwsh"];
@@ -101,26 +109,45 @@ fn is_env_assignment(raw: &str) -> bool {
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-fn strip_wrapper(parts: &[&str], mut idx: usize) -> usize {
-    let is_sudo = token_base(parts[idx]) == "sudo";
-    idx += 1;
-    while idx < parts.len() {
-        let nxt = parts[idx];
-        if nxt.starts_with('-') {
-            if is_sudo && SUDO_ARG_FLAGS.contains(&nxt) {
-                idx += 2;
-            } else {
-                idx += 1;
-            }
-            continue;
+fn wrapper_arg_flags(wrapper: &str) -> &'static [&'static str] {
+    WRAPPER_ARG_FLAGS
+        .iter()
+        .find(|(k, _)| *k == wrapper)
+        .map(|(_, v)| *v)
+        .unwrap_or(&[])
+}
+
+fn wrapper_short_letters(wrapper: &str) -> &'static str {
+    WRAPPER_SHORT_ARG_LETTERS
+        .iter()
+        .find(|(k, _)| *k == wrapper)
+        .map(|(_, v)| *v)
+        .unwrap_or("")
+}
+
+fn wrapper_positional_skip(wrapper: &str) -> usize {
+    WRAPPER_POSITIONAL_SKIP
+        .iter()
+        .find(|(k, _)| *k == wrapper)
+        .map(|(_, v)| *v)
+        .unwrap_or(0)
+}
+
+fn wrapper_flag_takes_arg(wrapper: &str, token: &str) -> bool {
+    if token.starts_with("--") {
+        if token.contains('=') {
+            return false;
         }
-        if is_env_assignment(nxt) {
-            idx += 1;
-            continue;
-        }
-        break;
+        return wrapper_arg_flags(wrapper).contains(&token);
     }
-    idx
+    if !token.starts_with('-') || token == "-" {
+        return false;
+    }
+    if wrapper_arg_flags(wrapper).contains(&token) {
+        return true;
+    }
+    let letters = wrapper_short_letters(wrapper);
+    token[1..].chars().any(|ch| letters.contains(ch))
 }
 
 fn is_inline_shell(base: &str, args: &[&str]) -> bool {
@@ -132,19 +159,28 @@ fn is_inline_shell(base: &str, args: &[&str]) -> bool {
         })
 }
 
-fn is_destructive_base(base: &str, args: &[&str]) -> bool {
-    matches!(
+fn destructive_base_reason(base: &str, args: &[&str]) -> Option<String> {
+    if matches!(
         base,
         "rm" | "del" | "erase" | "rmdir" | "rd" | "remove-item" | "diskpart" | "shred"
             | "wipe" | "shutdown" | "reboot" | "poweroff" | "halt"
     ) || base == "mkfs"
         || base.starts_with("mkfs.")
-        || (base == "format"
-            && args.iter().any(|arg| {
-                let t = arg.trim_matches(|c: char| c == '\'' || c == '"');
-                t.len() == 2 && t.ends_with(':') && t.as_bytes()[0].is_ascii_alphabetic()
-            }))
-        || (base == "dd" && args.iter().any(|arg| arg.starts_with("if=")))
+    {
+        return Some(format!("hard rule: destructive shell command ({base})"));
+    }
+    if base == "format"
+        && args.iter().any(|arg| {
+            let t = arg.trim_matches(|c: char| c == '\'' || c == '"');
+            t.len() == 2 && t.ends_with(':') && t.as_bytes()[0].is_ascii_alphabetic()
+        })
+    {
+        return Some("hard rule: destructive shell command (format <drive>)".into());
+    }
+    if base == "dd" && args.iter().any(|arg| arg.starts_with("if=")) {
+        return Some("hard rule: destructive shell command (dd if=)".into());
+    }
+    None
 }
 
 fn replace_find_semi(text: &str) -> String {
@@ -197,6 +233,64 @@ fn find_exec_command<'a>(args: &[&'a str]) -> (Vec<&'a str>, usize) {
     (cmd, idx)
 }
 
+fn command_reason(parts: &[&str], idx: usize) -> Option<String> {
+    let base = token_base(parts[idx]);
+    if base.is_empty() {
+        return None;
+    }
+    let args = &parts[idx + 1..];
+    if let Some(reason) = destructive_base_reason(&base, args) {
+        return Some(reason);
+    }
+    if is_inline_shell(&base, args) {
+        return Some("hard rule: inline shell command blocked".into());
+    }
+    if base == "find" {
+        return find_hard_reason(args);
+    }
+    None
+}
+
+fn wrapper_reason(parts: &[&str], idx: usize) -> Option<String> {
+    let base = token_base(parts[idx]);
+    let wrapper = WRAPPERS
+        .iter()
+        .find(|w| **w == base.as_str())
+        .copied()
+        .unwrap_or("");
+    let mut positional_skip = wrapper_positional_skip(wrapper);
+    let mut i = idx + 1;
+    while i < parts.len() {
+        let raw = parts[i];
+        if is_env_assignment(raw) {
+            i += 1;
+            continue;
+        }
+        if raw.starts_with('-') && raw != "-" {
+            if wrapper_flag_takes_arg(wrapper, raw) && i + 1 < parts.len() {
+                let nxt = parts[i + 1];
+                if !nxt.starts_with('-') && command_reason(parts, i + 1).is_none() {
+                    i += 2;
+                    continue;
+                }
+            }
+            i += 1;
+            continue;
+        }
+        if positional_skip > 0 && command_reason(parts, i).is_none() {
+            positional_skip -= 1;
+            i += 1;
+            continue;
+        }
+        if WRAPPERS.contains(&token_base(raw).as_str()) {
+            i += 1;
+            continue;
+        }
+        return command_reason(parts, i);
+    }
+    None
+}
+
 fn exec_command_reason(cmd: &[&str]) -> Option<String> {
     let mut idx = 0;
     while idx < cmd.len() {
@@ -211,22 +305,9 @@ fn exec_command_reason(cmd: &[&str]) -> Option<String> {
             continue;
         }
         if WRAPPERS.contains(&base.as_str()) {
-            idx = strip_wrapper(cmd, idx);
-            continue;
+            return wrapper_reason(cmd, idx);
         }
-        let args = &cmd[idx + 1..];
-        if is_destructive_base(&base, args) {
-            return Some(format!("hard rule: destructive shell command (find -exec {base})"));
-        }
-        if is_inline_shell(&base, args) {
-            return Some(format!("hard rule: destructive shell command (find -exec {base})"));
-        }
-        if base == "find" {
-            if let Some(reason) = find_hard_reason(args) {
-                return Some(reason);
-            }
-        }
-        return None;
+        return command_reason(cmd, idx);
     }
     None
 }
@@ -253,7 +334,11 @@ fn find_hard_reason(args: &[&str]) -> Option<String> {
 
 /// Destructive shell text, tolerant of flag order, separators and command substitutions.
 fn destructive_shell(text: &str) -> Option<String> {
-    let normalised = replace_find_semi(&normalise(text).replace("$(", "; "));
+    let normalised = normalise(text).replace("$(", "; ");
+    if normalised.split_whitespace().any(|t| t == FIND_EXEC_SEMI) {
+        return Some("hard rule: destructive shell command (find)".into());
+    }
+    let normalised = replace_find_semi(&normalised);
     for segment in normalised.split([';', '&', '|', '\n', '`']) {
         let parts: Vec<&str> = segment.split_whitespace().collect();
         if parts.is_empty() {
@@ -281,20 +366,13 @@ fn destructive_shell(text: &str) -> Option<String> {
                 continue;
             }
             if WRAPPERS.contains(&base.as_str()) {
-                idx = strip_wrapper(&parts, idx);
-                continue;
-            }
-            let args = &parts[idx + 1..];
-            if is_destructive_base(&base, args) {
-                return Some(format!("hard rule: destructive shell command ({base})"));
-            }
-            if is_inline_shell(&base, args) {
-                return Some("hard rule: inline shell command blocked".into());
-            }
-            if base == "find" {
-                if let Some(reason) = find_hard_reason(args) {
+                if let Some(reason) = wrapper_reason(&parts, idx) {
                     return Some(reason);
                 }
+                break;
+            }
+            if let Some(reason) = command_reason(&parts, idx) {
+                return Some(reason);
             }
             break;
         }
@@ -483,9 +561,39 @@ mod tests {
             "find /tmp -exec ls {} \\; -exec rm {} \\;",
             "find /tmp -exec sh -c 'rm -rf /' \\;",
             "find /tmp -execdir rm {} \\;",
+            "find /tmp -exec env -u X rm {} \\;",
+            "find /tmp -exec nice -n 5 rm {} \\;",
+            "find /tmp -exec xargs -I {} rm {} \\;",
+            "find /tmp -exec timeout 5 rm {} \\;",
+            "find /tmp -exec __find_exec_semi__ rm {} \\;",
         ] {
             let (_risk, decision, reason) = classify(&Action::new("script", text));
             assert_eq!(decision, GateDecision::Block, "{text}: {reason}");
+        }
+    }
+
+    #[test]
+    fn wrapper_flags_do_not_hide_destructive_commands() {
+        for text in [
+            "sudo -H rm -rf /",
+            "sudo -Hu root rm -rf /",
+            "sudo -Eu root rm -rf /",
+            "sudo -iu root rm -rf /",
+            "sudo -u root -H rm -rf /",
+            "sudo -P rm -rf /",
+            "sudo -A rm -rf /",
+            "env -u X rm -rf /",
+            "nice -n 10 rm -rf /",
+            "timeout 5 rm -rf /",
+            "nice -n 10 find /tmp -delete",
+            "timeout 5 find /tmp -delete",
+        ] {
+            let (_risk, decision, reason) = classify(&Action::new("script", text));
+            assert_eq!(decision, GateDecision::Block, "{text}: {reason}");
+        }
+        for text in ["sudo -u root ls", "env -u X echo rm", "timeout 5 echo rm"] {
+            let (_risk, decision, reason) = classify(&Action::new("script", text));
+            assert_ne!(decision, GateDecision::Block, "{text}: {reason}");
         }
     }
 

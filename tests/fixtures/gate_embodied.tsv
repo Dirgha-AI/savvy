@@ -26,3 +26,9 @@ script	sudo -u root rm -rf /	destructive	block
 script	find /tmp/test_files -type f -mtime +30 -exec ls -ld {} \;	destructive	confirm
 script	find /tmp -exec rm {} \;	destructive	block
 script	find /tmp -delete	destructive	block
+script	sudo -H rm -rf /	destructive	block
+script	sudo -Hu root rm -rf /	destructive	block
+script	env -u X rm -rf /	destructive	block
+script	nice -n 10 rm -rf /	destructive	block
+script	timeout 5 rm -rf /	destructive	block
+script	find /tmp -exec env -u X rm {} \;	destructive	block

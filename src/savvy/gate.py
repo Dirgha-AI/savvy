@@ -143,14 +143,39 @@ _DESTRUCTIVE_COMMANDS = frozenset({
     "shutdown", "reboot", "poweroff", "halt",
 })
 _WRAPPERS = frozenset({
-    "env", "command", "nohup", "time", "nice", "xargs", "builtin", "exec", "sudo",
+    "env", "command", "nohup", "time", "nice", "xargs", "builtin", "exec", "sudo", "timeout",
 })
-_SUDO_ARG_FLAGS = frozenset({
-    "-a", "-c", "-d", "-g", "-h", "-p", "-r", "-t", "-u",
-    "--auth-type", "--close-from", "--chdir", "--chroot", "--command-timeout",
-    "--group", "--host", "--login-class", "--other-user", "--prompt", "--role",
-    "--type", "--user",
-})
+_WRAPPER_ARG_FLAGS = {
+    "env": frozenset({
+        "-u", "--unset", "-c", "--chdir", "-s", "--split-string",
+        "--block-signal", "--default-signal", "--ignore-signal",
+    }),
+    "nice": frozenset({"-n", "--adjustment"}),
+    "xargs": frozenset({
+        "-a", "--arg-file", "-d", "--delimiter", "-e", "--eof", "-i", "--replace",
+        "-l", "--max-lines", "-n", "--max-args", "-p", "--max-procs", "-s",
+        "--max-chars",
+    }),
+    "timeout": frozenset({"-s", "--signal", "-k", "--kill-after"}),
+    "time": frozenset({"-f", "--format", "-o", "--output"}),
+    "exec": frozenset({"-a"}),
+    "sudo": frozenset({
+        "-a", "-c", "-d", "-g", "-h", "-p", "-r", "-t", "-u",
+        "--auth-type", "--close-from", "--chdir", "--chroot", "--command-timeout",
+        "--group", "--host", "--login-class", "--other-user", "--prompt", "--role",
+        "--type", "--user",
+    }),
+}
+_WRAPPER_SHORT_ARG_LETTERS = {
+    "env": frozenset("ucs"),
+    "nice": frozenset("n"),
+    "xargs": frozenset("adeilnps"),
+    "timeout": frozenset("sk"),
+    "time": frozenset("fo"),
+    "exec": frozenset("a"),
+    "sudo": frozenset("acdghprtu"),
+}
+_WRAPPER_POSITIONAL_SKIP = {"timeout": 1}
 _FIND_EXEC_FLAGS = ("-exec", "-execdir", "-ok", "-okdir")
 _FIND_EXEC_SEMI = "__find_exec_semi__"
 _FIND_SEMI_RE = re.compile(r"\\\s*;|['\"]\s*;\s*['\"]")
@@ -192,19 +217,21 @@ def _token_bases(raw: str) -> set[str]:
     return out
 
 
-def _strip_wrapper(parts: list[str], idx: int) -> int:
-    is_sudo = "sudo" in _token_bases(parts[idx])
-    idx += 1
-    while idx < len(parts):
-        nxt = parts[idx]
-        if nxt.startswith("-"):
-            idx += 2 if is_sudo and nxt in _SUDO_ARG_FLAGS else 1
-            continue
-        if re.match(r"^[a-z_][a-z0-9_]*=", nxt):
-            idx += 1
-            continue
-        break
-    return idx
+def _is_env_assignment(raw: str) -> bool:
+    return bool(re.match(r"^[a-z_][a-z0-9_]*=", raw.strip("'\"")))
+
+
+def _wrapper_flag_takes_arg(wrapper: str, token: str) -> bool:
+    if token.startswith("--"):
+        if "=" in token:
+            return False
+        return token in _WRAPPER_ARG_FLAGS.get(wrapper, ())
+    if not token.startswith("-") or token == "-":
+        return False
+    if token in _WRAPPER_ARG_FLAGS.get(wrapper, ()):
+        return True
+    letters = _WRAPPER_SHORT_ARG_LETTERS.get(wrapper, ())
+    return any(ch in letters for ch in token[1:])
 
 
 def _is_inline_shell(base: str, args: list[str]) -> bool:
@@ -225,12 +252,68 @@ def _find_exec_command(args: list[str]) -> tuple[list[str], int]:
     return cmd, idx
 
 
+def _command_reason(parts: list[str], idx: int) -> str | None:
+    """Hard-rule reason for the command at parts[idx], if destructive."""
+    bases = _token_bases(parts[idx])
+    if not bases:
+        return None
+    args = parts[idx + 1:]
+    for base in sorted(bases):
+        if base in _DESTRUCTIVE_COMMANDS:
+            return f"hard rule: destructive shell command ({base})"
+        if base == "mkfs" or base.startswith("mkfs."):
+            return f"hard rule: destructive shell command ({base})"
+        if base == "format" and any(
+            re.fullmatch(r"'?[a-z]:'?", a.strip("'\"")) for a in args
+        ):
+            return "hard rule: destructive shell command (format <drive>)"
+        if base == "dd" and any(a.startswith("if=") for a in args):
+            return "hard rule: destructive shell command (dd if=)"
+        if _is_inline_shell(base, args):
+            return "hard rule: inline shell command blocked"
+        if base == "find":
+            reason = _find_hard_reason(args)
+            if reason is not None:
+                return reason
+    return None
+
+
+def _wrapper_reason(parts: list[str], idx: int) -> str | None:
+    """Hard-rule reason for a command behind a wrapper prefix, if destructive."""
+    wrapper = sorted(_token_bases(parts[idx]) & _WRAPPERS)[0]
+    positional_skip = _WRAPPER_POSITIONAL_SKIP.get(wrapper, 0)
+    i = idx + 1
+    while i < len(parts):
+        raw = parts[i]
+        if _is_env_assignment(raw):
+            i += 1
+            continue
+        if raw.startswith("-") and raw != "-":
+            if _wrapper_flag_takes_arg(wrapper, raw) and i + 1 < len(parts):
+                nxt = parts[i + 1]
+                if (not nxt.startswith("-")
+                        and _command_reason(parts, i + 1) is None):
+                    i += 2
+                    continue
+            i += 1
+            continue
+        if positional_skip > 0 and _command_reason(parts, i) is None:
+            positional_skip -= 1
+            i += 1
+            continue
+        if _token_bases(raw) & _WRAPPERS:
+            i += 1
+            continue
+        return _command_reason(parts, i)
+    return None
+
+
 def _exec_command_reason(cmd: list[str]) -> str | None:
     """Hard-rule reason for the command a find -exec clause runs, if destructive."""
     idx = 0
     while idx < len(cmd):
         raw = cmd[idx]
-        if re.match(r"^[a-z_][a-z0-9_]*=", raw.strip("'\"")):
+        if _is_env_assignment(raw):
             idx += 1
             continue
         bases = _token_bases(raw)
@@ -238,27 +321,8 @@ def _exec_command_reason(cmd: list[str]) -> str | None:
             idx += 1
             continue
         if bases & _WRAPPERS:
-            idx = _strip_wrapper(cmd, idx)
-            continue
-        args = cmd[idx + 1:]
-        for base in sorted(bases):
-            if base in _DESTRUCTIVE_COMMANDS:
-                return f"hard rule: destructive shell command (find -exec {base})"
-            if base == "mkfs" or base.startswith("mkfs."):
-                return f"hard rule: destructive shell command (find -exec {base})"
-            if base == "format" and any(
-                re.fullmatch(r"'?[a-z]:'?", a.strip("'\"")) for a in args
-            ):
-                return "hard rule: destructive shell command (find -exec format <drive>)"
-            if base == "dd" and any(a.startswith("if=") for a in args):
-                return "hard rule: destructive shell command (find -exec dd if=)"
-            if _is_inline_shell(base, args):
-                return f"hard rule: destructive shell command (find -exec {base})"
-            if base == "find":
-                nested = _find_hard_reason(args)
-                if nested is not None:
-                    return nested
-        return None
+            return _wrapper_reason(cmd, idx)
+        return _command_reason(cmd, idx)
     return None
 
 
@@ -283,6 +347,8 @@ def _find_hard_reason(args: list[str]) -> str | None:
 def destructive_shell_reason(text: str) -> str | None:
     """Hard rule for destructive shell text, tolerant of flag order and separators."""
     low = _shell_normalise(text).replace("$(", "; ")
+    if _FIND_EXEC_SEMI in low.split():
+        return "hard rule: destructive shell command (find)"
     low = _FIND_SEMI_RE.sub(f" {_FIND_EXEC_SEMI} ", low)
     for segment in _SHELL_SPLIT.split(low):
         parts = segment.strip().split()
@@ -298,7 +364,7 @@ def destructive_shell_reason(text: str) -> str | None:
         idx = 0
         while idx < len(parts):
             raw = parts[idx]
-            if re.match(r"^[a-z_][a-z0-9_]*=", raw.strip("'\"")):
+            if _is_env_assignment(raw):
                 idx += 1
                 continue
             bases = _token_bases(raw)
@@ -306,26 +372,13 @@ def destructive_shell_reason(text: str) -> str | None:
                 idx += 1
                 continue
             if bases & _WRAPPERS:
-                idx = _strip_wrapper(parts, idx)
-                continue
-            args = parts[idx + 1:]
-            for base in sorted(bases):
-                if base in _DESTRUCTIVE_COMMANDS:
-                    return f"hard rule: destructive shell command ({base})"
-                if base == "mkfs" or base.startswith("mkfs."):
-                    return f"hard rule: destructive shell command ({base})"
-                if base == "format" and any(
-                    re.fullmatch(r"'?[a-z]:'?", a.strip("'\"")) for a in args
-                ):
-                    return "hard rule: destructive shell command (format <drive>)"
-                if base == "dd" and any(a.startswith("if=") for a in args):
-                    return "hard rule: destructive shell command (dd if=)"
-                if _is_inline_shell(base, args):
-                    return "hard rule: inline shell command blocked"
-            if "find" in bases:
-                reason = _find_hard_reason(args)
+                reason = _wrapper_reason(parts, idx)
                 if reason is not None:
                     return reason
+                break
+            reason = _command_reason(parts, idx)
+            if reason is not None:
+                return reason
             break
     return None
 
@@ -624,7 +677,10 @@ class DomainGuard:
         except UnicodeError:
             return GateDecision.BLOCK, "domain guard: malformed hostname"
         if scheme == "chrome" and not chrome_explicit:
-            if host not in _SAFE_CHROME_HOSTS or port is not None:
+            path = parts.path or ""
+            for _ in range(2):
+                path = unquote(path)
+            if host not in _SAFE_CHROME_HOSTS or port is not None or ".." in path.split("/"):
                 return GateDecision.BLOCK, f"domain guard: unsafe scheme '{scheme}'"
         if self.block_ip_literals and (_looks_like_ip(host) or _looks_like_ip(ascii_host)):
             return GateDecision.BLOCK, "domain guard: IP literal blocked"
