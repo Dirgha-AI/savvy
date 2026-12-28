@@ -108,7 +108,10 @@ def _machines_from(outcome: InstaboxPlugOutcome) -> list[dict[str, Any]] | None:
         return None
     if not isinstance(body, dict) or not isinstance(body.get("machines"), list):
         return None
-    return [m for m in body["machines"] if isinstance(m, dict)]
+    machines = body["machines"]
+    if not all(isinstance(m, dict) for m in machines):
+        return None
+    return machines
 
 
 def _find_by_name(machines: list[dict[str, Any]], name: str) -> dict[str, Any] | None:
@@ -164,9 +167,22 @@ def _machine_id_from(outcome: InstaboxPlugOutcome) -> str:
     return ""
 
 
+def _preflight(args: argparse.Namespace, params: dict[str, Any]) -> InstaboxPlugOutcome:
+    """Gate and approval check for the exec step, without dispatching."""
+    probe = InstaboxPlug(base_url=args.base_url or DEFAULT_BASE_URL, mode=ActuationMode.DRY_RUN,
+                         unavailable_cooldown_s=0)
+    return probe.act("exec", machine="m_planned", params=params, approved=args.approved)
+
+
 def _cmd_offload(args: argparse.Namespace) -> int:
     params = _command_params(args)
     if params is None:
+        plug = _plug(args)
+        try:
+            outcome = plug.act("exec", machine="m_planned", params={}, approved=args.approved)
+        finally:
+            plug.close()
+        _print(_outcome_dict(outcome))
         print("error: offload needs a command after --", file=sys.stderr)
         return 2
     plug = _plug(args)
@@ -190,6 +206,11 @@ def _cmd_offload(args: argparse.Namespace) -> int:
                 payload["reason"] = blocked["reason"]
             _print(payload)
             return 0 if ok else 1
+        checked = _preflight(args, params)
+        if checked.status != "dry_run":
+            _print({"status": checked.status, "operation": "offload", "machine": args.name,
+                    "reason_code": checked.reason_code, "reason": checked.reason})
+            return 1
         listed = plug.act("list")
         if listed.status != "executed":
             _print(_outcome_dict(listed))

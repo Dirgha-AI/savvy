@@ -223,6 +223,34 @@ class CliTests(unittest.TestCase):
         self.assertEqual(payload["status"], "blocked")
         self.assertEqual(payload["reason_code"], "gate_block")
 
+    def test_live_offload_blocks_before_any_mutation(self):
+        transport = FakeTransport()
+        self._patch_plug(transport)
+        code, payload = self._run(["offload", "heavy", "--create", "--live", "--approved", "--", "rm", "-rf", "/"])
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["status"], "blocked")
+        self.assertEqual(payload["reason_code"], "gate_block")
+        self.assertEqual(transport.calls, [])
+
+    def test_offload_create_fails_closed_on_malformed_machine_entries(self):
+        transport = FakeTransport(routes={
+            ("GET", "/v1/machines"): json_response(200, {"machines": ["bad"]}),
+        })
+        self._patch_plug(transport)
+        code, payload = self._run(["offload", "heavy", "--create", "--live", "--approved", "--", "echo", "hi"])
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["status"], "blocked")
+        self.assertEqual(payload["reason_code"], "bad_response")
+        self.assertEqual([c["path"] for c in transport.calls], ["/v1/machines"])
+
+    def test_offload_missing_command_writes_a_receipt(self):
+        code, payload = self._run(["offload", "heavy"])
+        self.assertEqual(code, 2)
+        self.assertEqual(payload["reason_code"], "missing_command")
+        self.assertTrue(payload["receipt_hash"])
+        receipts = Path(self._home.name) / "instabox" / "receipts.jsonl"
+        self.assertTrue(receipts.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
