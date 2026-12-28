@@ -586,7 +586,7 @@ const TOOLS_JSON: &str = r#"[{"name":"savvy_observe","description":"Latest scree
 
 fn initialize_response(id: &str) -> String {
     format!(
-        "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{{\"tools\":{{}}}},\"serverInfo\":{{\"name\":\"savvy\",\"version\":\"0.2.0\"}}}}}}"
+        "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{{\"tools\":{{}}}},\"serverInfo\":{{\"name\":\"savvy\",\"version\":\"0.2.1\"}}}}}}"
     )
 }
 

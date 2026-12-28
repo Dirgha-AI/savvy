@@ -5,6 +5,67 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-28
+
+### Added
+- **TwinSight folded in as `savvy-twinsight` (`packages/savvy-twinsight/`).** Counterfactual
+  paired-render UI evaluation engine with the `twinsight` CLI, the `savvy evaluate-pair`
+  facade, per-file SHA-256 dataset manifest, integer-only `EVALUATION_VERDICT` emitter, and a
+  Savvy CI regression gate (37 synthetic checks, 28 live replay checks, negative fixture).
+  Tests: `tests/test_evaluate_pair.py` and `packages/savvy-twinsight/tests/`.
+- **Native VLM action protocol and governed multi-step loop** (`savvy.native_loop`,
+  `savvy run`): full native action-space parity with `pyautogui` interop, model profiles
+  (`indeed-ui-8b` default 8B grounder, `qwen3-vl-4b` laptop fallback, expanded UI-TARS
+  profiles), adaptive two-pass zoom and click verifier, Best-of-N inference-time scaling, SDK
+  parity (status enum, events, abort, timing, operator adapter), task completion verification,
+  trajectory export/import, and memory recall and write-back.
+- **Live multi-step GUI task benchmark** (`benchmarks/gui_tasks/`): 40 deterministic tasks
+  across four local web apps, plus the 3-step state-aware GUI agent loop (`--loop state`,
+  default) with DOM-probe preconditions, no-op click recovery and target overlay HUD.
+- **Approval-over-MCP** (`savvy.mcp_approval`, `savvy_approval` tool) with action-hash
+  binding, and approval state in the Rust core.
+- **Computer-use task surface**: durable task/approval persistence, task API and CLI verbs,
+  actuator-backed task adapter, browser executor plug with accessibility-tree fast path,
+  content-addressed artifacts, `CdpTransport` page actions, multi-target parallel sessions,
+  deterministic instruction-match verifier, local/offline profile (`savvy local`), code-mode
+  runtime surface (`savvy code`), and evidence-gated completion verification.
+- **Platform and integration**: cross-platform accessibility adapter layer and conformance
+  suite, NOCA-compatible controllers and trace import, phone executor plugs (Android ADB, iOS
+  WDA), code dictation, deterministic prompt-injection and bot-block judge, offline voice
+  loop, benchmark harness, desktop executor plug, stdlib-only overlay/HUD, signed receipt v1
+  (RFC 8785 JCS + Ed25519), anchor hook, deterministic replay engine and 50-trace golden
+  corpus, and the optional blood-browser backend launcher.
+- **Supply chain**: offline licence/SBOM audit gate, CycloneDX SBOM, `NOTICE` attributions,
+  offline license/linkage scan, and the org drift-gate workflow.
+- **Docs and paper**: README finalized from the 23 Dec content pack with the refreshed
+  banner; paper PDF/HTML refreshed (Figures 1-5, Zenodo DOI 10.5281/zenodo.25416440,
+  role-based approval wording, superseded audit snapshots unpublished).
+
+### Changed
+- **Gate tuning from the 150-task OSWorld-Verified Gate ON/OFF matrix**: `sudo` is a confirm
+  surface (destructive commands under `sudo` stay hard-blocked), key-name presses (`delete`,
+  `ctrl delete`) are write/allow, `chrome://settings` is allowed while other `chrome://`
+  hosts stay blocked, and benign `find -exec` clauses confirm while `find -delete` and
+  destructive `-exec` stay hard-blocked.
+- **GitHub Actions pinned to commit SHAs**; `publish-pypi.yml` moves
+  `actions/download-artifact` off the vulnerable v4 commit and checks the version is not
+  already on PyPI before uploading.
+- macOS AX acceptance and Linux AT-SPI acceptance made robust on hosted runners; Windows CI
+  teardown and browser-extension test determinism fixes.
+
+### Fixed
+- Windows durable task store no longer leaks SQLite file handles; remaining Windows Python
+  matrix failures cleared.
+- Browser executor and extension tests no longer race their fake peers under CPU contention.
+
+### Security
+- Fail-closed egress domain guard (`savvy.egress`) wired into browser navigation; signed
+  action receipts (`savvy.action_receipts`); secret vault indirection and redaction;
+  before-click identity gate and mandatory write read-back; gate hardening (S8) with a
+  146-case red-team corpus; embodied robot actions classified as write with unknown embodied
+  verbs failing closed; opt-in OS input adapters (`savvy.input_adapters`); reconciliation WAL
+  dispatch.
+
 ## [Unreleased] - 2026-12-20
 
 ### Added
