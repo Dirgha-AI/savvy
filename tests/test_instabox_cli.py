@@ -16,6 +16,7 @@ from savvy.gate import ActuationMode  # noqa: E402
 from savvy.instabox import InstaboxResponse  # noqa: E402
 from savvy.instabox_cli import main as instabox_main  # noqa: E402
 from savvy.instabox_plug import InstaboxPlug  # noqa: E402
+from savvy.receipts import verify  # noqa: E402
 
 
 
@@ -70,8 +71,8 @@ class CliTests(unittest.TestCase):
     def _patch_plug(self, transport):
         import savvy.instabox_cli as cli
         original = cli._plug
-        cli._plug = lambda args: InstaboxPlug(transport, mode=ActuationMode.DRIVE,
-                                              unavailable_cooldown_s=0)
+        cli._plug = lambda args, **kwargs: InstaboxPlug(transport, mode=ActuationMode.DRIVE,
+                                                        unavailable_cooldown_s=0, **kwargs)
         self.addCleanup(setattr, cli, "_plug", original)
 
     def test_machines_dry_run_sends_nothing(self):
@@ -255,6 +256,28 @@ class CliTests(unittest.TestCase):
         self.assertEqual(payload["reason_code"], "validation")
         self.assertEqual(transport.calls, [])
         self.assertTrue(payload["receipt_hash"])
+        receipts = Path(self._home.name) / "instabox" / "receipts.jsonl"
+        records = [json.loads(line) for line in receipts.read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["hash"], payload["receipt_hash"])
+        self.assertEqual(records[0]["payload"]["status"], "blocked")
+        self.assertEqual(records[0]["payload"]["reason_code"], "validation")
+        self.assertEqual(verify(receipts), (True, "chain ok (1 records)"))
+
+    def test_successful_live_offload_keeps_a_verifiable_receipt_chain(self):
+        transport = FakeTransport(routes={
+            ("GET", "/v1/machines"): json_response(200, {"machines": [{"id": "m_abc123", "name": "heavy", "state": "running"}]}),
+            ("GET", "/v1/machines/m_abc123"): json_response(200, {"id": "m_abc123", "name": "heavy", "state": "running"}),
+            ("POST", "/v1/machines/m_abc123/exec"): json_response(200, {"stdout": "hi\n", "exitCode": 0}),
+        })
+        self._patch_plug(transport)
+        code, payload = self._run(["offload", "heavy", "--live", "--approved", "--", "echo", "hi"])
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["status"], "executed")
+        receipts = Path(self._home.name) / "instabox" / "receipts.jsonl"
+        ok, message = verify(receipts)
+        self.assertTrue(ok, message)
+        self.assertIn(payload["receipt_hash"], receipts.read_text(encoding="utf-8"))
 
     def test_live_offload_without_approval_writes_a_receipt(self):
         transport = FakeTransport()

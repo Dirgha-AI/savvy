@@ -45,12 +45,12 @@ def _receipts_path(args: argparse.Namespace) -> Path:
     return base / "instabox" / "receipts.jsonl"
 
 
-def _plug(args: argparse.Namespace) -> InstaboxPlug:
+def _plug(args: argparse.Namespace, *, receipts: ReceiptLog | None = None) -> InstaboxPlug:
     return InstaboxPlug(
         base_url=args.base_url or DEFAULT_BASE_URL,
         api_key=os.environ.get("INSTABOX_API_KEY", ""),
         mode=_mode(args),
-        receipts=ReceiptLog(_receipts_path(args)),
+        receipts=receipts if receipts is not None else ReceiptLog(_receipts_path(args)),
         unavailable_cooldown_s=0,
     )
 
@@ -168,10 +168,13 @@ def _machine_id_from(outcome: InstaboxPlugOutcome) -> str:
     return ""
 
 
-def _preflight(args: argparse.Namespace, params: dict[str, Any]) -> InstaboxPlugOutcome:
+def _preflight(args: argparse.Namespace, params: dict[str, Any], *,
+               receipts: ReceiptLog | None = None) -> InstaboxPlugOutcome:
     """Gate, validation and approval check for the exec step, without dispatching."""
-    probe = InstaboxPlug(base_url=args.base_url or DEFAULT_BASE_URL, mode=ActuationMode.DRY_RUN,
-                         receipts=ReceiptLog(_receipts_path(args)), unavailable_cooldown_s=0)
+    probe = InstaboxPlug(
+        base_url=args.base_url or DEFAULT_BASE_URL, mode=ActuationMode.DRY_RUN,
+        receipts=receipts if receipts is not None else ReceiptLog(_receipts_path(args)),
+        unavailable_cooldown_s=0)
     return probe.act("exec", machine="m_planned", params=params, approved=args.approved)
 
 
@@ -193,7 +196,8 @@ def _cmd_offload(args: argparse.Namespace) -> int:
         _print(_outcome_dict(outcome))
         print("error: offload needs a command after --", file=sys.stderr)
         return 2
-    plug = _plug(args)
+    receipts = ReceiptLog(_receipts_path(args))
+    plug = _plug(args, receipts=receipts)
     try:
         if _mode(args) is ActuationMode.DRY_RUN:
             steps: list[dict[str, Any]] = []
@@ -214,13 +218,17 @@ def _cmd_offload(args: argparse.Namespace) -> int:
                 payload["reason"] = blocked["reason"]
             _print(payload)
             return 0 if ok else 1
-        checked = _preflight(args, params)
         problem = _validate_offload_args(args)
         if problem is not None:
+            receipt_hash = receipts.append("instabox", {
+                "dispatch": 0.0, "provider": "instabox", "operation": "exec",
+                "machine_sha256": "", "mutating": True, "mode": _mode(args).value,
+                "status": "blocked", "reason_code": "validation",
+                "request_sha256": "", "response_sha256": ""})["hash"]
             _print({"status": "blocked", "operation": "offload", "machine": args.name,
-                    "reason_code": "validation", "reason": problem,
-                    "receipt_hash": checked.receipt_hash})
+                    "reason_code": "validation", "reason": problem, "receipt_hash": receipt_hash})
             return 1
+        checked = _preflight(args, params, receipts=receipts)
         if checked.status != "dry_run":
             _print({"status": checked.status, "operation": "offload", "machine": args.name,
                     "reason_code": checked.reason_code, "reason": checked.reason,
