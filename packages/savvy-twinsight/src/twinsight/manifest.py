@@ -116,7 +116,8 @@ def build_manifest(dataset_dir: Path, *, package_root: Path | None = None,
         "created_at": created_at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "counts": {
             "files": len(files),
-            "images": sum(1 for rel in files if rel.endswith(".png")),
+            "images": sum(1 for rel in files
+                          if rel.startswith("images/") and rel.endswith(".png")),
         },
         "files": files,
         "digest": manifest_digest(files),
