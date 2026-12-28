@@ -27,16 +27,27 @@ from .identity_gate import (
     ObservationContextProvider, TargetContext, WindowIdentity,
 )
 from .judge import InjectionJudge, JudgeSignals, collect_text, empty_signals, judge, receipt_fields
+from .failure_classifier import (
+    FAILURE_CLASSES,
+    classify_local_record,
+    classify_osworld_results,
+    classify_osworld_task,
+    summarize as summarize_failures,
+)
 from .model_profiles import (
     DEFAULT_PROFILE_ID,
+    GROUNDER_MODEL_ENV,
     LAPTOP_FALLBACK_PROFILE_ID,
     ModelProfile,
     default_profile,
     get_profile,
+    grounder_model_source,
     laptop_fallback_profile,
     list_profiles,
     profile_ids,
+    resolve_grounder_model,
 )
+from .preconditions import PreconditionChecker, PreconditionResult
 from .native_actions import NativeAction, parse_native_action, split_thought_action
 from .native_loop import (
     ModelTransportError,
@@ -116,6 +127,8 @@ __all__ = [
     "MacroStep",
     "ModelCalibration",
     "DEFAULT_PROFILE_ID",
+    "FAILURE_CLASSES",
+    "GROUNDER_MODEL_ENV",
     "LAPTOP_FALLBACK_PROFILE_ID",
     "ModelProfile",
     "ModelTransportError",
@@ -174,9 +187,13 @@ __all__ = [
     "cli_hub_command",
     "collect_text",
     "compile_workflow",
+    "classify_local_record",
+    "classify_osworld_results",
+    "classify_osworld_task",
     "default_profile",
     "empty_signals",
     "get_profile",
+    "grounder_model_source",
     "has_placeholder",
     "is_credential_text",
     "judge",
@@ -184,6 +201,10 @@ __all__ = [
     "laptop_fallback_profile",
     "key_id_for",
     "list_profiles",
+    "PreconditionChecker",
+    "PreconditionResult",
+    "resolve_grounder_model",
+    "summarize_failures",
     "mode_allows",
     "parse_decider",
     "parse_line",

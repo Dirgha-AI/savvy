@@ -32,9 +32,10 @@ from .click_verify import Verifier
 from .gate import Action, ActuationMode, GateDecision, classify, is_credential_text
 from .grounding_prompts import build_action_prompt
 from .locate import Element
-from .model_profiles import ModelProfile, get_profile
+from .model_profiles import DEFAULT_PROFILE_ID, ModelProfile, get_profile
 from .native_actions import NativeAction, parse_native_action, split_thought_action
 from .observe import Observation
+from .preconditions import PreconditionChecker
 from .privacy import known_secret_values, redact_for_model
 from .receipts import ReceiptLog, verify as verify_receipts
 
@@ -67,6 +68,7 @@ _SDK_STATUS = {
     "model_error": RunStatus.ERROR,
     "observe_failed": RunStatus.ERROR,
     "parse_failed": RunStatus.ERROR,
+    "precondition_blocked": RunStatus.ERROR,
     "verify_failed": RunStatus.ERROR,
     "identity_failed": RunStatus.ERROR,
     "readback_failed": RunStatus.ERROR,
@@ -291,6 +293,7 @@ class StepRecord:
     samples: int = 1
     chosen: int = 0
     zoom: dict | None = None
+    precondition: str = ""
     frame: bytes | None = field(default=None, repr=False)
 
     def to_dict(self, secrets: tuple[str, ...] = ()) -> dict:
@@ -316,6 +319,8 @@ class StepRecord:
         }
         if self.zoom is not None:
             out["zoom"] = self.zoom
+        if self.precondition:
+            out["precondition"] = self.precondition
         return out
 
 
@@ -338,6 +343,7 @@ class RunResult:
     elapsed_ms: float = 0.0
     task_verified: bool | None = None
     memory_recalled: int = 0
+    precondition_blocks: int = 0
 
     @property
     def sdk_status(self) -> RunStatus:
@@ -362,6 +368,7 @@ class RunResult:
             "elapsed_ms": self.elapsed_ms,
             "task_verified": self.task_verified,
             "memory_recalled": self.memory_recalled,
+            "precondition_blocks": self.precondition_blocks,
         }
 
 
@@ -465,7 +472,7 @@ class NativeLoop:
     """Governed multi-step loop for a native GUI agent model."""
 
     def __init__(self, *, receipts: ReceiptLog, transport: ModelTransport,
-                 model: str = "ui-tars-1.5-7b", profile: ModelProfile | None = None,
+                 model: str = DEFAULT_PROFILE_ID, profile: ModelProfile | None = None,
                  observer=None, actuator: Actuator | None = None,
                  mode: str = "dry-run", executor=None, verifier: Verifier | None = None,
                  tool_executor: Callable[[Action], str] | None = None, vault=None,
@@ -483,7 +490,9 @@ class NativeLoop:
                  best_of_n: int = 1,
                  sample_scorer: Callable[[NativeAction, Observation], float] | None = None,
                  task_verifier=None, memory=None, memory_limit: int = 3,
-                 memory_write: bool = False, memory_task_id: str = "native"):
+                 memory_write: bool = False, memory_task_id: str = "native",
+                 preconditions: bool = True,
+                 precondition_checker: PreconditionChecker | None = None):
         if mode not in ("dry-run", "live"):
             raise ValueError("mode must be 'dry-run' or 'live'")
         if int(max_steps) < 1:
@@ -527,6 +536,10 @@ class NativeLoop:
         self.memory_limit = int(memory_limit)
         self.memory_write = bool(memory_write)
         self.memory_task_id = memory_task_id
+        self.preconditions = bool(preconditions)
+        self.precondition_checker = (
+            precondition_checker if precondition_checker is not None
+            else PreconditionChecker(enabled=self.preconditions))
         self.events: list[dict] = []
         self._has_executor = actuator is not None or executor is not None
         if self.actuator is not None and mode == "dry-run":
@@ -587,6 +600,7 @@ class NativeLoop:
                 memory_text = ""
         history: list[StepRecord] = []
         reflections = 0
+        precondition_blocks = 0
         status = "step_budget_exhausted"
         reason = ""
         final_text = ""
@@ -636,6 +650,7 @@ class NativeLoop:
                 "elapsed_ms": record.elapsed_ms,
                 "samples": record.samples,
                 "chosen": record.chosen,
+                "precondition": record.precondition,
             })
             if record.reflection:
                 emit({"type": "reflection", "step": record.index,
@@ -670,6 +685,7 @@ class NativeLoop:
                 frame = obs.frame
                 frame_sha = obs.frame_sha256 or (
                     hashlib.sha256(frame).hexdigest() if frame else "")
+                self.precondition_checker.note_observation(frame_sha)
                 emit({"type": "observation", "step": step_index, "width": obs.width,
                       "height": obs.height, "frame_sha256": frame_sha})
                 messages = build_native_messages(
@@ -864,6 +880,32 @@ class NativeLoop:
 
                 action = native.to_action(obs.width, obs.height)
 
+                pre = self.precondition_checker.check(
+                    native, obs, history, live=(self.mode == "live"))
+                if not pre.ok:
+                    receipt = self.receipts.append("native.precondition_blocked", {
+                        "kind": pre.kind,
+                        "action_sha256": _sha256_text(action_raw),
+                    })
+                    record = StepRecord(
+                        index=step_index, thought=thought, action=native,
+                        action_raw=action_raw, status="precondition_blocked",
+                        reason=pre.hint, receipt_hash=receipt["hash"],
+                        observation_sha256=frame_sha, frame=frame,
+                        elapsed_ms=elapsed_since(step_started),
+                        precondition=pre.kind)
+                    precondition_blocks += 1
+                    if reflections >= self.max_reflections:
+                        history.append(record)
+                        emit_action(record)
+                        status, reason = "precondition_blocked", pre.hint
+                        break
+                    record.reflection = pre.hint
+                    reflections += 1
+                    history.append(record)
+                    emit_action(record)
+                    continue
+
                 zoom_outcome = None
                 if (self.zoom is not None
                         and native.point is not None
@@ -942,6 +984,8 @@ class NativeLoop:
                         elapsed_ms=elapsed_since(step_started),
                         zoom=zoom_outcome.to_dict() if zoom_outcome is not None else None)
 
+                if record.status == "executed" and self.mode == "live":
+                    self.precondition_checker.note_action(native, frame_sha, live=True)
                 if record.status == "needs_approval":
                     history.append(record)
                     emit_action(record)
@@ -972,7 +1016,7 @@ class NativeLoop:
                 reason=reason, receipts_path=receipts_path,
                 receipts_verified=receipts_verified, receipts_chain=receipts_chain,
                 elapsed_ms=elapsed_since(started), task_verified=task_verified,
-                memory_recalled=memory_recalled)
+                memory_recalled=memory_recalled, precondition_blocks=precondition_blocks)
             if trace_path is not None:
                 result.trace_path = write_trace(trace_path, result, secrets=secrets)
             emit({"type": "run_finished", "status": result.status,
@@ -980,7 +1024,8 @@ class NativeLoop:
                   "receipts": receipts_count, "reflections": reflections,
                   "elapsed_ms": result.elapsed_ms,
                   "task_verified": result.task_verified,
-                  "memory_recalled": result.memory_recalled})
+                  "memory_recalled": result.memory_recalled,
+                  "precondition_blocks": precondition_blocks})
             return result
         finally:
             if events_file is not None:

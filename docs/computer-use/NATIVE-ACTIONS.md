@@ -99,6 +99,7 @@ embedding passes a `frame_encoder`.
 | `verify_failed` | the click point did not verify against the element table |
 | `identity_failed` / `readback_failed` | live actuator identity or read-back refusal |
 | `parse_failed` | the reply had no valid action after the reflection budget |
+| `precondition_blocked` | a precondition/state check blocked the action after the reflection budget |
 | `model_error` / `observe_failed` | transport or observer failure (fail closed) |
 | `step_budget_exhausted` | `max_steps` reached without `finished()` |
 
@@ -112,9 +113,10 @@ confirmation pass for that run.
 Every step appends one hash-chained receipt: `actuation` (GUI actions through
 the actuator), `native.done`, `native.call_user`, `native.tool_dry_run`,
 `native.tool_executed`, `native.tool_blocked`, `native.tool_needs_approval`,
-`native.tool_error`. Receipts carry hashes, lengths and fixed reason codes,
-never raw action text, typed content or credentials. `RunResult.receipts_verified`
-is the result of `verify()` on the receipt file.
+`native.tool_error`, `native.precondition_blocked`. Receipts carry hashes,
+lengths and fixed reason codes, never raw action text, typed content or
+credentials. `RunResult.receipts_verified` is the result of `verify()` on the
+receipt file.
 
 `--trace PATH` writes JSONL: one `{"type": "step", ...}` line per step and a
 final `{"type": "summary", ...}` line. Trace text is redacted: known vault
@@ -141,6 +143,7 @@ also gets value-level scrubbing.
 ```bash
 savvy models list
 savvy models show ui-tars-1.5-7b --json
+savvy models default --json
 
 # Offline dry run with a scripted transcript
 savvy run --instruction "Search for the quarterly report" \
@@ -155,6 +158,9 @@ savvy run --instruction "Open settings" \
 # Dry run with a screenshot and the adaptive two-pass zoom + click verifier
 savvy run --instruction "Click Save" --base-url http://127.0.0.1:8000/v1 \
   --model qwen3-vl-8b --frame /tmp/shot.png --zoom
+
+# Disable precondition/state checks for one run
+savvy run --instruction "Click Save" --script script.jsonl --no-preconditions
 
 # Parse a native reply and render pyautogui code for an OSWorld-style runner
 savvy parse "Action: click(start_box='<|box_start|>(500,500)<|box_end|>')" \
@@ -320,7 +326,33 @@ savvy run --instruction "Search for the quarterly report" \
 is printed before the memory file is saved; a save failure reports the error
 and exits 2.
 
-## 15. Status
+## 15. Precondition and state checks
+
+Before a proposed action is dispatched, `PreconditionChecker`
+(`src/savvy/preconditions.py`) compares it with the current observation and
+the recent step history. A blocked action is not dispatched: the loop appends
+a `precondition_blocked` step with a hint for the model, writes a
+`native.precondition_blocked` receipt, increments `precondition_blocks`, and
+lets the model retry (bounded by `max_reflections`; when the budget is spent
+the run ends `precondition_blocked`).
+
+| Kind | Fires when | Needs |
+|---|---|---|
+| `empty_type` | a `type` action has no text | always |
+| `disabled_target` | a click point falls inside a known disabled element | element table |
+| `type_without_focus` | a `type` action runs while the observation exposes editable elements and neither the observation nor the last two steps show focus in one | element table |
+| `repeat_noop` | a click lands within `noop_radius_px` (default 12 px) of a click that already ran and left the frame unchanged | live mode + frame hash |
+| `repeat_action` | the same action is proposed again while the screen has not changed since the previous attempt | live mode + history |
+
+Checks only fire on evidence: an observation with no elements (pixel-only) or
+a dry-run loop with a static observer passes through to the gate, so existing
+dry-run transcripts behave as before. `NativeLoop(preconditions=False)` or
+`savvy run --no-preconditions` disables the checks; `precondition_checker=`
+injects a configured `PreconditionChecker(noop_radius_px=..., repeat_window=...)`.
+`StepRecord.precondition` carries the kind on blocked steps and
+`RunResult.precondition_blocks` counts them.
+
+## 16. Status
 
 `Real` in `GAP-MATRIX.md` (CU-51 to CU-65): implemented and exercised by
 deterministic tests with a scripted transport, a static observer and a fake
