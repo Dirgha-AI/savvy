@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   local GUI benchmark records and OSWorld task directories into `setup_error`,
   `gate_refusal`, `ui_state_precondition`, `parse_failure`, `premature_done`,
   `max_steps` and `grounding`, with auditable signal counts.
+- **Config-swappable grounder model**: `SAVVY_GROUNDER_MODEL` and `--model`
+  resolve the grounder (`indeed-ui-8b` default, `qwen3-vl-4b` laptop fallback,
+  sentinels `default`/`8b`/`laptop`/`laptop-fallback`/`fallback`/`4b`),
+  `savvy models default` prints the resolved model and source, and
+  `SavvyConfig.grounder_model` exposes the setting to library callers.
 
 ## [0.2.1] - 2026-12-28
 

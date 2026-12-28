@@ -32,7 +32,7 @@ from .click_verify import Verifier
 from .gate import Action, ActuationMode, GateDecision, classify, is_credential_text
 from .grounding_prompts import build_action_prompt
 from .locate import Element
-from .model_profiles import ModelProfile, get_profile
+from .model_profiles import DEFAULT_PROFILE_ID, ModelProfile, get_profile
 from .native_actions import NativeAction, parse_native_action, split_thought_action
 from .observe import Observation
 from .preconditions import PreconditionChecker
@@ -472,7 +472,7 @@ class NativeLoop:
     """Governed multi-step loop for a native GUI agent model."""
 
     def __init__(self, *, receipts: ReceiptLog, transport: ModelTransport,
-                 model: str = "ui-tars-1.5-7b", profile: ModelProfile | None = None,
+                 model: str = DEFAULT_PROFILE_ID, profile: ModelProfile | None = None,
                  observer=None, actuator: Actuator | None = None,
                  mode: str = "dry-run", executor=None, verifier: Verifier | None = None,
                  tool_executor: Callable[[Action], str] | None = None, vault=None,

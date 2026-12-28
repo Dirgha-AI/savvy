@@ -2,12 +2,14 @@
 import contextlib
 import io
 import json
+import os
 import sys
 import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -52,6 +54,27 @@ class ModelsCliTests(unittest.TestCase):
         code, out, _err = run_cli(native_cli.cmd_models, ["show", "vendor/unknown", "--json"])
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out)["resolved"], "generic")
+
+    def test_models_default_json(self):
+        env = {k: v for k, v in os.environ.items() if k != "SAVVY_GROUNDER_MODEL"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            code, out, _err = run_cli(native_cli.cmd_models, ["default", "--json"])
+        self.assertEqual(code, 0)
+        payload = json.loads(out)
+        self.assertEqual(payload["default"], "indeed-ui-8b")
+        self.assertEqual(payload["laptop_fallback"], "qwen3-vl-4b")
+        self.assertEqual(payload["env"], "SAVVY_GROUNDER_MODEL")
+        self.assertEqual(payload["resolved"], "indeed-ui-8b")
+        self.assertEqual(payload["source"], "default")
+
+    def test_models_default_env_override(self):
+        with mock.patch.dict(os.environ, {"SAVVY_GROUNDER_MODEL": "laptop-fallback"}):
+            code, out, _err = run_cli(native_cli.cmd_models, ["default", "--json"])
+        self.assertEqual(code, 0)
+        payload = json.loads(out)
+        self.assertEqual(payload["resolved"], "qwen3-vl-4b")
+        self.assertEqual(payload["resolved_profile"], "qwen3-vl-4b")
+        self.assertEqual(payload["source"], "env")
 
 
 class ParseCliTests(unittest.TestCase):
@@ -211,6 +234,38 @@ class RunCliTests(unittest.TestCase):
         ])
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out)["status"], "done")
+
+    def test_run_default_model_is_indeed_ui_8b(self):
+        script = write_script(self.tmp / "script.jsonl", ["Action: finished(content='ok')"])
+        env = {k: v for k, v in os.environ.items() if k != "SAVVY_GROUNDER_MODEL"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            code, out, _err = run_cli(native_cli.cmd_run, [
+                "--instruction", "do it", "--script", str(script),
+                "--receipts", str(self.tmp / "r.jsonl"), "--json",
+            ])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["model"], "indeed-ui-8b")
+
+    def test_run_env_swaps_grounder_model(self):
+        script = write_script(self.tmp / "script.jsonl", ["Action: finished(content='ok')"])
+        with mock.patch.dict(os.environ, {"SAVVY_GROUNDER_MODEL": "laptop-fallback"}):
+            code, out, _err = run_cli(native_cli.cmd_run, [
+                "--instruction", "do it", "--script", str(script),
+                "--receipts", str(self.tmp / "r.jsonl"), "--json",
+            ])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["model"], "qwen3-vl-4b")
+
+    def test_run_model_flag_overrides_env(self):
+        script = write_script(self.tmp / "script.jsonl", ["Action: finished(content='ok')"])
+        with mock.patch.dict(os.environ, {"SAVVY_GROUNDER_MODEL": "laptop-fallback"}):
+            code, out, _err = run_cli(native_cli.cmd_run, [
+                "--instruction", "do it", "--script", str(script),
+                "--model", "ui-tars-1.5-7b",
+                "--receipts", str(self.tmp / "r.jsonl"), "--json",
+            ])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["model"], "ui-tars-1.5-7b")
 
     def test_run_no_preconditions_flag(self):
         script = write_script(self.tmp / "script.jsonl", [

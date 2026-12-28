@@ -36,13 +36,16 @@ from .failure_classifier import (
 )
 from .model_profiles import (
     DEFAULT_PROFILE_ID,
+    GROUNDER_MODEL_ENV,
     LAPTOP_FALLBACK_PROFILE_ID,
     ModelProfile,
     default_profile,
     get_profile,
+    grounder_model_source,
     laptop_fallback_profile,
     list_profiles,
     profile_ids,
+    resolve_grounder_model,
 )
 from .native_actions import NativeAction, parse_native_action, split_thought_action
 from .native_loop import (
@@ -114,6 +117,7 @@ __all__ = [
     "FileAnchor",
     "FreshEvidence",
     "GateDecision",
+    "GROUNDER_MODEL_ENV",
     "IdentityGate",
     "IdentityVerdict",
     "IllegalTransition",
@@ -191,6 +195,7 @@ __all__ = [
     "default_profile",
     "empty_signals",
     "get_profile",
+    "grounder_model_source",
     "has_placeholder",
     "is_credential_text",
     "judge",
@@ -207,6 +212,7 @@ __all__ = [
     "receipt_fields",
     "redacted_repr",
     "resolve_element",
+    "resolve_grounder_model",
     "resolve_text",
     "route_macro",
     "split_thought_action",

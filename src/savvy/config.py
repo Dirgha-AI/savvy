@@ -9,6 +9,8 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 
+from .model_profiles import DEFAULT_PROFILE_ID, GROUNDER_MODEL_ENV, resolve_grounder_model
+
 
 class ConfigError(ValueError):
     """Raised when Savvy configuration is unsafe or incomplete."""
@@ -25,6 +27,7 @@ class SavvyConfig:
     decider: str = "rules"  # rules (offline) | structured:<provider:model> | remote
     max_concurrent_sessions: int = 8
     exclude_apps: tuple[str, ...] = ()
+    grounder_model: str = DEFAULT_PROFILE_ID
     api_key: str | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
@@ -46,6 +49,7 @@ class SavvyConfig:
             decider=e.get("SAVVY_DECIDER", "rules"),
             max_concurrent_sessions=_positive_int(e.get("SAVVY_MAX_SESSIONS", "8")),
             exclude_apps=tuple(x.strip() for x in raw_exclude.split(",") if x.strip()),
+            grounder_model=resolve_grounder_model(e.get(GROUNDER_MODEL_ENV), env=e),
             api_key=e.get("SAVVY_API_KEY") or None,
         )
 
@@ -66,5 +70,6 @@ def redacted_repr(config: SavvyConfig) -> str:
     return (
         f"SavvyConfig(mode={config.mode!r}, stt={config.stt_backend!r}, "
         f"tts={config.tts_backend!r}, decider={config.decider!r}, "
-        f"max_sessions={config.max_concurrent_sessions}, api_key={key})"
+        f"max_sessions={config.max_concurrent_sessions}, "
+        f"grounder={config.grounder_model!r}, api_key={key})"
     )

@@ -156,7 +156,7 @@ def main(argv: list[str] | None = None) -> int:
         print("       savvy task start|status|pause|resume|stop|inject|respond|events"
               "|screenshots|serve ...")
         print("       savvy run --instruction TEXT (--script FILE | --base-url URL)")
-        print("       savvy models list|show|serve <id>")
+        print("       savvy models list|show|serve <id>|default")
         print("       savvy parse TEXT [--native] [--json]")
         print("       savvy trajectories show <path> [--json]")
         print("       savvy evaluate-pair --pair-id ID --base ANSWER --twin ANSWER [--json]")
