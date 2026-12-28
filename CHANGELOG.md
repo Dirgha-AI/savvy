@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **InstaBox offload client and plug (`savvy.instabox`, `sandbox/instabox`).** Clean-room client for the InstaBox REST API (`https://api.instabox.sh`, `X-API-Key` auth): list/get/create machines, run a command (`cmd` or `argv`), suspend/resume/stop/start, delete (`X-Confirm-Delete`), usage, operations. Injectable transport (`UrllibInstaboxTransport`, redirects refused so the key never leaves the origin, per-request read deadline for long execs), typed fail-closed errors and gate-first `InstaboxPlug` (dry-run default, approval for mutating operations, command classified by the gate, non-2xx never reported as executed, bounded `wait_ready`, hash-only receipts). Tests: `tests/test_instabox.py`.
 - **Precondition and state checks in the native loop** (`savvy.preconditions`,
   `PreconditionChecker`): `empty_type`, `disabled_target`, `type_without_focus`,
   `repeat_noop` and `repeat_action` checks run before dispatch, block with a

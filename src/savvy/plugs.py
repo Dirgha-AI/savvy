@@ -271,6 +271,13 @@ def _noca_plug(service: str):
     return factory
 
 
+def _instabox_sandbox(*args, **kwargs):
+    """InstaBox offload plug; the module is imported only when created."""
+    from .instabox import InstaboxPlug
+
+    return InstaboxPlug(*args, **kwargs)
+
+
 #: ``(kind, name, lazy factory)`` for the built-ins that exist today.
 _BUILTINS = (
     ("a11y", "accesskit", _a11y_accesskit),
@@ -293,6 +300,7 @@ _BUILTINS = (
     ("noca", "terminal", _noca_plug("terminal")),
     ("phone", "android-adb", _phone_adb),
     ("phone", "ios-wda", _phone_wda),
+    ("sandbox", "instabox", _instabox_sandbox),
     ("stt", "faster-whisper", _faster_whisper_stt),
     ("tts", "phonon-31m", _phonon_tts),
     ("vault", "file-encrypted", _vault_file_encrypted),
