@@ -132,6 +132,10 @@ def main(argv: list[str] | None = None) -> int:
         from .noca_cli import main as noca_main
 
         return noca_main(args[1:])
+    if args[0] == "instabox":
+        from .instabox_cli import main as instabox_main
+
+        return instabox_main(args[1:])
     if args[0] == "task":
         from .task_cli import main as task_main
 
@@ -159,9 +163,10 @@ def main(argv: list[str] | None = None) -> int:
         print("       savvy models list|show|serve <id>|default")
         print("       savvy parse TEXT [--native] [--json]")
         print("       savvy trajectories show <path> [--json]")
+        print("       savvy instabox machines|get|usage|create|exec|suspend|resume|stop|start|delete|offload ...")
         print("       savvy evaluate-pair --pair-id ID --base ANSWER --twin ANSWER [--json]")
         return 0
-    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, run, models, parse, evaluate-pair)")
+    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, run, models, parse, instabox, evaluate-pair)")
     return 2
 
 
