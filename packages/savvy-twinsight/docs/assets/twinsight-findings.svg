@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" width="960" height="360" role="img" aria-label="TwinSight single-screen inflation vs paired evaluation accuracy chart">
+  <rect width="960" height="360" rx="8" fill="#f4efe4"/>
+  <rect x="0.5" y="0.5" width="959" height="359" rx="8" fill="none" stroke="#d8cdbc"/>
+
+  <circle cx="28" cy="26" r="4.5" fill="#963d2b"/>
+  <text x="42" y="30" font-family="'IBM Plex Mono', Consolas, monospace" font-size="11" font-weight="600" letter-spacing="0.8" fill="#433c34">HEADLINE SCORES HIDE FAILURES · SAME 100%, DIFFERENT BLIND SPOTS</text>
+  <text x="932" y="30" text-anchor="end" font-family="'IBM Plex Mono', Consolas, monospace" font-size="11" letter-spacing="0.8" fill="#665c4f">40 PAIRS PER MODEL · FREE LIVE RUNS</text>
+  <line x1="24" y1="46" x2="936" y2="46" stroke="#d8cdbc" stroke-width="1"/>
+
+  <!-- Legend -->
+  <rect x="330" y="60" width="12" height="12" rx="2" fill="#e2d8c5" stroke="#c7baa5"/>
+  <text x="348" y="70" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#433c34">SINGLE SCREEN</text>
+  <rect x="500" y="60" width="12" height="12" rx="2" fill="#191612"/>
+  <text x="518" y="70" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#191612">PAIRED SCORE (BOTH)</text>
+  <rect x="708" y="60" width="12" height="12" rx="2" fill="#963d2b"/>
+  <text x="726" y="70" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#963d2b">EXPOSED FAILURE GAP</text>
+
+  <!-- Row 1: Super VL -->
+  <text x="24" y="106" font-family="'Instrument Sans', 'Segoe UI', sans-serif" font-size="14.5" font-weight="700" fill="#191612">Nemotron 3.5 Super VL</text>
+  <text x="24" y="124" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#665c4f">100% single screen -&gt; 85% paired (-15 pts)</text>
+  <rect x="330" y="96" width="350" height="22" rx="3" fill="#e2d8c5"/>
+  <rect x="330" y="96" width="297" height="22" rx="3" fill="#191612"/>
+  <rect x="627" y="96" width="53" height="22" rx="3" fill="#963d2b"/>
+  <text x="694" y="111" font-family="'IBM Plex Mono', Consolas, monospace" font-size="11.5" font-weight="700" fill="#963d2b">Disabled buttons: 100% -&gt; 0%</text>
+
+  <!-- Row 2: Nano Omni -->
+  <text x="24" y="162" font-family="'Instrument Sans', 'Segoe UI', sans-serif" font-size="14.5" font-weight="700" fill="#191612">Nemotron 3 Nano Omni</text>
+  <text x="24" y="180" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#665c4f">100% single screen -&gt; 88% paired (-12 pts)</text>
+  <rect x="330" y="152" width="350" height="22" rx="3" fill="#e2d8c5"/>
+  <rect x="330" y="152" width="308" height="22" rx="3" fill="#191612"/>
+  <rect x="638" y="152" width="42" height="22" rx="3" fill="#963d2b"/>
+  <text x="694" y="167" font-family="'IBM Plex Mono', Consolas, monospace" font-size="11.5" font-weight="700" fill="#963d2b">Scroll clipping: 100% -&gt; 40%</text>
+
+  <!-- Row 3: Particle 1 -->
+  <text x="24" y="218" font-family="'Instrument Sans', 'Segoe UI', sans-serif" font-size="14.5" font-weight="700" fill="#191612">Particle 1</text>
+  <text x="24" y="236" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#665c4f">98% single screen · 98% paired (steady)</text>
+  <rect x="330" y="208" width="350" height="22" rx="3" fill="#e2d8c5"/>
+  <rect x="330" y="208" width="343" height="22" rx="3" fill="#c89d54"/>
+  <text x="694" y="223" font-family="'IBM Plex Mono', Consolas, monospace" font-size="11.5" font-weight="600" fill="#433c34">Focus rings only miss: 80%</text>
+
+  <!-- Zero-model controls footer panel -->
+  <line x1="24" y1="262" x2="936" y2="262" stroke="#d8cdbc" stroke-width="1"/>
+  <text x="24" y="286" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" font-weight="600" fill="#665c4f">NON-VISION SANITY CONTROLS (240 PAIRS · SEPARATE FROM LIVE MODEL SCORES)</text>
+
+  <rect x="24" y="298" width="292" height="42" rx="4" fill="#fbf9f4" stroke="#d8cdbc"/>
+  <text x="38" y="324" font-family="'IBM Plex Mono', Consolas, monospace" font-size="11" fill="#191612">HTML Tags Only: 62.5% (misses visual state)</text>
+
+  <rect x="334" y="298" width="292" height="42" rx="4" fill="#fbf9f4" stroke="#963d2b"/>
+  <text x="348" y="324" font-family="'IBM Plex Mono', Consolas, monospace" font-size="11" fill="#963d2b">Text / OCR Only: 25% (misses layout tasks)</text>
+
+  <rect x="644" y="298" width="292" height="42" rx="4" fill="#fbf9f4" stroke="#d8cdbc"/>
+  <text x="658" y="324" font-family="'IBM Plex Mono', Consolas, monospace" font-size="11" fill="#433c34">Blank Image: 0% (zero prompt leakage)</text>
+</svg>

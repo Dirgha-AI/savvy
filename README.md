@@ -40,6 +40,18 @@ savvy demo receipt                # offline demo of the receipt path
 savvy mcp                         # dry-run MCP server over stdio
 ```
 
+## Counterfactual evaluation (`savvy-twinsight`)
+
+`packages/savvy-twinsight/` is TwinSight, folded into Savvy: paired-render counterfactual UI evaluation with a dual DOM/CDP/spec oracle, zero-model controls, a provider-pinned runner and a regression gate that runs in this repository's CI (37 synthetic checks against `baselines/main.json`, 28 live replay checks against `baselines/live.json`, and a negative fixture that must exit 1).
+
+```bash
+pip install -e "packages/savvy-twinsight[dev,render,clinical,sign]"
+savvy evaluate-pair --dataset packages/savvy-twinsight/datasets/twinsight-v0.3 \
+  --pair-id affordance_state-007-lc --base yes --twin no --json
+```
+
+The `twinsight` CLI is preserved (`twinsight gate`, `twinsight certify`, `twinsight verify-manifest`). See [`packages/savvy-twinsight/README.md`](packages/savvy-twinsight/README.md).
+
 ## Install
 
 ```bash

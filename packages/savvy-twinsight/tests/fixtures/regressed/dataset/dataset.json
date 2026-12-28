@@ -1,0 +1,16 @@
+{
+  "name": "regressed-fixture",
+  "properties": [
+    "affordance_state"
+  ],
+  "n_pairs": 2,
+  "n_images": 4,
+  "seed": 7,
+  "viewport": [
+    1280,
+    720
+  ],
+  "licence": "Apache-2.0",
+  "digest": "fixture",
+  "renderer": "fixture"
+}

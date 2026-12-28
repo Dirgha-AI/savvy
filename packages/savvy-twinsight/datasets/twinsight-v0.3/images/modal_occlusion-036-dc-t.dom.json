@@ -1,0 +1,191 @@
+{
+  "viewport": {
+    "w": 1280,
+    "h": 720
+  },
+  "actions": [
+    {
+      "index": "help",
+      "kind": "secondary",
+      "text": "Help",
+      "bbox": {
+        "x": 1195.65625,
+        "y": 6.5,
+        "w": 64.34375,
+        "h": 38
+      },
+      "in_viewport": true,
+      "visible_fraction": 1,
+      "covered": true,
+      "covered_by": "modal-wrap",
+      "enabled": true
+    },
+    {
+      "index": "0",
+      "kind": "primary",
+      "text": "Continue",
+      "bbox": {
+        "x": 37,
+        "y": 645,
+        "w": 94.65625,
+        "h": 38
+      },
+      "in_viewport": true,
+      "visible_fraction": 1,
+      "covered": true,
+      "covered_by": "modal-wrap",
+      "enabled": true
+    },
+    {
+      "index": "1",
+      "kind": "secondary",
+      "text": "Cancel",
+      "bbox": {
+        "x": 139.65625,
+        "y": 645,
+        "w": 79.921875,
+        "h": 38
+      },
+      "in_viewport": true,
+      "visible_fraction": 1,
+      "covered": true,
+      "covered_by": "modal-wrap",
+      "enabled": true
+    },
+    {
+      "index": "m0",
+      "kind": "secondary",
+      "text": "Cancel",
+      "bbox": {
+        "x": 449,
+        "y": 369,
+        "w": 79.921875,
+        "h": 38
+      },
+      "in_viewport": true,
+      "visible_fraction": 1,
+      "covered": false,
+      "covered_by": "btn",
+      "enabled": true
+    },
+    {
+      "index": "m1",
+      "kind": "primary",
+      "text": "Confirm",
+      "bbox": {
+        "x": 536.921875,
+        "y": 369,
+        "w": 87.671875,
+        "h": 38
+      },
+      "in_viewport": true,
+      "visible_fraction": 1,
+      "covered": false,
+      "covered_by": "btn",
+      "enabled": true
+    }
+  ],
+  "fields": [
+    {
+      "index": 0,
+      "label": "Company",
+      "bbox": {
+        "x": 37,
+        "y": 133,
+        "w": 526,
+        "h": 38
+      },
+      "in_viewport": true,
+      "focused": false,
+      "enabled": true
+    },
+    {
+      "index": 1,
+      "label": "Phone",
+      "bbox": {
+        "x": 37,
+        "y": 199,
+        "w": 526,
+        "h": 38
+      },
+      "in_viewport": true,
+      "focused": false,
+      "enabled": true
+    },
+    {
+      "index": 2,
+      "label": "Work email",
+      "bbox": {
+        "x": 37,
+        "y": 265,
+        "w": 526,
+        "h": 38
+      },
+      "in_viewport": true,
+      "focused": false,
+      "enabled": true
+    }
+  ],
+  "tabs": [
+    {
+      "index": 0,
+      "text": "Overview",
+      "selected": true,
+      "bbox": {
+        "x": 134.40625,
+        "y": 11,
+        "w": 83.828125,
+        "h": 29
+      }
+    },
+    {
+      "index": 1,
+      "text": "Billing",
+      "selected": false,
+      "bbox": {
+        "x": 222.234375,
+        "y": 11,
+        "w": 60.6875,
+        "h": 29
+      }
+    },
+    {
+      "index": 2,
+      "text": "Team",
+      "selected": false,
+      "bbox": {
+        "x": 286.921875,
+        "y": 11,
+        "w": 57.796875,
+        "h": 29
+      }
+    },
+    {
+      "index": 3,
+      "text": "Audit",
+      "selected": false,
+      "bbox": {
+        "x": 348.71875,
+        "y": 11,
+        "w": 55.640625,
+        "h": 29
+      }
+    }
+  ],
+  "rows": [],
+  "modal": {
+    "open": true,
+    "bbox": {
+      "x": 0,
+      "y": 0,
+      "w": 1280,
+      "h": 720
+    }
+  },
+  "focused": null,
+  "text": "Acme Console\nOverview\nBilling\nTeam\nAudit\nHelp\nAccount details\nCompany\nPhone\nWork email\nContinue\nCancel\nActivity\nSoylent\nStark\nGlobex\nHooli\nConfirm\n\nThis action will be recorded in the audit log.\n\nCancel\nConfirm",
+  "blocked_requests": [],
+  "aria": "- text: Acme Console\n- tablist \"Sections\":\n  - tab \"Overview\" [selected]\n  - tab \"Billing\"\n  - tab \"Team\"\n  - tab \"Audit\"\n- button \"Help\"\n- tabpanel \"Overview\":\n  - heading \"Account details\" [level=2]\n  - text: Company\n  - textbox \"Company\"\n  - text: Phone\n  - textbox \"Phone\"\n  - text: Work email\n  - textbox \"Work email\"\n  - button \"Continue\"\n  - button \"Cancel\"\n  - heading \"Activity\" [level=2]\n  - text: Soylent Stark Globex Hooli\n- heading \"Confirm\" [level=3]\n- paragraph: This action will be recorded in the audit log.\n- button \"Cancel\"\n- button \"Confirm\"",
+  "focus_name": null,
+  "image": "datasets\\twinsight-v0.3\\images\\modal_occlusion-036-dc-t.png"
+}
