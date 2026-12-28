@@ -116,6 +116,7 @@ class FindExecTests(unittest.TestCase):
             "find /tmp -exec nice -n 5 rm {} \\;",
             "find /tmp -exec xargs -I {} rm {} \\;",
             "find /tmp -exec timeout 5 rm {} \\;",
+            "find /tmp -exec sudo timeout 5 rm {} \\;",
             "find /tmp -exec __find_exec_semi__ rm {} \\;",
         ):
             with self.subTest(text=text):
@@ -123,10 +124,18 @@ class FindExecTests(unittest.TestCase):
                 self.assertIs(decision, GateDecision.BLOCK, reason)
 
     def test_find_exec_does_not_over_block_other_commands(self):
-        for text in ("echo -exec rm", "grep -r 'rm -rf' docs"):
+        for text in ("echo -exec rm", "grep -r 'rm -rf' docs",
+                     "echo __find_exec_semi__", "env -S 'echo hi'"):
             with self.subTest(text=text):
                 _risk, decision, reason = classify(Action(kind="script", text=text))
                 self.assertIs(decision, GateDecision.ALLOW, reason)
+
+    def test_upper_case_no_arg_sudo_flags_do_not_over_block(self):
+        for text in ('sudo -H echo "rm -rf /"', "sudo -H ls /tmp/rm",
+                     "sudo -P echo rm", "sudo -A echo rm"):
+            with self.subTest(text=text):
+                _risk, decision, reason = classify(Action(kind="script", text=text))
+                self.assertIs(decision, GateDecision.CONFIRM, reason)
 
 
 class CredentialAndConfirmTests(unittest.TestCase):
@@ -191,6 +200,12 @@ class CredentialAndConfirmTests(unittest.TestCase):
             "sudo -A rm -rf /tmp/x", "env -u X rm -rf /tmp/x",
             "nice -n 10 rm -rf /tmp/x", "timeout 5 rm -rf /tmp/x",
             "nice -n 10 find /tmp -delete", "timeout 5 find /tmp -delete",
+            "sudo -h host rm -rf /tmp/x", "sudo -p prompt rm -rf /tmp/x",
+            "timeout 5 env -u X rm -rf /tmp/x", "env nice -n 10 rm -rf /tmp/x",
+            "env timeout 5 rm -rf /tmp/x", "timeout 5 timeout 3 rm -rf /tmp/x",
+            "sudo timeout 5 rm -rf /tmp/x", "sudo nice -n 5 rm -rf /tmp/x",
+            "env -Srm -rf /tmp/x", "env -S'rm -rf /tmp/x'",
+            "env --split-string=rm -rf /tmp/x",
         ):
             with self.subTest(text=text):
                 _risk, decision, reason = classify(Action(kind="script", text=text))

@@ -36,17 +36,18 @@ impl Action {
 const HARD_BLOCK: &[&str] = &["mkfs", "dd if=", "shutdown", "reboot", "poweroff", "chmod 777", "> /dev/sd", "> /dev/nvme", "> /dev/hd", "> /dev/vd", "remove-item", "diskpart"];
 const WRAPPERS: &[&str] = &["env", "command", "nohup", "time", "nice", "xargs", "builtin", "exec", "sudo", "timeout"];
 const WRAPPER_ARG_FLAGS: &[(&str, &[&str])] = &[
-    ("env", &["-u", "--unset", "-c", "--chdir", "-s", "--split-string", "--block-signal", "--default-signal", "--ignore-signal"]),
-    ("nice", &["-n", "--adjustment"]),
-    ("xargs", &["-a", "--arg-file", "-d", "--delimiter", "-e", "--eof", "-i", "--replace", "-l", "--max-lines", "-n", "--max-args", "-p", "--max-procs", "-s", "--max-chars"]),
-    ("timeout", &["-s", "--signal", "-k", "--kill-after"]),
-    ("time", &["-f", "--format", "-o", "--output"]),
-    ("exec", &["-a"]),
-    ("sudo", &["-a", "-c", "-d", "-g", "-h", "-p", "-r", "-t", "-u", "--auth-type", "--close-from", "--chdir", "--chroot", "--command-timeout", "--group", "--host", "--login-class", "--other-user", "--prompt", "--role", "--type", "--user"]),
+    ("env", &["--unset", "--chdir", "--split-string", "--block-signal", "--default-signal", "--ignore-signal"]),
+    ("nice", &["--adjustment"]),
+    ("xargs", &["--arg-file", "--delimiter", "--eof", "--replace", "--max-lines", "--max-args", "--max-procs", "--max-chars"]),
+    ("timeout", &["--signal", "--kill-after"]),
+    ("time", &["--format", "--output"]),
+    ("exec", &[]),
+    ("sudo", &["--auth-type", "--close-from", "--chdir", "--chroot", "--command-timeout", "--group", "--host", "--login-class", "--other-user", "--prompt", "--role", "--type", "--user"]),
 ];
-const WRAPPER_SHORT_ARG_LETTERS: &[(&str, &str)] = &[
-    ("env", "ucs"), ("nice", "n"), ("xargs", "adeilnps"), ("timeout", "sk"),
-    ("time", "fo"), ("exec", "a"), ("sudo", "acdghprtu"),
+const WRAPPER_SHORT_ARG_LETTERS: &[(&str, &str, &str)] = &[
+    ("env", "u", "CS"), ("nice", "n", ""), ("xargs", "nsdail", "ILPE"),
+    ("timeout", "sk", ""), ("time", "fo", ""), ("exec", "a", ""),
+    ("sudo", "acghprtu", "CDRTU"),
 ];
 const WRAPPER_POSITIONAL_SKIP: &[(&str, usize)] = &[("timeout", 1)];
 const FIND_EXEC_FLAGS: &[&str] = &["-exec", "-execdir", "-ok", "-okdir"];
@@ -117,12 +118,12 @@ fn wrapper_arg_flags(wrapper: &str) -> &'static [&'static str] {
         .unwrap_or(&[])
 }
 
-fn wrapper_short_letters(wrapper: &str) -> &'static str {
+fn wrapper_short_letters(wrapper: &str) -> (&'static str, &'static str) {
     WRAPPER_SHORT_ARG_LETTERS
         .iter()
-        .find(|(k, _)| *k == wrapper)
-        .map(|(_, v)| *v)
-        .unwrap_or("")
+        .find(|(k, _, _)| *k == wrapper)
+        .map(|(_, l, u)| (*l, *u))
+        .unwrap_or(("", ""))
 }
 
 fn wrapper_positional_skip(wrapper: &str) -> usize {
@@ -133,7 +134,7 @@ fn wrapper_positional_skip(wrapper: &str) -> usize {
         .unwrap_or(0)
 }
 
-fn wrapper_flag_takes_arg(wrapper: &str, token: &str) -> bool {
+fn wrapper_flag_takes_arg(wrapper: &str, token: &str, orig_token: &str) -> bool {
     if token.starts_with("--") {
         if token.contains('=') {
             return false;
@@ -143,11 +144,44 @@ fn wrapper_flag_takes_arg(wrapper: &str, token: &str) -> bool {
     if !token.starts_with('-') || token == "-" {
         return false;
     }
-    if wrapper_arg_flags(wrapper).contains(&token) {
-        return true;
+    let source = if orig_token.starts_with('-') { orig_token } else { token };
+    let (lower_letters, upper_letters) = wrapper_short_letters(wrapper);
+    for ch in source[1..].chars() {
+        if ch.is_lowercase() && lower_letters.contains(ch) {
+            return true;
+        }
+        if ch.is_uppercase() && upper_letters.contains(ch) {
+            return true;
+        }
     }
-    let letters = wrapper_short_letters(wrapper);
-    token[1..].chars().any(|ch| letters.contains(ch))
+    false
+}
+
+fn env_split_payload(parts: &[&str], idx: usize) -> Option<String> {
+    let token = parts[idx];
+    if let Some(rest) = token.strip_prefix("--split-string=") {
+        let mut out = rest.to_string();
+        for p in &parts[idx + 1..] {
+            out.push(' ');
+            out.push_str(p);
+        }
+        return Some(out);
+    }
+    if token == "--split-string" {
+        return Some(parts[idx + 1..].join(" "));
+    }
+    if token.starts_with('-') && !token.starts_with("--") {
+        if let Some(pos) = token[1..].find('s') {
+            let rest = &token[1 + pos + 1..];
+            let mut out = rest.to_string();
+            for p in &parts[idx + 1..] {
+                out.push(' ');
+                out.push_str(p);
+            }
+            return Some(out.trim().to_string());
+        }
+    }
+    None
 }
 
 fn is_inline_shell(base: &str, args: &[&str]) -> bool {
@@ -233,7 +267,7 @@ fn find_exec_command<'a>(args: &[&'a str]) -> (Vec<&'a str>, usize) {
     (cmd, idx)
 }
 
-fn command_reason(parts: &[&str], idx: usize) -> Option<String> {
+fn command_reason(parts: &[&str], idx: usize, orig_parts: Option<&[&str]>) -> Option<String> {
     let base = token_base(parts[idx]);
     if base.is_empty() {
         return None;
@@ -246,12 +280,16 @@ fn command_reason(parts: &[&str], idx: usize) -> Option<String> {
         return Some("hard rule: inline shell command blocked".into());
     }
     if base == "find" {
-        return find_hard_reason(args);
+        let orig_args = match orig_parts {
+            Some(o) if o.len() == parts.len() => Some(&o[idx + 1..]),
+            _ => None,
+        };
+        return find_hard_reason(args, orig_args);
     }
     None
 }
 
-fn wrapper_reason(parts: &[&str], idx: usize) -> Option<String> {
+fn wrapper_reason(parts: &[&str], idx: usize, orig_parts: Option<&[&str]>) -> Option<String> {
     let base = token_base(parts[idx]);
     let wrapper = WRAPPERS
         .iter()
@@ -262,14 +300,20 @@ fn wrapper_reason(parts: &[&str], idx: usize) -> Option<String> {
     let mut i = idx + 1;
     while i < parts.len() {
         let raw = parts[i];
+        let orig = orig_parts.and_then(|o| o.get(i)).copied().unwrap_or(raw);
         if is_env_assignment(raw) {
             i += 1;
             continue;
         }
         if raw.starts_with('-') && raw != "-" {
-            if wrapper_flag_takes_arg(wrapper, raw) && i + 1 < parts.len() {
+            if wrapper == "env" {
+                if let Some(payload) = env_split_payload(parts, i) {
+                    return destructive_shell(&payload);
+                }
+            }
+            if wrapper_flag_takes_arg(wrapper, raw, orig) && i + 1 < parts.len() {
                 let nxt = parts[i + 1];
-                if !nxt.starts_with('-') && command_reason(parts, i + 1).is_none() {
+                if !nxt.starts_with('-') && command_reason(parts, i + 1, None).is_none() {
                     i += 2;
                     continue;
                 }
@@ -277,21 +321,20 @@ fn wrapper_reason(parts: &[&str], idx: usize) -> Option<String> {
             i += 1;
             continue;
         }
-        if positional_skip > 0 && command_reason(parts, i).is_none() {
+        if positional_skip > 0 && command_reason(parts, i, None).is_none() {
             positional_skip -= 1;
             i += 1;
             continue;
         }
         if WRAPPERS.contains(&token_base(raw).as_str()) {
-            i += 1;
-            continue;
+            return wrapper_reason(parts, i, orig_parts);
         }
-        return command_reason(parts, i);
+        return command_reason(parts, i, orig_parts);
     }
     None
 }
 
-fn exec_command_reason(cmd: &[&str]) -> Option<String> {
+fn exec_command_reason(cmd: &[&str], orig_cmd: Option<&[&str]>) -> Option<String> {
     let mut idx = 0;
     while idx < cmd.len() {
         let raw = cmd[idx];
@@ -305,14 +348,14 @@ fn exec_command_reason(cmd: &[&str]) -> Option<String> {
             continue;
         }
         if WRAPPERS.contains(&base.as_str()) {
-            return wrapper_reason(cmd, idx);
+            return wrapper_reason(cmd, idx, orig_cmd);
         }
-        return command_reason(cmd, idx);
+        return command_reason(cmd, idx, orig_cmd);
     }
     None
 }
 
-fn find_hard_reason(args: &[&str]) -> Option<String> {
+fn find_hard_reason(args: &[&str], orig_args: Option<&[&str]>) -> Option<String> {
     let mut idx = 0;
     while idx < args.len() {
         let arg = args[idx];
@@ -321,7 +364,11 @@ fn find_hard_reason(args: &[&str]) -> Option<String> {
         }
         if FIND_EXEC_FLAGS.contains(&arg) {
             let (cmd, consumed) = find_exec_command(&args[idx + 1..]);
-            if let Some(reason) = exec_command_reason(&cmd) {
+            let orig_cmd = match orig_args {
+                Some(o) if o.len() == args.len() => Some(&o[idx + 1..idx + 1 + cmd.len()]),
+                _ => None,
+            };
+            if let Some(reason) = exec_command_reason(&cmd, orig_cmd) {
                 return Some(reason);
             }
             idx += 1 + consumed;
@@ -332,46 +379,75 @@ fn find_hard_reason(args: &[&str]) -> Option<String> {
     None
 }
 
+fn shell_case_preserving(text: &str) -> String {
+    let mut raw = text.replace("\r\n", "\n").replace('\r', "\n");
+    for pat in ["${IFS}", "${ifs}", "$IFS", "$ifs"] {
+        raw = raw.replace(pat, " ");
+    }
+    raw = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    raw = raw.replace("$(", "; ");
+    replace_find_semi(&raw)
+}
+
 /// Destructive shell text, tolerant of flag order, separators and command substitutions.
 fn destructive_shell(text: &str) -> Option<String> {
     let normalised = normalise(text).replace("$(", "; ");
-    if normalised.split_whitespace().any(|t| t == FIND_EXEC_SEMI) {
+    if normalised.split_whitespace().any(|t| t == FIND_EXEC_SEMI)
+        && normalised
+            .split_whitespace()
+            .any(|t| t.trim_matches(|c: char| !c.is_alphanumeric()) == "find")
+    {
         return Some("hard rule: destructive shell command (find)".into());
     }
     let normalised = replace_find_semi(&normalised);
-    for segment in normalised.split([';', '&', '|', '\n', '`']) {
+    let raw = shell_case_preserving(text);
+    let low_segments: Vec<&str> = normalised.split([';', '&', '|', '\n', '`']).collect();
+    let raw_segments: Vec<&str> = raw.split([';', '&', '|', '\n', '`']).collect();
+    for (seg_idx, segment) in low_segments.iter().enumerate() {
         let parts: Vec<&str> = segment.split_whitespace().collect();
         if parts.is_empty() {
             continue;
+        }
+        let mut orig_parts: Vec<&str> = parts.clone();
+        if raw_segments.len() == low_segments.len() {
+            let candidate: Vec<&str> = raw_segments[seg_idx].split_whitespace().collect();
+            if candidate.len() == parts.len() {
+                orig_parts = candidate;
+            }
         }
         if parts[0] == "-delete" {
             return Some("hard rule: destructive shell command (find -delete)".into());
         }
         if FIND_EXEC_FLAGS.contains(&parts[0]) {
             let (cmd, _) = find_exec_command(&parts[1..]);
-            if let Some(reason) = exec_command_reason(&cmd) {
+            let orig_cmd = if orig_parts.len() == parts.len() {
+                Some(&orig_parts[1..1 + cmd.len()])
+            } else {
+                None
+            };
+            if let Some(reason) = exec_command_reason(&cmd, orig_cmd) {
                 return Some(reason);
             }
         }
         let mut idx = 0;
         while idx < parts.len() {
-            let raw = parts[idx];
-            if is_env_assignment(raw) {
+            let raw_tok = parts[idx];
+            if is_env_assignment(raw_tok) {
                 idx += 1;
                 continue;
             }
-            let base = token_base(raw);
+            let base = token_base(raw_tok);
             if base.is_empty() {
                 idx += 1;
                 continue;
             }
             if WRAPPERS.contains(&base.as_str()) {
-                if let Some(reason) = wrapper_reason(&parts, idx) {
+                if let Some(reason) = wrapper_reason(&parts, idx, Some(orig_parts.as_slice())) {
                     return Some(reason);
                 }
                 break;
             }
-            if let Some(reason) = command_reason(&parts, idx) {
+            if let Some(reason) = command_reason(&parts, idx, Some(orig_parts.as_slice())) {
                 return Some(reason);
             }
             break;
@@ -565,6 +641,7 @@ mod tests {
             "find /tmp -exec nice -n 5 rm {} \\;",
             "find /tmp -exec xargs -I {} rm {} \\;",
             "find /tmp -exec timeout 5 rm {} \\;",
+            "find /tmp -exec sudo timeout 5 rm {} \\;",
             "find /tmp -exec __find_exec_semi__ rm {} \\;",
         ] {
             let (_risk, decision, reason) = classify(&Action::new("script", text));
@@ -587,13 +664,34 @@ mod tests {
             "timeout 5 rm -rf /",
             "nice -n 10 find /tmp -delete",
             "timeout 5 find /tmp -delete",
+            "sudo -h host rm -rf /",
+            "sudo -p prompt rm -rf /",
+            "timeout 5 env -u X rm -rf /",
+            "env nice -n 10 rm -rf /",
+            "env timeout 5 rm -rf /",
+            "timeout 5 timeout 3 rm -rf /",
+            "sudo timeout 5 rm -rf /",
+            "sudo nice -n 5 rm -rf /",
+            "env -Srm -rf /",
+            "env -S'rm -rf /'",
+            "env --split-string=rm -rf /",
         ] {
             let (_risk, decision, reason) = classify(&Action::new("script", text));
             assert_eq!(decision, GateDecision::Block, "{text}: {reason}");
         }
-        for text in ["sudo -u root ls", "env -u X echo rm", "timeout 5 echo rm"] {
+        for text in [
+            "sudo -u root ls", "env -u X echo rm", "timeout 5 echo rm",
+            "echo __find_exec_semi__", "env -S 'echo hi'",
+        ] {
             let (_risk, decision, reason) = classify(&Action::new("script", text));
             assert_ne!(decision, GateDecision::Block, "{text}: {reason}");
+        }
+        for text in [
+            "sudo -H echo \"rm -rf /\"", "sudo -H ls /tmp/rm",
+            "sudo -P echo rm", "sudo -A echo rm",
+        ] {
+            let (_risk, decision, reason) = classify(&Action::new("script", text));
+            assert_eq!(decision, GateDecision::Confirm, "{text}: {reason}");
         }
     }
 

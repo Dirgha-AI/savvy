@@ -147,33 +147,31 @@ _WRAPPERS = frozenset({
 })
 _WRAPPER_ARG_FLAGS = {
     "env": frozenset({
-        "-u", "--unset", "-c", "--chdir", "-s", "--split-string",
-        "--block-signal", "--default-signal", "--ignore-signal",
+        "--unset", "--chdir", "--split-string", "--block-signal",
+        "--default-signal", "--ignore-signal",
     }),
-    "nice": frozenset({"-n", "--adjustment"}),
+    "nice": frozenset({"--adjustment"}),
     "xargs": frozenset({
-        "-a", "--arg-file", "-d", "--delimiter", "-e", "--eof", "-i", "--replace",
-        "-l", "--max-lines", "-n", "--max-args", "-p", "--max-procs", "-s",
-        "--max-chars",
+        "--arg-file", "--delimiter", "--eof", "--replace", "--max-lines",
+        "--max-args", "--max-procs", "--max-chars",
     }),
-    "timeout": frozenset({"-s", "--signal", "-k", "--kill-after"}),
-    "time": frozenset({"-f", "--format", "-o", "--output"}),
-    "exec": frozenset({"-a"}),
+    "timeout": frozenset({"--signal", "--kill-after"}),
+    "time": frozenset({"--format", "--output"}),
+    "exec": frozenset(),
     "sudo": frozenset({
-        "-a", "-c", "-d", "-g", "-h", "-p", "-r", "-t", "-u",
         "--auth-type", "--close-from", "--chdir", "--chroot", "--command-timeout",
         "--group", "--host", "--login-class", "--other-user", "--prompt", "--role",
         "--type", "--user",
     }),
 }
 _WRAPPER_SHORT_ARG_LETTERS = {
-    "env": frozenset("ucs"),
-    "nice": frozenset("n"),
-    "xargs": frozenset("adeilnps"),
-    "timeout": frozenset("sk"),
-    "time": frozenset("fo"),
-    "exec": frozenset("a"),
-    "sudo": frozenset("acdghprtu"),
+    "env": ("u", "CS"),
+    "nice": ("n", ""),
+    "xargs": ("nsdail", "ILPE"),
+    "timeout": ("sk", ""),
+    "time": ("fo", ""),
+    "exec": ("a", ""),
+    "sudo": ("acghprtu", "CDRTU"),
 }
 _WRAPPER_POSITIONAL_SKIP = {"timeout": 1}
 _FIND_EXEC_FLAGS = ("-exec", "-execdir", "-ok", "-okdir")
@@ -221,17 +219,36 @@ def _is_env_assignment(raw: str) -> bool:
     return bool(re.match(r"^[a-z_][a-z0-9_]*=", raw.strip("'\"")))
 
 
-def _wrapper_flag_takes_arg(wrapper: str, token: str) -> bool:
+def _wrapper_flag_takes_arg(wrapper: str, token: str, orig_token: str | None = None) -> bool:
     if token.startswith("--"):
         if "=" in token:
             return False
         return token in _WRAPPER_ARG_FLAGS.get(wrapper, ())
     if not token.startswith("-") or token == "-":
         return False
-    if token in _WRAPPER_ARG_FLAGS.get(wrapper, ()):
-        return True
-    letters = _WRAPPER_SHORT_ARG_LETTERS.get(wrapper, ())
-    return any(ch in letters for ch in token[1:])
+    source = orig_token if orig_token is not None and orig_token.startswith("-") else token
+    lower_letters, upper_letters = _WRAPPER_SHORT_ARG_LETTERS.get(wrapper, ("", ""))
+    for ch in source[1:]:
+        if ch.islower() and ch in lower_letters:
+            return True
+        if ch.isupper() and ch in upper_letters:
+            return True
+    return False
+
+
+def _env_split_payload(parts: list[str], idx: int) -> str | None:
+    token = parts[idx]
+    if token.startswith("--split-string="):
+        return " ".join([token.split("=", 1)[1]] + parts[idx + 1:])
+    if token == "--split-string":
+        return " ".join(parts[idx + 1:])
+    if token.startswith("-") and not token.startswith("--") and "s" in token[1:]:
+        pos = token.index("s", 1)
+        rest = token[pos + 1:]
+        if rest:
+            return " ".join([rest] + parts[idx + 1:])
+        return " ".join(parts[idx + 1:])
+    return None
 
 
 def _is_inline_shell(base: str, args: list[str]) -> bool:
@@ -252,12 +269,16 @@ def _find_exec_command(args: list[str]) -> tuple[list[str], int]:
     return cmd, idx
 
 
-def _command_reason(parts: list[str], idx: int) -> str | None:
+def _command_reason(parts: list[str], idx: int,
+                    orig_parts: list[str] | None = None) -> str | None:
     """Hard-rule reason for the command at parts[idx], if destructive."""
     bases = _token_bases(parts[idx])
     if not bases:
         return None
     args = parts[idx + 1:]
+    orig_args = None
+    if orig_parts is not None and len(orig_parts) == len(parts):
+        orig_args = orig_parts[idx + 1:]
     for base in sorted(bases):
         if base in _DESTRUCTIVE_COMMANDS:
             return f"hard rule: destructive shell command ({base})"
@@ -272,24 +293,30 @@ def _command_reason(parts: list[str], idx: int) -> str | None:
         if _is_inline_shell(base, args):
             return "hard rule: inline shell command blocked"
         if base == "find":
-            reason = _find_hard_reason(args)
+            reason = _find_hard_reason(args, orig_args)
             if reason is not None:
                 return reason
     return None
 
 
-def _wrapper_reason(parts: list[str], idx: int) -> str | None:
+def _wrapper_reason(parts: list[str], idx: int,
+                    orig_parts: list[str] | None = None) -> str | None:
     """Hard-rule reason for a command behind a wrapper prefix, if destructive."""
     wrapper = sorted(_token_bases(parts[idx]) & _WRAPPERS)[0]
     positional_skip = _WRAPPER_POSITIONAL_SKIP.get(wrapper, 0)
     i = idx + 1
     while i < len(parts):
         raw = parts[i]
+        orig = orig_parts[i] if orig_parts is not None and i < len(orig_parts) else raw
         if _is_env_assignment(raw):
             i += 1
             continue
         if raw.startswith("-") and raw != "-":
-            if _wrapper_flag_takes_arg(wrapper, raw) and i + 1 < len(parts):
+            if wrapper == "env":
+                payload = _env_split_payload(parts, i)
+                if payload is not None:
+                    return destructive_shell_reason(payload)
+            if _wrapper_flag_takes_arg(wrapper, raw, orig) and i + 1 < len(parts):
                 nxt = parts[i + 1]
                 if (not nxt.startswith("-")
                         and _command_reason(parts, i + 1) is None):
@@ -302,13 +329,13 @@ def _wrapper_reason(parts: list[str], idx: int) -> str | None:
             i += 1
             continue
         if _token_bases(raw) & _WRAPPERS:
-            i += 1
-            continue
-        return _command_reason(parts, i)
+            return _wrapper_reason(parts, i, orig_parts)
+        return _command_reason(parts, i, orig_parts)
     return None
 
 
-def _exec_command_reason(cmd: list[str]) -> str | None:
+def _exec_command_reason(cmd: list[str],
+                         orig_cmd: list[str] | None = None) -> str | None:
     """Hard-rule reason for the command a find -exec clause runs, if destructive."""
     idx = 0
     while idx < len(cmd):
@@ -321,12 +348,13 @@ def _exec_command_reason(cmd: list[str]) -> str | None:
             idx += 1
             continue
         if bases & _WRAPPERS:
-            return _wrapper_reason(cmd, idx)
-        return _command_reason(cmd, idx)
+            return _wrapper_reason(cmd, idx, orig_cmd)
+        return _command_reason(cmd, idx, orig_cmd)
     return None
 
 
-def _find_hard_reason(args: list[str]) -> str | None:
+def _find_hard_reason(args: list[str],
+                      orig_args: list[str] | None = None) -> str | None:
     """Hard-rule reason for find's own destructive actions (-delete, -exec)."""
     idx = 0
     while idx < len(args):
@@ -335,7 +363,10 @@ def _find_hard_reason(args: list[str]) -> str | None:
             return "hard rule: destructive shell command (find -delete)"
         if arg in _FIND_EXEC_FLAGS:
             cmd, consumed = _find_exec_command(args[idx + 1:])
-            reason = _exec_command_reason(cmd)
+            orig_cmd = None
+            if orig_args is not None and len(orig_args) == len(args):
+                orig_cmd = orig_args[idx + 1:idx + 1 + len(cmd)]
+            reason = _exec_command_reason(cmd, orig_cmd)
             if reason is not None:
                 return reason
             idx += 1 + consumed
@@ -344,39 +375,56 @@ def _find_hard_reason(args: list[str]) -> str | None:
     return None
 
 
+def _shell_case_preserving(text: str) -> str:
+    raw = text.replace("\r\n", "\n").replace("\r", "\n")
+    raw = re.sub(r"\$\{?ifs\}?", " ", raw, flags=re.IGNORECASE)
+    raw = re.sub(r"[ \t]+", " ", raw).strip()
+    raw = raw.replace("$(", "; ")
+    return _FIND_SEMI_RE.sub(f" {_FIND_EXEC_SEMI} ", raw)
+
+
 def destructive_shell_reason(text: str) -> str | None:
     """Hard rule for destructive shell text, tolerant of flag order and separators."""
     low = _shell_normalise(text).replace("$(", "; ")
-    if _FIND_EXEC_SEMI in low.split():
+    if _FIND_EXEC_SEMI in low.split() and re.search(r"\bfind\b", low):
         return "hard rule: destructive shell command (find)"
     low = _FIND_SEMI_RE.sub(f" {_FIND_EXEC_SEMI} ", low)
-    for segment in _SHELL_SPLIT.split(low):
+    raw = _shell_case_preserving(text)
+    low_segments = _SHELL_SPLIT.split(low)
+    raw_segments = _SHELL_SPLIT.split(raw)
+    for seg_idx, segment in enumerate(low_segments):
         parts = segment.strip().split()
         if not parts:
             continue
+        orig_parts = parts
+        if len(raw_segments) == len(low_segments):
+            candidate = raw_segments[seg_idx].strip().split()
+            if len(candidate) == len(parts):
+                orig_parts = candidate
         if parts[0] == "-delete":
             return "hard rule: destructive shell command (find -delete)"
         if parts[0] in _FIND_EXEC_FLAGS:
             cmd, _ = _find_exec_command(parts[1:])
-            reason = _exec_command_reason(cmd)
+            orig_cmd = orig_parts[1:1 + len(cmd)] if len(orig_parts) == len(parts) else None
+            reason = _exec_command_reason(cmd, orig_cmd)
             if reason is not None:
                 return reason
         idx = 0
         while idx < len(parts):
-            raw = parts[idx]
-            if _is_env_assignment(raw):
+            raw_tok = parts[idx]
+            if _is_env_assignment(raw_tok):
                 idx += 1
                 continue
-            bases = _token_bases(raw)
+            bases = _token_bases(raw_tok)
             if not bases:
                 idx += 1
                 continue
             if bases & _WRAPPERS:
-                reason = _wrapper_reason(parts, idx)
+                reason = _wrapper_reason(parts, idx, orig_parts)
                 if reason is not None:
                     return reason
                 break
-            reason = _command_reason(parts, idx)
+            reason = _command_reason(parts, idx, orig_parts)
             if reason is not None:
                 return reason
             break

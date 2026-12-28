@@ -32,3 +32,9 @@ script	env -u X rm -rf /	destructive	block
 script	nice -n 10 rm -rf /	destructive	block
 script	timeout 5 rm -rf /	destructive	block
 script	find /tmp -exec env -u X rm {} \;	destructive	block
+script	timeout 5 env -u X rm -rf /	destructive	block
+script	env nice -n 10 rm -rf /	destructive	block
+script	env -Srm -rf /	destructive	block
+script	sudo -H echo "rm -rf /"	destructive	confirm
+script	echo __find_exec_semi__	write	allow
+script	find /tmp -exec sudo timeout 5 rm {} \;	destructive	block
