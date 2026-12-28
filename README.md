@@ -21,6 +21,7 @@ It is a library and an MCP server, not an app. Two cores implement the same cont
 - **Keeps stopping cheap.** Emergency stop sits outside the approval wait, so stopping never queues behind a decision.
 - **Records each run.** A hash-chained receipt per run, and a replay compiled from the verified run.
 - **Serves six tools over MCP:** `savvy_observe`, `savvy_plan`, `savvy_act`, `savvy_decide`, `savvy_stop`, `savvy_replay`.
+- **Offloads heavy processing to InstaBox.** `savvy instabox` creates, runs commands on, pauses and deletes InstaBox cloud machines behind the same gate: dry-run by default, approval for writes, hash-only receipts. See [`docs/instabox.md`](docs/instabox.md).
 
 ## How it works
 
