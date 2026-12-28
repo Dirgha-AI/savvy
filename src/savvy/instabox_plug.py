@@ -65,11 +65,7 @@ class InstaboxPlugOutcome:
     reason_code: str = ""
     receipt_hash: str = ""
     result: InstaboxResponse | None = None
-
-    @property
-    def dispatched(self) -> bool:
-        """True only when a request actually reached the transport."""
-        return self.result is not None
+    dispatched: bool = False
 
 
 def _request_hash(operation: str, machine: str, params: Mapping[str, Any]) -> str:
@@ -165,11 +161,12 @@ class InstaboxPlug:
                 return self._finish("blocked", op, machine, mutating=True,
                                     reason_code="invalid_name",
                                     reason="name must be a non-empty string")
-        if mutating and not approved:
+        needs_approval = mutating or decision is GateDecision.CONFIRM
+        if needs_approval and not approved:
             return self._finish(
-                "needs_approval", op, machine, mutating=True,
+                "needs_approval", op, machine, mutating=mutating,
                 reason_code="approval_required",
-                reason="mutating operation: pass approved=True after human approval")
+                reason="operation needs approval: pass approved=True after human approval")
 
         request_hash = _request_hash(op, machine, values)
         if self.mode is ActuationMode.DRY_RUN:
@@ -200,12 +197,12 @@ class InstaboxPlug:
             return self._finish("unavailable", op, machine, mutating=mutating,
                                 reason_code="auth_denied",
                                 reason="service rejected the API key",
-                                request_hash=request_hash)
+                                request_hash=request_hash, dispatched=True)
         except (InstaboxTimeout, InstaboxUnreachable) as exc:
             self._mark_unavailable()
             return self._finish("unavailable", op, machine, mutating=mutating,
                                 reason_code=exc.code, reason="service unavailable",
-                                request_hash=request_hash)
+                                request_hash=request_hash, dispatched=True)
         except InstaboxValidationError as exc:
             return self._finish("blocked", op, machine, mutating=mutating,
                                 reason_code=exc.code, reason=str(exc),
@@ -213,10 +210,11 @@ class InstaboxPlug:
         except InstaboxError as exc:
             return self._finish("blocked", op, machine, mutating=mutating,
                                 reason_code=exc.code, reason=str(exc),
-                                request_hash=request_hash)
+                                request_hash=request_hash, dispatched=True)
         dispatch = time.perf_counter() - started
         if not result.ok:
             if result.status_code >= 500:
+                self._mark_unavailable()
                 return self._finish("unavailable", op, machine, mutating=mutating,
                                     reason_code="upstream_error",
                                     reason=f"upstream returned HTTP {result.status_code}",
@@ -244,6 +242,9 @@ class InstaboxPlug:
         if self.client is None:
             return {"ok": False, "reason_code": "no_transport",
                     "reason": "no InstaBox transport configured", "state": ""}
+        if self._cooling_down():
+            return {"ok": False, "reason_code": "cooldown",
+                    "reason": "service unavailable; cooling down", "state": ""}
         try:
             wait_timeout = _bounded_wait(timeout_s, "timeout_s", MAX_WAIT_S)
             interval = _bounded_wait(interval_s, "interval_s", MAX_WAIT_S)
@@ -264,11 +265,18 @@ class InstaboxPlug:
             try:
                 response = self.client.get_machine(machine, timeout_s=min(remaining, MAX_TIMEOUT_S))
             except InstaboxTimeout:
+                self._mark_unavailable()
                 return timed_out()
+            except (InstaboxAuthError, InstaboxUnreachable) as exc:
+                self._mark_unavailable()
+                return {"ok": False, "reason_code": exc.code, "reason": str(exc),
+                        "state": last_state}
             except InstaboxError as exc:
                 return {"ok": False, "reason_code": exc.code, "reason": str(exc),
                         "state": last_state}
             if not response.ok:
+                if response.status_code >= 500:
+                    self._mark_unavailable()
                 code = "upstream_error" if response.status_code >= 500 else "upstream_rejected"
                 return {"ok": False, "reason_code": code,
                         "reason": f"upstream returned HTTP {response.status_code}",
@@ -321,7 +329,7 @@ class InstaboxPlug:
     def _finish(self, status: str, operation: str, machine: str, *,
                 mutating: bool = False, reason: str = "", reason_code: str = "",
                 request_hash: str = "", result: InstaboxResponse | None = None,
-                dispatch: float = 0.0) -> InstaboxPlugOutcome:
+                dispatch: float = 0.0, dispatched: bool = False) -> InstaboxPlugOutcome:
         receipt_hash = ""
         if self.receipts is not None:
             payload = {
@@ -340,7 +348,8 @@ class InstaboxPlug:
         return InstaboxPlugOutcome(
             status=status, operation=operation, machine=machine,
             mutating=bool(mutating), reason=reason, reason_code=reason_code,
-            receipt_hash=receipt_hash, result=result)
+            receipt_hash=receipt_hash, result=result,
+            dispatched=bool(dispatched or result is not None))
 
     # -- lifecycle ---------------------------------------------------------
     def close(self) -> None:
