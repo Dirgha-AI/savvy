@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Precondition and state checks in the native loop** (`savvy.preconditions`,
+  `PreconditionChecker`): `empty_type`, `disabled_target`, `type_without_focus`,
+  `repeat_noop` and `repeat_action` checks run before dispatch, block with a
+  model hint and a `native.precondition_blocked` receipt, and are bounded by
+  `max_reflections` (terminal status `precondition_blocked`). `NativeLoop`
+  gains `preconditions=` / `precondition_checker=`, `StepRecord.precondition`
+  and `RunResult.precondition_blocks`; `savvy run` gains `--no-preconditions`.
+
 ## [0.2.1] - 2026-12-28
 
 ### Added
