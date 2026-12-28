@@ -231,6 +231,39 @@ class CliTests(unittest.TestCase):
         self.assertEqual(payload["status"], "blocked")
         self.assertEqual(payload["reason_code"], "gate_block")
         self.assertEqual(transport.calls, [])
+        self.assertTrue(payload["receipt_hash"])
+        receipts = Path(self._home.name) / "instabox" / "receipts.jsonl"
+        self.assertTrue(receipts.exists())
+
+    def test_live_offload_validates_timeout_before_any_mutation(self):
+        transport = FakeTransport()
+        self._patch_plug(transport)
+        code, payload = self._run(["offload", "heavy", "--create", "--live", "--approved",
+                                   "--timeout", "0", "--", "echo", "hi"])
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["status"], "blocked")
+        self.assertEqual(payload["reason_code"], "validation")
+        self.assertEqual(transport.calls, [])
+
+    def test_live_offload_validates_wait_timeout_before_any_mutation(self):
+        transport = FakeTransport()
+        self._patch_plug(transport)
+        code, payload = self._run(["offload", "heavy", "--create", "--live", "--approved",
+                                   "--wait-timeout", "-1", "--", "echo", "hi"])
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["status"], "blocked")
+        self.assertEqual(payload["reason_code"], "validation")
+        self.assertEqual(transport.calls, [])
+        self.assertTrue(payload["receipt_hash"])
+
+    def test_live_offload_without_approval_writes_a_receipt(self):
+        transport = FakeTransport()
+        self._patch_plug(transport)
+        code, payload = self._run(["offload", "heavy", "--create", "--live", "--", "echo", "hi"])
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["status"], "needs_approval")
+        self.assertEqual(transport.calls, [])
+        self.assertTrue(payload["receipt_hash"])
 
     def test_offload_create_fails_closed_on_malformed_machine_entries(self):
         transport = FakeTransport(routes={

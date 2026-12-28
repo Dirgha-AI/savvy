@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 from pathlib import Path
@@ -27,7 +28,7 @@ from typing import Any
 
 from .gate import ActuationMode
 from .instabox import DEFAULT_BASE_URL
-from .instabox_plug import InstaboxPlug, InstaboxPlugOutcome
+from .instabox_plug import MAX_WAIT_S, InstaboxPlug, InstaboxPlugOutcome
 from .receipts import ReceiptLog
 
 
@@ -168,10 +169,17 @@ def _machine_id_from(outcome: InstaboxPlugOutcome) -> str:
 
 
 def _preflight(args: argparse.Namespace, params: dict[str, Any]) -> InstaboxPlugOutcome:
-    """Gate and approval check for the exec step, without dispatching."""
+    """Gate, validation and approval check for the exec step, without dispatching."""
     probe = InstaboxPlug(base_url=args.base_url or DEFAULT_BASE_URL, mode=ActuationMode.DRY_RUN,
-                         unavailable_cooldown_s=0)
+                         receipts=ReceiptLog(_receipts_path(args)), unavailable_cooldown_s=0)
     return probe.act("exec", machine="m_planned", params=params, approved=args.approved)
+
+
+def _validate_offload_args(args: argparse.Namespace) -> str | None:
+    wait = args.wait_timeout
+    if not math.isfinite(wait) or not 0 <= wait <= MAX_WAIT_S:
+        return f"--wait-timeout must be finite and in [0, {MAX_WAIT_S}], got {wait}"
+    return None
 
 
 def _cmd_offload(args: argparse.Namespace) -> int:
@@ -207,9 +215,16 @@ def _cmd_offload(args: argparse.Namespace) -> int:
             _print(payload)
             return 0 if ok else 1
         checked = _preflight(args, params)
+        problem = _validate_offload_args(args)
+        if problem is not None:
+            _print({"status": "blocked", "operation": "offload", "machine": args.name,
+                    "reason_code": "validation", "reason": problem,
+                    "receipt_hash": checked.receipt_hash})
+            return 1
         if checked.status != "dry_run":
             _print({"status": checked.status, "operation": "offload", "machine": args.name,
-                    "reason_code": checked.reason_code, "reason": checked.reason})
+                    "reason_code": checked.reason_code, "reason": checked.reason,
+                    "receipt_hash": checked.receipt_hash})
             return 1
         listed = plug.act("list")
         if listed.status != "executed":
