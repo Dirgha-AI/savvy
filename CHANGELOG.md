@@ -550,6 +550,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Auto-merge rail post-merge fixes (SANC-425).** `auto-merge.yml` now dispatches `ci-heavy.yml` on `main` after an auto-merged pull request lands, because a merge made with the workflow token does not trigger `push` workflows. `ci-heavy.yml`'s `open-regression-issue` job now fires on cancelled jobs and on dispatch and schedule runs on `main`, not only `push`. `setup-auto-merge.sh` no longer touches branch protection and points to `scripts/setup-branch-protection.sh` in `Dirgha-AI/.github`. `ci-heavy.yml` no longer cancels an in-flight heavy run on a new push, and the Python job timeout is 30 minutes so a slow macOS runner queue does not cancel it.
+
 ### Added
 
 - Cross-platform accessibility adapter layer (`savvy.a11y`): canonical observe-only tree
