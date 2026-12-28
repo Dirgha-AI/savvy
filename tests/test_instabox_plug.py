@@ -228,6 +228,44 @@ class PlugTests(unittest.TestCase):
         plug = registry.create("sandbox", "instabox", FakeTransport())
         self.assertIsInstance(plug, InstaboxPlug)
 
+    def test_gate_confirm_on_a_read_requires_approval(self):
+        transport = FakeTransport()
+        plug = InstaboxPlug(transport, mode=ActuationMode.DRIVE)
+        outcome = plug.act("get", machine="m_delete")
+        self.assertEqual(outcome.status, "needs_approval")
+        self.assertEqual(outcome.reason_code, "approval_required")
+        self.assertEqual(transport.calls, [])
+        approved = plug.act("get", machine="m_delete", approved=True)
+        self.assertEqual(approved.status, "executed")
+
+    def test_dispatched_stays_true_when_the_transport_raises(self):
+        plug = InstaboxPlug(FakeTransport(error=InstaboxTimeout("slow")), mode=ActuationMode.DRIVE,
+                            unavailable_cooldown_s=0)
+        outcome = plug.act("list")
+        self.assertEqual(outcome.status, "unavailable")
+        self.assertTrue(outcome.dispatched)
+        self.assertIsNone(outcome.result)
+
+    def test_upstream_5xx_marks_unavailable_and_cools_down(self):
+        transport = FakeTransport(response=json_response(500, {"error": {"code": "server_error"}}))
+        plug = InstaboxPlug(transport, mode=ActuationMode.DRIVE, unavailable_cooldown_s=30,
+                            clock=lambda: 100.0)
+        first = plug.act("list")
+        self.assertEqual(first.status, "unavailable")
+        second = plug.act("list")
+        self.assertEqual(second.reason_code, "cooldown")
+        self.assertEqual(len(transport.calls), 1)
+
+    def test_wait_ready_respects_the_cooldown(self):
+        transport = FakeTransport(error=InstaboxAuthError("bad key"))
+        plug = InstaboxPlug(transport, mode=ActuationMode.DRIVE, unavailable_cooldown_s=30,
+                            clock=lambda: 100.0)
+        plug.act("list")
+        result = plug.wait_ready("m_new1", timeout_s=30, interval_s=0, sleep=lambda _: None)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason_code"], "cooldown")
+        self.assertEqual(len(transport.calls), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
