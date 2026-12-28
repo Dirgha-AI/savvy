@@ -51,7 +51,7 @@ class HandleRequestTests(unittest.TestCase):
         self.assertIn('"id":1', r)
         self.assertIn('"protocolVersion":"2024-11-05"', r)
         self.assertIn('"capabilities":{"tools":{}}', r)
-        self.assertIn(f'"serverInfo":{{"name":"savvy","version":"0.2.0"}}', r)
+        self.assertIn(f'"serverInfo":{{"name":"savvy","version":"0.2.1"}}', r)
 
     def test_tools_list_has_seven_tools(self):
         r = handle_request('{"jsonrpc":"2.0","id":"L","method":"tools/list"}')

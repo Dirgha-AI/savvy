@@ -73,6 +73,29 @@ jobs:
         with:
           name: dist
           path: dist/
+      - name: Check version is not already on PyPI
+        run: |
+          python3 - <<'PY'
+          import glob, json, sys, urllib.error, urllib.request, zipfile
+          wheel = glob.glob("dist/*.whl")[0]
+          with zipfile.ZipFile(wheel) as archive:
+              metadata = next(name for name in archive.namelist() if name.endswith(".dist-info/METADATA"))
+              version = next(
+                  line.split(": ", 1)[1].strip()
+                  for line in archive.read(metadata).decode().splitlines()
+                  if line.startswith("Version: ")
+              )
+          try:
+              with urllib.request.urlopen("https://pypi.org/pypi/dirgha-savvy/json", timeout=30) as response:
+                  releases = json.load(response).get("releases", {})
+          except urllib.error.HTTPError as exc:
+              if exc.code != 404:
+                  raise
+              releases = {}
+          if version in releases:
+              sys.exit(f"dirgha-savvy {version} is already on PyPI; bump the version before publishing")
+          print(f"dirgha-savvy {version} is not on PyPI yet (existing: {', '.join(sorted(releases))})")
+          PY
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: dist/

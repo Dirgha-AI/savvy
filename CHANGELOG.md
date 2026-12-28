@@ -5,13 +5,76 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-28
+
+### Added
+- **TwinSight folded in as `savvy-twinsight` (`packages/savvy-twinsight/`).** Counterfactual
+  paired-render UI evaluation engine with the `twinsight` CLI, the `savvy evaluate-pair`
+  facade, per-file SHA-256 dataset manifest, integer-only `EVALUATION_VERDICT` emitter, and a
+  Savvy CI regression gate (37 synthetic checks, 28 live replay checks, negative fixture).
+  Tests: `tests/test_evaluate_pair.py` and `packages/savvy-twinsight/tests/`.
+- **Native VLM action protocol and governed multi-step loop** (`savvy.native_loop`,
+  `savvy run`): full native action-space parity with `pyautogui` interop, model profiles
+  (`indeed-ui-8b` default 8B grounder, `qwen3-vl-4b` laptop fallback, expanded UI-TARS
+  profiles), adaptive two-pass zoom and click verifier, Best-of-N inference-time scaling, SDK
+  parity (status enum, events, abort, timing, operator adapter), task completion verification,
+  trajectory export/import, and memory recall and write-back.
+- **Live multi-step GUI task benchmark** (`benchmarks/gui_tasks/`): 40 deterministic tasks
+  across four local web apps, plus the 3-step state-aware GUI agent loop (`--loop state`,
+  default) with DOM-probe preconditions, no-op click recovery and target overlay HUD.
+- **Approval-over-MCP** (`savvy.mcp_approval`, `savvy_approval` tool) with action-hash
+  binding, and approval state in the Rust core.
+- **Computer-use task surface**: durable task/approval persistence, task API and CLI verbs,
+  actuator-backed task adapter, browser executor plug with accessibility-tree fast path,
+  content-addressed artifacts, `CdpTransport` page actions, multi-target parallel sessions,
+  deterministic instruction-match verifier, local/offline profile (`savvy local`), code-mode
+  runtime surface (`savvy code`), and evidence-gated completion verification.
+- **Platform and integration**: cross-platform accessibility adapter layer and conformance
+  suite, NOCA-compatible controllers and trace import, phone executor plugs (Android ADB, iOS
+  WDA), code dictation, deterministic prompt-injection and bot-block judge, offline voice
+  loop, benchmark harness, desktop executor plug, stdlib-only overlay/HUD, signed receipt v1
+  (RFC 8785 JCS + Ed25519), anchor hook, deterministic replay engine and 50-trace golden
+  corpus, and the optional blood-browser backend launcher.
+- **Supply chain**: offline licence/SBOM audit gate, CycloneDX SBOM, `NOTICE` attributions,
+  offline license/linkage scan, and the org drift-gate workflow.
+- **Docs and paper**: README finalized from the 23 Dec content pack with the refreshed
+  banner; paper PDF/HTML refreshed (Figures 1-5, Zenodo DOI 10.5281/zenodo.25416440,
+  role-based approval wording, superseded audit snapshots unpublished).
+
+### Changed
+- **Gate tuning from the 150-task OSWorld-Verified Gate ON/OFF matrix**: `sudo` is a confirm
+  surface (destructive commands under `sudo` stay hard-blocked), key-name presses (`delete`,
+  `ctrl delete`) are write/allow, `chrome://settings` is allowed while other `chrome://`
+  hosts stay blocked, and benign `find -exec` clauses confirm while `find -delete` and
+  destructive `-exec` stay hard-blocked.
+- **GitHub Actions pinned to commit SHAs**; `publish-pypi.yml` moves
+  `actions/download-artifact` off the vulnerable v4 commit and checks the version is not
+  already on PyPI before uploading.
+- macOS AX acceptance and Linux AT-SPI acceptance made robust on hosted runners; Windows CI
+  teardown and browser-extension test determinism fixes.
+
+### Fixed
+- Windows durable task store no longer leaks SQLite file handles; remaining Windows Python
+  matrix failures cleared.
+- Browser executor and extension tests no longer race their fake peers under CPU contention.
+
+### Security
+- Fail-closed egress domain guard (`savvy.egress`) wired into browser navigation; signed
+  action receipts (`savvy.action_receipts`); secret vault indirection and redaction;
+  before-click identity gate and mandatory write read-back; gate hardening (S8) with a
+  146-case red-team corpus; embodied robot actions classified as write with unknown embodied
+  verbs failing closed; opt-in OS input adapters (`savvy.input_adapters`); reconciliation WAL
+  dispatch.
+
 ## [Unreleased] - 2026-12-20
 
 ### Added
 - **InstaBox offload integration (`savvy.instabox`, `savvy instabox`, `sandbox/instabox` plug).** Clean-room client for the InstaBox REST API (`https://api.instabox.sh`, `X-API-Key` auth): list/get/create machines, run a command (`cmd` or `argv`), suspend/resume/stop/start, delete (`X-Confirm-Delete`), usage, operations. Injectable transport (`UrllibInstaboxTransport`, redirects refused so the key never leaves the origin, per-request read deadline for long execs), typed fail-closed errors, gate-first `InstaboxPlug` (dry-run default, approval for mutating operations, command classified by the gate, non-2xx never reported as executed, bounded `wait_ready`, hash-only receipts) and `savvy instabox machines|get|usage|create|exec|suspend|resume|stop|start|delete|offload` CLI (`offload` uses the create `machineId`, starts/resumes and waits for `running` before exec). Docs: `docs/instabox.md`. Tests: `tests/test_instabox.py`.
+- **Autonomous auto-merge rail (SANC-425).** `.github/workflows/ci-fast.yml` is the blocking pull-request gate (`lint`, `unit`, `drift`, `secret-scan`, `review-guard`; target under five minutes) and `.github/workflows/ci-heavy.yml` replaces `ci.yml` as the post-merge heavy suite (Python on Ubuntu/Windows/macOS, TwinSight, counterfactual gate, release dry-run) with an `open-regression-issue` job that files a P0 `post-merge-regression` issue on failure. `.github/workflows/auto-merge.yml` runs `scripts/auto-merge-guard.mjs` (founder-gate paths, version bumps, blast radius over 15 files or 800 LOC, declared-scope and tests-added checks), applies `risk:*`/`founder-gate` labels, enables `gh pr merge --auto --squash --delete-branch` when `ci-fast` and the `river-review` status pass, and bounces failures with the exact log tail (max 3 attempts, then `needs-human`). `scripts/secret-scan.mjs` scans added diff lines; `scripts/setup-auto-merge.sh` is the idempotent repo setup; `scripts/post-merge-heavy.sh` triggers the heavy suite or an InstaBox run; `docs/auto-merge.md` documents the rail; `.github/CODEOWNERS` lists founder-gate paths only.
 - **TwinSight folded in as `savvy-twinsight` (`packages/savvy-twinsight/`).** Counterfactual paired-render UI evaluation engine with the `twinsight` CLI preserved and a new `savvy evaluate-pair` facade that scores one pair and emits bounded evidence; per-file SHA-256 dataset manifest and `twinsight verify-manifest`; integer-only `EVALUATION_VERDICT` emitter for Lokahi's witness adapter; `uv.lock` and a digest-pinned Playwright base image. Savvy CI gains a `twinsight` job (Python 3.11 + 3.12 matrix, unit tests, manifest verification, Harbor pilot checks) and a `gate` job running the 37 synthetic checks, the 28 live replay checks and a committed negative fixture that must exit 1. The Python 3.11 f-string failure in `gate.py` is fixed; `certify.PRODUCT` is `savvy-twinsight`; `cryptography` is declared in the `sign` extra; the local credential-store fallback and the committed demo audit key are removed; README/SUBMISSION/ENTERPRISE_READINESS claim drift is reconciled. Tests: `tests/test_evaluate_pair.py` and `packages/savvy-twinsight/tests/` (275 passing, 6 browser-dependent skips without a browser).
 
 ### Changed
+- **Original Savvy banner restored.** `docs/assets/savvy-banner.png` and the README alt text return to the pre-27-December versions; the parchment-style refresh from #45 is reverted.
 - **Gate tuning from the 150-task OSWorld-Verified Gate ON/OFF matrix: four false-refusal rules narrowed without opening a bypass.** `sudo` is now a confirm surface (privilege escalation a human can approve) instead of a hard block, while destructive commands under `sudo` (`sudo rm -rf /`, `sudo -u root rm -rf /`, `sudo -H rm -rf /`, `sudo -Hu root rm -rf /`, `sudo shutdown now`, `sudo bash -c ...`, `sudo find ... -delete`) stay hard-blocked via wrapper-aware shell parsing that also handles value-taking wrapper flags (`env -u`, `nice -n`, `xargs -I`, `timeout`), nested wrappers, `env -S` split strings and case-sensitive sudo short flags (`sudo -H` does not consume the command). `find -exec`/`-execdir`/`-ok`/`-okdir` clauses whose executed command is benign (`find ... -exec ls -ld {} \;`) now require confirmation instead of hard-blocking; `find -delete`, destructive `-exec` commands, multiple clauses, quoted `';'` terminators, wrappers and shell interpreters stay hard-blocked. Key-press actions (`press`, `key`, `hold`, `release`) whose text is only key names (`delete`, `ctrl delete`) are write/allow rather than confirm surfaces, while prose labels (`delete file`) still confirm. The domain guard allows the browser's own `chrome://settings` page (host `settings`, no port, no `..` path segments) and keeps every other `chrome://` URL blocked. Mirrored in the Rust gate with shared cross-core fixture rows; tests in `tests/test_gate_hardening.py`, `tests/test_adversarial_gate.py`, `tests/test_gate_embodied.py`, `tests/fixtures/gate_embodied.tsv`, `rust/src/gate.rs`; golden traces 018/019/046 updated for the new `sudo rm -rf /` block reason.
 
 ### Fixed

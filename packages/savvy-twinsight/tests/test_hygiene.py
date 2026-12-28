@@ -37,7 +37,7 @@ def test_pyproject_declares_distribution_extras_and_signing():
 def test_claim_drift_is_reconciled():
     readme = (PACKAGE / "README.md").read_text(encoding="utf-8")
     assert "CI_Gate-37_Offline" not in readme
-    assert "actions/workflows/ci.yml/badge.svg" in readme
+    assert "actions/workflows/ci-fast.yml/badge.svg" in readme
     submission = (PACKAGE / "SUBMISSION.md").read_text(encoding="utf-8")
     assert "246 passing" not in submission
     enterprise = (PACKAGE / "docs" / "ENTERPRISE_READINESS.md").read_text(encoding="utf-8")

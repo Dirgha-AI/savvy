@@ -123,7 +123,8 @@ alone before treating a failure as a regression.
 
 | Workflow | Runs |
 |---|---|
-| `.github/workflows/ci.yml` | `cargo test --locked`, `cargo build --release`, Python unittest on Ubuntu/Windows/macOS, `cargo clippy -D warnings`, a secret grep, `scripts/license_scan.py`, and a release dry-run artifact upload |
+| `.github/workflows/ci-fast.yml` | Blocking pull-request gate: `cargo clippy -D warnings`, Python compile check, `cargo test --locked`, Python unittest on Ubuntu, licence audit, benchmark regression gate, version truth, `scripts/license_scan.py`, the diff secret scan and the review guard |
+| `.github/workflows/ci-heavy.yml` | Post-merge heavy suite on `main`, nightly and dispatch: Python unittest on Ubuntu/Windows/macOS, TwinSight 3.11/3.12, the counterfactual gate, the release dry-run artifact and the P0 post-merge regression issue |
 | `.github/workflows/acceptance-linux.yml` | Headless Linux AT-SPI acceptance with Xvfb, D-Bus and a GTK fixture; uploads the dump and smoke log as the `atspi-live-dump` artifact |
 | `.github/workflows/acceptance-macos.yml` | Live macOS AX acceptance against TextEdit; uploads the dump and smoke log as the `ax-live-dump` artifact |
 | `.github/workflows/publish-pypi.yml` | Build sdist + wheel, `twine check`, and publish to PyPI through trusted publishing on a GitHub release |
