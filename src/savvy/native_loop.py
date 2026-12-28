@@ -601,6 +601,7 @@ class NativeLoop:
         history: list[StepRecord] = []
         reflections = 0
         precondition_blocks = 0
+        self.precondition_checker.reset()
         status = "step_budget_exhausted"
         reason = ""
         final_text = ""

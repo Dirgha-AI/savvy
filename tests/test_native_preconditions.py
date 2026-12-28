@@ -248,6 +248,28 @@ class NativeLoopPreconditionTests(unittest.TestCase):
         self.assertEqual(result.steps[1].precondition, "repeat_noop")
         self.assertEqual(len(actuator.calls), 1)
 
+    def test_checker_state_resets_between_runs(self):
+        actuator = FakeActuator()
+        observer = StaticObserver(frame=PNG)
+        transport = ScriptedTransport([
+            click_reply(500, 500),
+            "Action: finished(content='ok')",
+            click_reply(500, 500),
+            "Action: finished(content='ok')",
+        ])
+        loop = NativeLoop(receipts=self.receipts, transport=transport,
+                          model="indeed-ui-8b", observer=observer,
+                          mode="live", actuator=actuator, max_reflections=2)
+        first = loop.run("click the button")
+        self.assertEqual(first.status, "done")
+        self.assertEqual(first.precondition_blocks, 0)
+        self.assertEqual(len(loop.precondition_checker.noop_clicks), 1)
+        second = loop.run("click the button again")
+        self.assertEqual(second.status, "done")
+        self.assertEqual(second.precondition_blocks, 0)
+        self.assertEqual([s.status for s in second.steps], ["executed", "done"])
+        self.assertEqual(len(actuator.calls), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

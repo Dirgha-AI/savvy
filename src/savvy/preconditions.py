@@ -90,6 +90,12 @@ class PreconditionChecker:
         self._pending_click: tuple[float, float, str] | None = None
         self._pending_frame_sha = ""
 
+    def reset(self) -> None:
+        """Clear run-scoped state so a reused loop starts each run clean."""
+        self.noop_clicks.clear()
+        self._pending_click = None
+        self._pending_frame_sha = ""
+
     def note_observation(self, frame_sha256: str) -> None:
         """Record whether the previous click changed the screen (live only)."""
         if self._pending_click is not None and frame_sha256 and self._pending_frame_sha:
