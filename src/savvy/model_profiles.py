@@ -29,7 +29,9 @@ Sources for the recorded facts (checked 2026-12-27):
 """
 from __future__ import annotations
 
+import os
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 _ARK_ENDPOINT = "https://ark.cn-beijing.volces.com/api/v3"
@@ -277,6 +279,18 @@ def profile_ids() -> tuple[str, ...]:
 
 DEFAULT_PROFILE_ID = "indeed-ui-8b"
 LAPTOP_FALLBACK_PROFILE_ID = "qwen3-vl-4b"
+GROUNDER_MODEL_ENV = "SAVVY_GROUNDER_MODEL"
+
+_GROUNDER_SENTINELS = {
+    "default": DEFAULT_PROFILE_ID,
+    "8b": DEFAULT_PROFILE_ID,
+    "indeed-ui-8b": DEFAULT_PROFILE_ID,
+    "laptop": LAPTOP_FALLBACK_PROFILE_ID,
+    "laptop-fallback": LAPTOP_FALLBACK_PROFILE_ID,
+    "fallback": LAPTOP_FALLBACK_PROFILE_ID,
+    "4b": LAPTOP_FALLBACK_PROFILE_ID,
+    "qwen3-vl-4b": LAPTOP_FALLBACK_PROFILE_ID,
+}
 
 
 def default_profile() -> ModelProfile:
@@ -287,6 +301,39 @@ def default_profile() -> ModelProfile:
 def laptop_fallback_profile() -> ModelProfile:
     """The 4B profile for laptops and CPU-only machines."""
     return _BY_ID[LAPTOP_FALLBACK_PROFILE_ID]
+
+
+def resolve_grounder_model(value: str | None = None,
+                           env: Mapping[str, str] | None = None) -> str:
+    """Resolve the grounder model: explicit value, then env, then default.
+
+    ``value`` is the CLI ``--model`` override. When it is absent, the
+    ``SAVVY_GROUNDER_MODEL`` environment variable is read. Sentinels
+    ``default``/``8b`` resolve to Indeed-UI-8B and
+    ``laptop``/``laptop-fallback``/``fallback``/``4b`` resolve to
+    Qwen3-VL-4B; any other id is returned unchanged so an operator can point
+    at a custom OpenAI-compatible model.
+    """
+    source = value if value is not None and str(value).strip() else None
+    if source is None:
+        environ = os.environ if env is None else env
+        raw = environ.get(GROUNDER_MODEL_ENV, "")
+        source = raw if str(raw).strip() else None
+    if source is None:
+        return DEFAULT_PROFILE_ID
+    key = str(source).strip()
+    return _GROUNDER_SENTINELS.get(key.casefold(), key)
+
+
+def grounder_model_source(value: str | None = None,
+                          env: Mapping[str, str] | None = None) -> str:
+    """Where the resolved grounder model came from: cli, env or default."""
+    if value is not None and str(value).strip():
+        return "cli"
+    environ = os.environ if env is None else env
+    if str(environ.get(GROUNDER_MODEL_ENV, "")).strip():
+        return "env"
+    return "default"
 
 
 def get_profile(model_id: str) -> ModelProfile:

@@ -45,6 +45,7 @@ savvy models show UI-TARS-1.5-7B --json   # resolves to ui-tars-1.5-7b
 savvy models serve ui-tars-1.5-7b --json  # serving recipe (default runtime)
 savvy models serve ui-tars-1.5-7b --runtime llama.cpp
 savvy models serve doubao-1.5-ui-tars --json
+savvy models default --json               # default grounder + env override
 ```
 
 ### Default 8B profile and laptop fallback
@@ -75,6 +76,43 @@ savvy run --instruction "Click Save" --base-url http://127.0.0.1:8000/v1 \
 multi-step loop. Indeed-UI-8B is a grounding model (it returns a point, not a
 JSON action), so a multi-step JSON-action harness needs an output adapter.
 The ModelScope card declares no licence; confirm terms before redistribution.
+
+### Swapping the grounder model
+
+The grounder is configuration, not code: `savvy run` and `savvy parse --native`
+resolve the model in this order (highest first):
+
+1. `--model <id>` on the command line;
+2. the `SAVVY_GROUNDER_MODEL` environment variable;
+3. the default, `indeed-ui-8b`.
+
+Sentinels resolve to the two supported profiles: `default` / `8b` /
+`indeed-ui-8b` select Indeed-UI-8B (the 8B default); `laptop` /
+`laptop-fallback` / `fallback` / `4b` / `qwen3-vl-4b` select Qwen3-VL-4B (the
+4B laptop/CPU fallback). Any other id is passed through unchanged so an
+operator can point at a custom OpenAI-compatible model; unknown ids resolve to
+the `generic` profile for coordinate and prompt handling.
+
+```bash
+# Default: Indeed-UI-8B
+savvy run --instruction "Click Save" --base-url http://127.0.0.1:8000/v1
+
+# Laptop fallback: Qwen3-VL-4B via llama.cpp
+SAVVY_GROUNDER_MODEL=laptop-fallback \
+  savvy run --instruction "Click Save" --base-url http://127.0.0.1:8080/v1
+
+# Explicit override for one run
+savvy run --instruction "Click Save" --base-url http://127.0.0.1:8000/v1 \
+  --model ui-tars-1.5-7b
+
+# Inspect the resolved model and its source (cli | env | default)
+savvy models default --json
+```
+
+`SavvyConfig.grounder_model` (from `SAVVY_GROUNDER_MODEL`) exposes the same
+setting to library and daemon callers; `redacted_repr()` prints the resolved
+model id. `resolve_grounder_model(value, env)` and
+`grounder_model_source(value, env)` are the pure helpers.
 
 ## 2. Serving recipes
 

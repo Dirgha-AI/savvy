@@ -7,13 +7,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from savvy.model_profiles import (  # noqa: E402
     DEFAULT_PROFILE_ID,
+    GROUNDER_MODEL_ENV,
     LAPTOP_FALLBACK_PROFILE_ID,
     ModelProfile,
     default_profile,
     get_profile,
+    grounder_model_source,
     laptop_fallback_profile,
     list_profiles,
     profile_ids,
+    resolve_grounder_model,
 )
 
 
@@ -84,6 +87,31 @@ class ModelProfileTests(unittest.TestCase):
         self.assertIn("Laptop fallback", laptop_fallback_profile().notes)
         self.assertIn("vllm", default_profile().serving)
         self.assertIn("llama.cpp", laptop_fallback_profile().serving)
+
+
+class GrounderModelResolutionTests(unittest.TestCase):
+    def test_default_when_no_value_or_env(self):
+        self.assertEqual(GROUNDER_MODEL_ENV, "SAVVY_GROUNDER_MODEL")
+        self.assertEqual(resolve_grounder_model(env={}), "indeed-ui-8b")
+        self.assertEqual(resolve_grounder_model("", env={}), "indeed-ui-8b")
+        self.assertEqual(resolve_grounder_model(None, env={}), "indeed-ui-8b")
+        self.assertEqual(grounder_model_source(None, env={}), "default")
+
+    def test_env_override_and_sentinels(self):
+        env = {GROUNDER_MODEL_ENV: "laptop-fallback"}
+        self.assertEqual(resolve_grounder_model(env=env), "qwen3-vl-4b")
+        self.assertEqual(grounder_model_source(env=env), "env")
+        for sentinel in ("laptop", "laptop-fallback", "fallback", "4b", "Qwen3-VL-4B"):
+            self.assertEqual(resolve_grounder_model(sentinel, env={}), "qwen3-vl-4b")
+        for sentinel in ("default", "8b", "indeed-ui-8b", "Indeed-UI-8B"):
+            self.assertEqual(resolve_grounder_model(sentinel, env={}), "indeed-ui-8b")
+
+    def test_cli_value_beats_env_and_custom_id_passes_through(self):
+        env = {GROUNDER_MODEL_ENV: "laptop-fallback"}
+        self.assertEqual(resolve_grounder_model("ui-tars-1.5-7b", env=env), "ui-tars-1.5-7b")
+        self.assertEqual(grounder_model_source("ui-tars-1.5-7b", env=env), "cli")
+        self.assertEqual(resolve_grounder_model("vendor/custom-7b", env={}), "vendor/custom-7b")
+        self.assertEqual(resolve_grounder_model("  ", env=env), "qwen3-vl-4b")
 
 
 if __name__ == "__main__":

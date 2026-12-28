@@ -17,7 +17,18 @@ from pathlib import Path
 from .adaptive_zoom import ZoomPolicy, image_size
 from .gate import classify
 from .grammar import parse_line
-from .model_profiles import get_profile, list_profiles, serving_recipe
+from .model_profiles import (
+    DEFAULT_PROFILE_ID,
+    GROUNDER_MODEL_ENV,
+    LAPTOP_FALLBACK_PROFILE_ID,
+    default_profile,
+    get_profile,
+    grounder_model_source,
+    laptop_fallback_profile,
+    list_profiles,
+    resolve_grounder_model,
+    serving_recipe,
+)
 from .native_actions import parse_native_action
 from .native_loop import (
     NativeLoop,
@@ -56,7 +67,30 @@ def cmd_models(argv: list[str]) -> int:
     p_serve.add_argument("--runtime", default=None,
                          help="serving runtime (default: the profile's first listed runtime)")
     p_serve.add_argument("--json", action="store_true", help="print machine-readable output")
+    p_default = sub.add_parser("default", help="show the default grounder and the env override")
+    p_default.add_argument("--json", action="store_true", help="print machine-readable output")
     args = parser.parse_args(argv)
+
+    if args.command == "default":
+        resolved = resolve_grounder_model()
+        payload = {
+            "default": DEFAULT_PROFILE_ID,
+            "laptop_fallback": LAPTOP_FALLBACK_PROFILE_ID,
+            "env": GROUNDER_MODEL_ENV,
+            "resolved": resolved,
+            "resolved_profile": get_profile(resolved).id,
+            "source": grounder_model_source(),
+            "default_profile": default_profile().to_dict(),
+            "laptop_fallback_profile": laptop_fallback_profile().to_dict(),
+        }
+        if args.json:
+            _print_json(payload)
+        else:
+            print(f"default: {payload['default']}")
+            print(f"laptop_fallback: {payload['laptop_fallback']}")
+            print(f"env: {payload['env']}")
+            print(f"resolved: {payload['resolved']} (profile {payload['resolved_profile']}, source {payload['source']})")
+        return EXIT_OK
 
     if args.command == "list":
         profiles = [profile.to_dict() for profile in list_profiles()]
@@ -126,8 +160,9 @@ def cmd_parse(argv: list[str]) -> int:
     parser.add_argument("text", help="command line (e.g. 'click 10, 20') or native reply")
     parser.add_argument("--native", action="store_true",
                         help="parse a native Thought/Action reply")
-    parser.add_argument("--model", default="ui-tars-1.5-7b",
-                        help="model id or profile id for --native coordinates")
+    parser.add_argument("--model", default=None,
+                        help="model id or profile id for --native coordinates "
+                             f"(default: {GROUNDER_MODEL_ENV} or {DEFAULT_PROFILE_ID})")
     parser.add_argument("--width", type=int, default=None, help="frame width for pixel targets")
     parser.add_argument("--height", type=int, default=None, help="frame height for pixel targets")
     parser.add_argument("--element-ids", default="",
@@ -141,7 +176,8 @@ def cmd_parse(argv: list[str]) -> int:
         if args.pyautogui and (not args.width or not args.height):
             print("error: --pyautogui requires --width and --height", file=sys.stderr)
             return EXIT_USAGE
-        native = parse_native_action(args.text, model_id=args.model,
+        model_id = resolve_grounder_model(args.model)
+        native = parse_native_action(args.text, model_id=model_id,
                                      width=args.width, height=args.height)
         if native is None:
             payload = {"parsed": False, "reason": "no valid native action"}
@@ -220,8 +256,9 @@ def cmd_run(argv: list[str]) -> int:
         prog="savvy run",
         description="Run one governed native-VLM task loop (dry-run: gate and receipts, no dispatch).")
     parser.add_argument("--instruction", required=True, help="task instruction for the model")
-    parser.add_argument("--model", default="ui-tars-1.5-7b",
-                        help="model id or profile id (default: ui-tars-1.5-7b)")
+    parser.add_argument("--model", default=None,
+                        help="model id or profile id (default: SAVVY_GROUNDER_MODEL "
+                             "or indeed-ui-8b; laptop-fallback selects qwen3-vl-4b)")
     parser.add_argument("--script", default=None,
                         help="JSONL file of scripted model replies (offline dry run)")
     parser.add_argument("--base-url", default=None,
@@ -317,6 +354,7 @@ def cmd_run(argv: list[str]) -> int:
         except (OSError, ValueError) as exc:
             print(f"error: --frame: {exc}", file=sys.stderr)
             return EXIT_USAGE
+    model = resolve_grounder_model(args.model)
     if args.script:
         try:
             replies = _load_script(args.script)
@@ -327,7 +365,7 @@ def cmd_run(argv: list[str]) -> int:
     else:
         key = os.environ.get(args.api_key_env, "") if args.api_key_env else ""
         transport = OpenAICompatibleTransport(
-            args.base_url, model=args.model, api_key=key, max_tokens=args.max_tokens)
+            args.base_url, model=model, api_key=key, max_tokens=args.max_tokens)
 
     if args.receipts:
         receipts_path = Path(args.receipts)
@@ -344,7 +382,7 @@ def cmd_run(argv: list[str]) -> int:
             print(f"error: {exc}", file=sys.stderr)
             return EXIT_USAGE
     loop = NativeLoop(
-        receipts=receipts, transport=transport, model=args.model,
+        receipts=receipts, transport=transport, model=model,
         observer=StaticObserver(width=width, height=height, frame=frame),
         mode="dry-run", max_steps=args.max_steps,
         max_observations=args.max_observations,
