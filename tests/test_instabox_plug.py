@@ -228,6 +228,16 @@ class PlugTests(unittest.TestCase):
         plug = registry.create("sandbox", "instabox", FakeTransport())
         self.assertIsInstance(plug, InstaboxPlug)
 
+    def test_exec_rejects_invalid_timeout_before_dispatch(self):
+        transport = FakeTransport()
+        plug = InstaboxPlug(transport, mode=ActuationMode.DRIVE)
+        for bad in (0, 601, True, 1.5):
+            outcome = plug.act("exec", machine="m_abc123",
+                               params={"cmd": "echo hi", "timeoutSeconds": bad}, approved=True)
+            self.assertEqual(outcome.status, "blocked")
+            self.assertEqual(outcome.reason_code, "validation")
+        self.assertEqual(transport.calls, [])
+
     def test_gate_confirm_on_a_read_requires_approval(self):
         transport = FakeTransport()
         plug = InstaboxPlug(transport, mode=ActuationMode.DRIVE)
