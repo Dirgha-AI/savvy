@@ -1,6 +1,8 @@
 """InstaBox client tests: transport and client. No network."""
+import http.client
 import io
 import json
+import socket
 import sys
 import unittest
 import urllib.error
@@ -10,6 +12,8 @@ SRC = Path(__file__).resolve().parents[1] / "src"
 sys.path.insert(0, str(SRC))
 
 from savvy.instabox import (  # noqa: E402
+    MAX_BODY_BYTES,
+    MAX_TIMEOUT_S,
     InstaboxAuthError,
     InstaboxClient,
     InstaboxNotFound,
@@ -195,6 +199,75 @@ class ClientTests(unittest.TestCase):
             with self.assertRaises(InstaboxValidationError):
                 self.client.exec_command("m_abc123", cmd="echo hi", timeout_seconds=bad)
         self.assertEqual(self.transport.calls, [])
+
+    def test_get_machine_passes_the_request_timeout(self):
+        self.client.get_machine("m_abc123", timeout_s=12.5)
+        self.assertEqual(self.transport.calls[0]["timeout_s"], 12.5)
+
+
+class _FakeResponse:
+    def __init__(self, status, headers, body):
+        self.status = status
+        self.headers = headers
+        self._body = body
+
+    def read(self, n=-1):
+        return self._body if n < 0 else self._body[:n]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class _Opener:
+    def __init__(self, outcome):
+        self.outcome = outcome
+
+    def open(self, request, timeout=None):
+        if isinstance(self.outcome, BaseException):
+            raise self.outcome
+        return self.outcome
+
+
+class TransportErrorTests(unittest.TestCase):
+    def _transport(self, outcome):
+        transport = UrllibInstaboxTransport("https://api.instabox.sh", api_key="ibk_test")
+        transport._opener = _Opener(outcome)
+        return transport
+
+    def test_http_errors_map_to_typed_errors(self):
+        for code, error in ((401, InstaboxAuthError), (403, InstaboxAuthError), (404, InstaboxNotFound)):
+            exc = urllib.error.HTTPError("https://api.instabox.sh/v1/machines", code, "err", {}, io.BytesIO(b"{}"))
+            with self.assertRaises(error):
+                self._transport(exc).request("GET", "/v1/machines")
+        exc = urllib.error.HTTPError("https://api.instabox.sh/v1/machines", 500, "err", {}, io.BytesIO(b'{"error":"x"}'))
+        response = self._transport(exc).request("GET", "/v1/machines")
+        self.assertEqual(response.status_code, 500)
+
+    def test_network_failures_map_to_typed_errors(self):
+        with self.assertRaises(InstaboxTimeout):
+            self._transport(socket.timeout("slow")).request("GET", "/v1/machines")
+        with self.assertRaises(InstaboxUnreachable):
+            self._transport(urllib.error.URLError("refused")).request("GET", "/v1/machines")
+        with self.assertRaises(InstaboxUnreachable):
+            self._transport(ConnectionResetError("reset")).request("GET", "/v1/machines")
+        with self.assertRaises(InstaboxProtocolError):
+            self._transport(http.client.IncompleteRead(b"")).request("GET", "/v1/machines")
+
+    def test_body_size_cap_applies_to_success_and_error_bodies(self):
+        big = b"x" * (MAX_BODY_BYTES + 1)
+        with self.assertRaises(InstaboxProtocolError):
+            self._transport(_FakeResponse(200, {}, big)).request("GET", "/v1/machines")
+        exc = urllib.error.HTTPError("https://api.instabox.sh/v1/machines", 500, "err", {}, io.BytesIO(big))
+        with self.assertRaises(InstaboxProtocolError):
+            self._transport(exc).request("GET", "/v1/machines")
+
+    def test_timeout_bounds(self):
+        for bad in (0, -1, MAX_TIMEOUT_S + 1, float("inf"), float("nan")):
+            with self.assertRaises(ValueError):
+                UrllibInstaboxTransport("https://api.instabox.sh", api_key="ibk_x", timeout_s=bad)
 
 
 if __name__ == "__main__":
