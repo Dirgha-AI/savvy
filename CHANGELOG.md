@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `max_reflections` (terminal status `precondition_blocked`). `NativeLoop`
   gains `preconditions=` / `precondition_checker=`, `StepRecord.precondition`
   and `RunResult.precondition_blocks`; `savvy run` gains `--no-preconditions`.
+- **Live-GUI failure classifier** (`savvy.failure_classifier`): classifies
+  local GUI benchmark records and OSWorld task directories into `setup_error`,
+  `gate_refusal`, `ui_state_precondition`, `parse_failure`, `premature_done`,
+  `max_steps` and `grounding`, with auditable signal counts.
 
 ## [0.2.1] - 2026-12-28
 
