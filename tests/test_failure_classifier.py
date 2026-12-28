@@ -126,6 +126,24 @@ class LocalRecordClassificationTests(unittest.TestCase):
         self.assertEqual(result["signals"]["precondition_kinds"], [])
         self.assertEqual(result["signals"]["repair_kinds"], ["focus_repair"])
 
+    def test_repaired_types_are_not_type_without_focus(self):
+        record = local_record(actions=[
+            {"action": "type", "text": "hello", "precondition": "focus_repair"},
+            {"action": "type", "text": "world", "precondition": "advance_field"},
+        ])
+        result = classify_local_record(record)
+        self.assertEqual(result["signals"]["type_without_focus"], 0)
+        self.assertEqual(result["signals"]["repair_kinds"], ["advance_field", "focus_repair"])
+        self.assertEqual(result["failure_class"], GROUNDING)
+
+    def test_noop_clicks_not_double_counted(self):
+        record = local_record(noop_clicks=2, actions=[
+            click(100, 100, noop=True),
+            click(200, 200, noop=True),
+        ])
+        result = classify_local_record(record)
+        self.assertEqual(result["signals"]["noop_clicks"], 2)
+
     def test_parse_failure(self):
         record = local_record(parse_errors=1, actions=[click(100, 100), click(400, 300)])
         self.assertEqual(classify_local_record(record)["failure_class"], PARSE_FAILURE)

@@ -8,7 +8,7 @@ Two input shapes are supported:
   ``refusals``, ``parse_errors``, ``done_emitted``, ``steps``, ``max_steps``.
 * OSWorld task directories: ``result.txt``, ``traj.jsonl`` (``action``,
   ``response``), ``savvy_summary.json`` (``blocked``, ``parse_failed``,
-  ``done``, ``steps``, ``result``), ``savvy_ledger.jsonl``.
+  ``done``, ``steps``, ``result``).
 
 A failed task gets exactly one class, in this priority order:
 
@@ -77,7 +77,8 @@ def _tokens_from_local(actions: list[dict]) -> list[tuple]:
                 and action.get("y") is not None):
             tokens.append(("click", float(action["x"]), float(action["y"])))
         elif name in TYPE_ACTIONS:
-            tokens.append(("type", str(action.get("text") or "")))
+            tokens.append(("type", str(action.get("text") or ""),
+                           str(action.get("precondition") or "")))
         else:
             tokens.append(("other",))
     return tokens
@@ -130,10 +131,18 @@ def _duplicate_types(tokens: list[tuple]) -> int:
 
 
 def _type_without_focus(tokens: list[tuple]) -> int:
-    """Type actions with no click action among the previous two actions."""
+    """Type actions with no click action among the previous two actions.
+
+    Types recorded as a successful repair (``focus_repair``, ``advance_field``,
+    ``replace_field``) are excluded: the repair click is recorded on the
+    action's ``repairs`` list, not as a separate action, so the token stream
+    alone would read them as focus-less.
+    """
     count = 0
     for index, token in enumerate(tokens):
         if token[0] != "type":
+            continue
+        if len(token) > 2 and token[2] in REPAIR_PRECONDITION_KINDS:
             continue
         window = tokens[max(0, index - 2):index]
         if not any(previous[0] == "click" for previous in window):
@@ -189,8 +198,8 @@ def classify_local_record(record: dict, *, radius_px: float = 12.0) -> dict:
         for action in actions
         if action.get("precondition") in REPAIR_PRECONDITION_KINDS
     })
-    noop = int(record.get("noop_clicks") or 0) + sum(
-        1 for action in actions if action.get("noop"))
+    noop = max(int(record.get("noop_clicks") or 0),
+               sum(1 for action in actions if action.get("noop")))
     tokens = _tokens_from_local(actions)
     parse_errors = int(record.get("parse_errors") or 0)
     done_emitted = bool(record.get("done_emitted"))
@@ -298,7 +307,8 @@ def summarize(records: list[dict]) -> dict:
     return {"total": len(records), "passed": passed, "failed": failed, "classes": classes}
 
 
-def classify_osworld_results(results_dir: str | Path, *, max_steps: int = 15) -> dict:
+def classify_osworld_results(results_dir: str | Path, *, max_steps: int = 15,
+                             radius_px: float = 12.0) -> dict:
     """Classify every task under gate-on/ and gate-off/ (or one condition dir)."""
     root = Path(results_dir)
     conditions: dict[str, list[dict]] = {}
@@ -309,13 +319,15 @@ def classify_osworld_results(results_dir: str | Path, *, max_steps: int = 15) ->
         records: list[dict] = []
         for domain_dir in sorted(p for p in condition_dir.iterdir() if p.is_dir()):
             for task_dir in sorted(p for p in domain_dir.iterdir() if p.is_dir()):
-                record = classify_osworld_task(task_dir, max_steps=max_steps)
+                record = classify_osworld_task(task_dir, max_steps=max_steps,
+                                               radius_px=radius_px)
                 record["domain"] = domain_dir.name
                 record["condition"] = name
                 records.append(record)
         conditions[name] = records
     if not conditions:
-        records = [classify_osworld_task(p, max_steps=max_steps) for p in sorted(root.iterdir()) if p.is_dir()]
+        records = [classify_osworld_task(p, max_steps=max_steps, radius_px=radius_px)
+                   for p in sorted(root.iterdir()) if p.is_dir()]
         conditions["all"] = records
     return {
         "conditions": {name: summarize(records) for name, records in conditions.items()},
