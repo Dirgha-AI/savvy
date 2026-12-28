@@ -17,6 +17,7 @@ The gate-first plug built on this client lives in :mod:`savvy.instabox_plug`.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import math
 import re
@@ -268,7 +269,10 @@ class UrllibInstaboxTransport:
                                                 method=verb, path=safe_path)
                 return InstaboxResponse(response.status, dict(response.headers.items()), body)
         except urllib.error.HTTPError as exc:
-            body = exc.read(MAX_BODY_BYTES) or b""
+            body = exc.read(MAX_BODY_BYTES + 1) or b""
+            if len(body) > MAX_BODY_BYTES:
+                raise InstaboxProtocolError("error response body exceeds the size cap",
+                                            method=verb, path=safe_path, status=exc.code) from None
             if 300 <= exc.code < 400:
                 raise InstaboxProtocolError("redirect refused: credentials are never forwarded",
                                             method=verb, path=safe_path, status=exc.code) from None
@@ -284,6 +288,12 @@ class UrllibInstaboxTransport:
         except urllib.error.URLError as exc:
             if isinstance(exc.reason, (socket.timeout, TimeoutError)):
                 raise InstaboxTimeout("request timed out", method=verb, path=safe_path) from None
+            raise InstaboxUnreachable("service could not be reached",
+                                      method=verb, path=safe_path) from None
+        except http.client.IncompleteRead:
+            raise InstaboxProtocolError("response body was truncated",
+                                        method=verb, path=safe_path) from None
+        except (ConnectionError, http.client.HTTPException):
             raise InstaboxUnreachable("service could not be reached",
                                       method=verb, path=safe_path) from None
 
