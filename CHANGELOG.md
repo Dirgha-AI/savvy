@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Precondition and state checks in the native loop** (`savvy.preconditions`,
+  `PreconditionChecker`): `empty_type`, `disabled_target`, `type_without_focus`,
+  `repeat_noop` and `repeat_action` checks run before dispatch, block with a
+  model hint and a `native.precondition_blocked` receipt, and are bounded by
+  `max_reflections` (terminal status `precondition_blocked`). `NativeLoop`
+  gains `preconditions=` / `precondition_checker=`, `StepRecord.precondition`
+  and `RunResult.precondition_blocks`; `savvy run` gains `--no-preconditions`.
 - **Live-GUI failure classifier** (`savvy.failure_classifier`): classifies
   local GUI benchmark records and OSWorld task directories into `setup_error`,
   `gate_refusal`, `ui_state_precondition`, `parse_failure`, `premature_done`,

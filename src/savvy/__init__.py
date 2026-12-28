@@ -58,6 +58,7 @@ from .native_loop import (
     write_trace,
 )
 from .perception import Rect, changed_regions
+from .preconditions import PreconditionChecker, PreconditionResult
 from .providers import DeciderRef, ProviderRef, parse_decider, parse_provider
 from .readback import (
     ReadBackProbe, ReadBackResult, ReadBackSnapshot, ReadBackSpec, SystemClock,
@@ -137,6 +138,8 @@ __all__ = [
     "ParsedCommand",
     "PhoneAction",
     "PolicyDenied",
+    "PreconditionChecker",
+    "PreconditionResult",
     "ProviderRef",
     "REGISTRY",
     "ReadBackProbe",

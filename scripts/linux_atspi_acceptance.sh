@@ -47,14 +47,15 @@ if [ -x "$BUS_LAUNCHER" ]; then
   sleep 1
 fi
 
-python3 "$ROOT/scripts/gtk_fixture.py" --seconds 25 >/dev/null 2>&1 &
+# The GTK window registers on the AT-SPI bus asynchronously, so a dump taken a
+# fixed two seconds after launch can see the desktop with no application
+# children (run 52278578710: nodes 1, elements 0). Poll until the expected
+# controls appear, keeping the last dump and smoke output for the failure.
+python3 "$ROOT/scripts/gtk_fixture.py" --seconds 45 >/dev/null 2>&1 &
 APP_PID=$!
-sleep 2
 
-python3 "$ROOT/scripts/atspi_smoke.py" --live --save "$OUT_DIR/dump.json" --limit 20 \
-  | tee "$OUT_DIR/smoke.txt"
-
-python3 - "$OUT_DIR/dump.json" <<'PY'
+check_dump() {
+  python3 - "$OUT_DIR/dump.json" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -64,7 +65,23 @@ text = json.dumps(dump)
 expected = ["AT-SPI Acceptance Fixture", "Hello from AT-SPI", "Press Me", "A checkbox"]
 missing = [name for name in expected if name not in text]
 if missing:
-    print("FAIL: live AT-SPI dump is missing expected controls:", ", ".join(missing))
+    print("waiting for live AT-SPI controls:", ", ".join(missing))
     raise SystemExit(1)
-print(f"PASS: live AT-SPI dump contains all {len(expected)} expected controls")
 PY
+}
+
+deadline=$(( $(date +%s) + 30 ))
+while :; do
+  if python3 "$ROOT/scripts/atspi_smoke.py" --live --save "$OUT_DIR/dump.json" --limit 20 \
+    > "$OUT_DIR/smoke.txt" 2>&1 && check_dump; then
+    cat "$OUT_DIR/smoke.txt"
+    echo "PASS: live AT-SPI dump contains all 4 expected controls"
+    exit 0
+  fi
+  if [ "$(date +%s)" -ge "$deadline" ]; then
+    cat "$OUT_DIR/smoke.txt" || true
+    echo "FAIL: live AT-SPI dump is missing expected controls after 30s" >&2
+    exit 1
+  fi
+  sleep 2
+done

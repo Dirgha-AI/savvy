@@ -212,6 +212,20 @@ class RunCliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out)["status"], "done")
 
+    def test_run_no_preconditions_flag(self):
+        script = write_script(self.tmp / "script.jsonl", [
+            "Action: click(start_box='<|box_start|>(500,500)<|box_end|>')",
+            "Action: finished(content='ok')",
+        ])
+        code, out, _err = run_cli(native_cli.cmd_run, [
+            "--instruction", "click", "--script", str(script),
+            "--no-preconditions", "--receipts", str(self.tmp / "r.jsonl"), "--json",
+        ])
+        self.assertEqual(code, 0)
+        payload = json.loads(out)
+        self.assertEqual(payload["status"], "done")
+        self.assertEqual(payload["precondition_blocks"], 0)
+
 
 class _ModelHandler(BaseHTTPRequestHandler):
     def do_POST(self):

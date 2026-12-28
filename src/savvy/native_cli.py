@@ -259,6 +259,8 @@ def cmd_run(argv: list[str]) -> int:
                         help="receipts JSONL path (default: a fresh temp directory)")
     parser.add_argument("--approve", action="store_true",
                         help="approve CONFIRM-class actions for this run (gate still applies)")
+    parser.add_argument("--no-preconditions", action="store_true",
+                        help="disable precondition/state checks before dispatch")
     parser.add_argument("--verify-file", default=None,
                         help="verify a finished() claim by checking this path exists")
     parser.add_argument("--verify-text", default=None,
@@ -351,7 +353,8 @@ def cmd_run(argv: list[str]) -> int:
         max_reflections=args.max_reflections, approved=args.approve,
         events_path=args.events, best_of_n=args.best_of_n,
         zoom_policy=zoom_policy, task_verifier=task_verifier, memory=memory,
-        memory_write=args.memory_write)
+        memory_write=args.memory_write,
+        preconditions=not args.no_preconditions)
     result = loop.run(args.instruction, trace_path=args.trace)
     payload = result.to_dict()
     if args.export_trajectories:
