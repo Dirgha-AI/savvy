@@ -2,7 +2,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache 2.0"></a>
-  <a href="https://github.com/Dirgha-AI/savvy/actions/workflows/ci.yml"><img src="https://github.com/Dirgha-AI/savvy/actions/workflows/ci.yml/badge.svg" alt="Savvy CI"></a>
+  <a href="https://github.com/Dirgha-AI/savvy/actions/workflows/ci-fast.yml"><img src="https://github.com/Dirgha-AI/savvy/actions/workflows/ci-fast.yml/badge.svg" alt="Savvy CI"></a>
   <img src="https://img.shields.io/badge/Python-3.11%2B-blue.svg" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/Oracle-DOM_%2B_CDP_%2B_Spec-teal.svg" alt="Dual DOM + CDP + Spec Oracle">
   <img src="https://img.shields.io/badge/Gate-37_Synthetic_%2B_28_Live_Replay_Checks-informational.svg" alt="Regression gate: 37 synthetic + 28 live replay checks">

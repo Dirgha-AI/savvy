@@ -1,0 +1,136 @@
+name: CI fast
+
+# Blocking pull-request gate for the autonomous auto-merge rail. Target: under
+# five minutes. The cross-OS Python matrix, TwinSight, the counterfactual gate
+# and the release dry run move to ci-heavy.yml post-merge.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-fast-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: cargo clippy
+        run: cargo clippy --manifest-path rust/Cargo.toml -- -D warnings
+
+      - name: Compile check (syntax floor for src and tests)
+        run: python -m compileall -q src tests
+
+  unit:
+    name: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: cargo test
+        run: cargo test --manifest-path rust/Cargo.toml --locked
+
+      - name: Python unittest
+        env:
+          PYTHONPATH: src
+        run: python -m unittest discover -s tests
+
+      - name: licence audit
+        run: python scripts/license_audit.py --root .
+
+      - name: benchmark regression gate
+        env:
+          PYTHONPATH: src
+        run: >
+          python -m savvy.benchmark tests/fixtures/bench/pack-50.jsonl
+          --baseline tests/fixtures/bench/baseline.json
+          --report bench-report.json
+          --receipts bench-receipts.jsonl
+
+  drift:
+    name: drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Version truth across pyproject, Cargo.toml and __version__
+        run: |
+          python - <<'PY'
+          import pathlib, re, tomllib
+          py = tomllib.load(open("pyproject.toml", "rb"))["project"]["version"]
+          rs = tomllib.load(open("rust/Cargo.toml", "rb"))["package"]["version"]
+          init = re.search(r'__version__\s*=\s*"([^"]+)"', pathlib.Path("src/savvy/__init__.py").read_text(encoding="utf-8")).group(1)
+          assert py == rs == init, (py, rs, init)
+          print("version truth:", py)
+          PY
+
+      - name: license scan
+        run: python scripts/license_scan.py --root .
+
+  secret-scan:
+    name: secret-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan the added lines for secret-shaped strings
+        env:
+          BASE_REF: ${{ github.base_ref || 'main' }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "$BASE_REF"
+          node scripts/secret-scan.mjs --base "origin/$BASE_REF"
+
+  review-guard:
+    name: review-guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: scripts
+
+      - name: Deterministic review guard (scope, tests, founder gate, blast radius)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.merge_group.head_commit.id }}
+        run: node scripts/auto-merge-guard.mjs --mode review --pr "$PR_NUMBER" --sha "$HEAD_SHA" --repo "$REPO"
