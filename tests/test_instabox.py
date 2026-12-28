@@ -279,15 +279,18 @@ class TransportErrorTests(unittest.TestCase):
             self._transport(http.client.RemoteDisconnected("closed")).request("GET", "/v1/machines")
 
     def test_read_failures_map_to_typed_errors(self):
-        for error, expected in ((http.client.IncompleteRead(b""), InstaboxProtocolError),
+        for error, expected in ((socket.timeout("slow"), InstaboxTimeout),
+                                (TimeoutError("slow"), InstaboxTimeout),
+                                (http.client.IncompleteRead(b""), InstaboxProtocolError),
                                 (ConnectionResetError("reset"), InstaboxUnreachable),
                                 (OSError("io"), InstaboxUnreachable)):
             with self.assertRaises(expected):
                 self._transport(_FakeResponse(200, {}, b"", error=error)).request("GET", "/v1/machines")
             exc = urllib.error.HTTPError("https://api.instabox.sh/v1/machines", 500, "err", {},
                                          _RaisingBody(error))
-            with self.assertRaises(expected):
+            with self.assertRaises(expected) as caught:
                 self._transport(exc).request("GET", "/v1/machines")
+            self.assertEqual(caught.exception.status, 500)
 
     def test_body_size_cap_applies_to_success_and_error_bodies(self):
         big = b"x" * (MAX_BODY_BYTES + 1)
