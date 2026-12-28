@@ -45,10 +45,10 @@ def _cmd_demo(argv: list[str]) -> int:
 
 
 def _resolve_twinsight_dataset(explicit: str | None) -> Path | None:
-    if explicit:
-        return Path(explicit)
-    for candidate in (Path("datasets/twinsight-v0.3"),
-                      Path("packages/savvy-twinsight/datasets/twinsight-v0.3")):
+    candidates = ([Path(explicit)] if explicit else
+                  [Path("datasets/twinsight-v0.3"),
+                   Path("packages/savvy-twinsight/datasets/twinsight-v0.3")])
+    for candidate in candidates:
         if (candidate / "tasks.jsonl").is_file():
             return candidate
     return None

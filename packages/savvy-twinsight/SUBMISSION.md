@@ -36,14 +36,14 @@ Single-frame scoring overstates both Nvidia Nemotron models at `100%` while hidi
 - **Dual-Oracle + Independent CDP Cross-Check:** `Renderer.render()` verifies injected DOM hit-test geometry (`elementFromPoint()`) against independent Chrome DevTools Protocol `DOM.getBoxModel` bounding boxes (`max_delta = 0.0px`) and declarative `truth_spec` assertions (`M1`–`M5` fault-injection tests, `8/8` pipeline gates PASS).
 - **Zero-Overlap Deterministic Seeding (`--seed-mode hashed`):** Domain-separated SHA-256 derivation (`derive_seed`) eliminates seed collisions across dataset split sizes while preserving `--seed-mode offset` for exact `17a22379` digest compatibility.
 - **CI Regression Gates (`baselines/main.json` & `baselines/live.json`):** Enforces dataset digest immutability, synthetic-vs-live provenance separation, coverage parity, parse-rate stability, and a `3 pp` accuracy regression cap. Savvy CI's `gate` job runs the `37` synthetic checks and the `28` live replay checks, plus a negative fixture that must exit 1.
-- **Reproducible Benchmarks & Calibration Tests:** `scripts/bench_pipeline.py` records per-stage timings (`docs/BENCHMARKS.md`, `reports/benchmarks.json`), supported by `275` passing pytest checks (6 browser-dependent skips) on Python 3.11 and 3.12 without a browser; the container job runs the full suite with Chromium. `datasets/twinsight-v0.3/MANIFEST.json` pins every file's SHA-256 and provenance (`twinsight verify-manifest`).
+- **Reproducible Benchmarks & Calibration Tests:** `scripts/bench_pipeline.py` records per-stage timings (`docs/BENCHMARKS.md`, `reports/benchmarks.json`), supported by `275` passing pytest checks (6 browser-dependent skips) on Python 3.11 and 3.12 without a browser; the Docker appliance (`Dockerfile`) runs the full suite with Chromium. `datasets/twinsight-v0.3/MANIFEST.json` pins every file's SHA-256 and provenance (`twinsight verify-manifest`).
 
 ---
 
 ## Reproduction
 
 ```bash
-pip install -e ".[dev]"
+pip install -e ".[dev,render]"
 playwright install chromium
 python -m pytest -q
 python -m twinsight all --pairs 30 --synthetic blind --run-name demo
