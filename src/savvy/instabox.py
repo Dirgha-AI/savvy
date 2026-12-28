@@ -263,16 +263,10 @@ class UrllibInstaboxTransport:
             self.base_url + safe_path, data=data, headers=request_headers, method=verb)
         try:
             with self._opener.open(request, timeout=read_timeout) as response:
-                body = response.read(MAX_BODY_BYTES + 1)
-                if len(body) > MAX_BODY_BYTES:
-                    raise InstaboxProtocolError("response body exceeds the size cap",
-                                                method=verb, path=safe_path)
+                body = self._read_body(response.read, verb, safe_path)
                 return InstaboxResponse(response.status, dict(response.headers.items()), body)
         except urllib.error.HTTPError as exc:
-            body = exc.read(MAX_BODY_BYTES + 1) or b""
-            if len(body) > MAX_BODY_BYTES:
-                raise InstaboxProtocolError("error response body exceeds the size cap",
-                                            method=verb, path=safe_path, status=exc.code) from None
+            body = self._read_body(exc.read, verb, safe_path, status=exc.code)
             if 300 <= exc.code < 400:
                 raise InstaboxProtocolError("redirect refused: credentials are never forwarded",
                                             method=verb, path=safe_path, status=exc.code) from None
@@ -293,9 +287,36 @@ class UrllibInstaboxTransport:
         except http.client.IncompleteRead:
             raise InstaboxProtocolError("response body was truncated",
                                         method=verb, path=safe_path) from None
-        except (ConnectionError, http.client.HTTPException):
+        except ConnectionError:
             raise InstaboxUnreachable("service could not be reached",
                                       method=verb, path=safe_path) from None
+        except http.client.HTTPException:
+            raise InstaboxProtocolError("malformed HTTP response",
+                                        method=verb, path=safe_path) from None
+        except OSError:
+            raise InstaboxUnreachable("service could not be reached",
+                                      method=verb, path=safe_path) from None
+
+    @staticmethod
+    def _read_body(read, verb: str, path: str, *, status: int | None = None) -> bytes:
+        try:
+            body = read(MAX_BODY_BYTES + 1) or b""
+        except http.client.IncompleteRead:
+            raise InstaboxProtocolError("response body was truncated",
+                                        method=verb, path=path, status=status) from None
+        except ConnectionError:
+            raise InstaboxUnreachable("service could not be reached",
+                                      method=verb, path=path, status=status) from None
+        except http.client.HTTPException:
+            raise InstaboxProtocolError("malformed HTTP response",
+                                        method=verb, path=path, status=status) from None
+        except OSError:
+            raise InstaboxUnreachable("service could not be reached",
+                                      method=verb, path=path, status=status) from None
+        if len(body) > MAX_BODY_BYTES:
+            raise InstaboxProtocolError("response body exceeds the size cap",
+                                        method=verb, path=path, status=status)
+        return body
 
     def close(self) -> None:
         self._api_key = ""
