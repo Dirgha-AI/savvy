@@ -50,8 +50,9 @@ loop records `parse_failed` (and reflects once if the reflection budget allows).
 
 The gate is exhaustive: an unknown kind fails closed with
 `unsupported action kind`. `script` and `api` actions go through the same
-`classify()` call as GUI actions, so `sudo`, destructive shell commands,
-credential text and domain-guard refusals block before anything runs.
+`classify()` call as GUI actions, so destructive shell commands, credential
+text and domain-guard refusals block, and `sudo`/send/spend surfaces require
+confirmation, before anything runs.
 
 ## 3. Coordinates
 

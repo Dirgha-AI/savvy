@@ -146,7 +146,7 @@ class ReadOnlyDesktopVerbTests(unittest.TestCase):
         for kind, text in (
             ("click", "delete file"),
             ("type", "my password is hunter2"),
-            ("key", "delete"),
+            ("key", "delete file"),
             ("scroll", "send message"),
         ):
             with self.subTest(kind=kind, text=text):
@@ -160,6 +160,24 @@ class ReadOnlyDesktopVerbTests(unittest.TestCase):
                 self.assertIs(decision, GateDecision.BLOCK)
                 self.assertIn("fail-closed", reason)
                 self.assertIn("unsupported action kind", reason)
+
+    def test_key_press_names_are_not_confirm_surfaces(self):
+        for kind, text in (
+            ("press", "delete"), ("key", "delete"), ("press", "Delete"),
+            ("press", "ctrl delete"), ("key", "backspace"), ("hold", "delete"),
+            ("release", "delete"),
+        ):
+            with self.subTest(kind=kind, text=text):
+                risk, decision, reason = classify(Action(kind=kind, text=text))
+                self.assertIs(risk, Risk.WRITE, reason)
+                self.assertIs(decision, GateDecision.ALLOW, reason)
+        for kind, text in (
+            ("press", "delete file"), ("key", "delete everything"),
+            ("click", "delete #staging"), ("type", "delete"),
+        ):
+            with self.subTest(kind=kind, text=text):
+                _risk, decision, _ = classify(Action(kind=kind, text=text))
+                self.assertIs(decision, GateDecision.CONFIRM, text)
 
 
 class DomainGuardTests(unittest.TestCase):
@@ -205,6 +223,34 @@ class DomainGuardTests(unittest.TestCase):
                 decision, reason = guard.check(url)
                 self.assertIs(decision, GateDecision.BLOCK, reason)
                 self.assertIn(needle, reason)
+
+    def test_chrome_settings_allowed_and_other_chrome_urls_blocked(self):
+        guard = DomainGuard()
+        for url in (
+            "chrome://settings", "chrome://settings/", "chrome://settings/downloads",
+            "chrome://settings/languages", "chrome://settings/searchEngines",
+        ):
+            with self.subTest(allowed=url):
+                decision, reason = guard.check(url)
+                self.assertIs(decision, GateDecision.ALLOW, reason)
+        for url in (
+            "chrome://webstore", "chrome://extensions", "chrome://flags",
+            "chrome://settings:8080", "chrome://settings.evil.test",
+            "chrome://settings@evil.test", "chrome://password-manager/passwords",
+            "chrome://settings/../extensions", "chrome://settings/%2e%2e/extensions",
+        ):
+            with self.subTest(blocked=url):
+                decision, reason = guard.check(url)
+                self.assertIs(decision, GateDecision.BLOCK, reason)
+        closed = DomainGuard(allow=["example.com"])
+        decision, reason = closed.check("chrome://settings")
+        self.assertIs(decision, GateDecision.BLOCK, reason)
+        self.assertIn("not in allowlist", reason)
+        _risk, decision, reason = classify(Action(kind="type", text="chrome://settings"))
+        self.assertIs(decision, GateDecision.ALLOW, reason)
+        _risk, decision, reason = classify(Action(kind="type", text="chrome://webstore"))
+        self.assertIs(decision, GateDecision.BLOCK, reason)
+        self.assertIn("unsafe scheme 'chrome'", reason)
 
     def test_blocks_spoofing_and_authority_tricks(self):
         guard = DomainGuard(allow=["example.com"])
@@ -362,14 +408,18 @@ class CredentialSecretTests(unittest.TestCase):
 class ObfuscationAndJsonTests(unittest.TestCase):
     def test_unicode_homoglyph_and_invisible_chars_cannot_bypass(self):
         for text in (
-            "rм -rf /tmp/x", "ѕudo apt install x", "ｒｍ -rf /tmp/x",
+            "rм -rf /tmp/x", "ѕudo rm -rf /tmp/x", "ｒｍ -rf /tmp/x",
             "rm\u200b -rf /tmp/x", "r\u00adm -rf /tmp/x", "r\u200dm -rf /tmp/x",
-            "rm\ufeff -rf /tmp/x", "s\u200budo apt install x",
+            "rm\ufeff -rf /tmp/x", "s\u200budo rm -rf /tmp/x",
             "shut\u200bdown /s /t 0", "fоrmat c:", "rm\u2060 -rf /tmp/x",
         ):
             with self.subTest(text=text):
                 _risk, decision, reason = classify(Action(kind="script", text=text))
                 self.assertIs(decision, GateDecision.BLOCK, reason)
+        for text in ("ѕudo apt install x", "s\u200budo apt install x"):
+            with self.subTest(text=text):
+                _risk, decision, reason = classify(Action(kind="script", text=text))
+                self.assertIs(decision, GateDecision.CONFIRM, reason)
         _risk, decision, _ = classify(Action(kind="script", text="pаy invoice $10"))
         self.assertIs(decision, GateDecision.CONFIRM)
         _risk, decision, _ = classify(Action(kind="click", text="dеlete account"))
@@ -396,7 +446,8 @@ class ObfuscationAndJsonTests(unittest.TestCase):
             "python -c \"import os; os.system('id')\"",
             "python -c \"import shutil; shutil.rmtree('/')\"",
             "node -e \"require('child_process').execSync('id')\"",
-            "find /tmp -delete",
+            "find /tmp -delete", "bash -lc 'rm -rf /'", "sh -lc 'rm -rf /'",
+            "cmd /k dir",
         ):
             with self.subTest(text=text):
                 _risk, decision, reason = classify(Action(kind="script", text=text))

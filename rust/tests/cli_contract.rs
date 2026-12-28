@@ -93,7 +93,7 @@ fn demo_gate_blocks_sudo() {
         "sudo line not blocked: {sudo_line}"
     );
     assert!(
-        sudo_line.contains("hard rule: sudo"),
+        sudo_line.contains("hard rule: destructive shell command (rm)"),
         "sudo line missing hard-rule reason: {sudo_line}"
     );
 }

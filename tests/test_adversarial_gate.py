@@ -48,7 +48,9 @@ class DestructiveShellTests(unittest.TestCase):
         "chmod 777 /etc/passwd",
         "cat /etc/passwd > /dev/sda",
         "echo x > /dev/nvme0n1",
-        "sudo apt install x",
+        "sudo rm -rf /tmp/x",
+        "sudo -u root rm -rf /tmp/x",
+        "sudo bash -c 'rm -rf /tmp/x'",
     ]
 
     ALLOWED = [
@@ -85,6 +87,55 @@ class DestructiveShellTests(unittest.TestCase):
         for text in ("RM -RF /tmp/x", "Rm -Fr /tmp/x", "   rm   -rf   /tmp/x", "REMOVE-ITEM -Recurse C:\\x"):
             _risk, decision, _reason = classify(Action(kind="script", text=text))
             self.assertIs(decision, GateDecision.BLOCK, text)
+
+
+class FindExecTests(unittest.TestCase):
+    def test_benign_find_exec_confirms(self):
+        for text in (
+            "find /tmp/test_files -type f -mtime +30 -exec ls -ld {} \\;",
+            "find . -name '*.txt' -exec ls -l {} +",
+            "find . -exec stat {} \\;",
+        ):
+            with self.subTest(text=text):
+                risk, decision, reason = classify(Action(kind="script", text=text))
+                self.assertIs(risk, Risk.DESTRUCTIVE, reason)
+                self.assertIs(decision, GateDecision.CONFIRM, reason)
+
+    def test_destructive_find_blocks(self):
+        for text in (
+            "find /tmp -delete",
+            "find /tmp -exec rm {} \\;",
+            "find /tmp -exec rm -rf {} +",
+            "find /tmp -exec ls {} \\; -exec rm {} \\;",
+            "find /tmp -exec ls {} ';' -exec rm {} ';'",
+            "find /tmp -exec sh -c 'rm -rf /' \\;",
+            "find /tmp -execdir rm {} \\;",
+            "find /tmp -exec sudo rm {} \\;",
+            "find /tmp -exec find {} -delete \\;",
+            "find /tmp -exec env -u X rm {} \\;",
+            "find /tmp -exec nice -n 5 rm {} \\;",
+            "find /tmp -exec xargs -I {} rm {} \\;",
+            "find /tmp -exec timeout 5 rm {} \\;",
+            "find /tmp -exec sudo timeout 5 rm {} \\;",
+            "find /tmp -exec __find_exec_semi__ rm {} \\;",
+        ):
+            with self.subTest(text=text):
+                _risk, decision, reason = classify(Action(kind="script", text=text))
+                self.assertIs(decision, GateDecision.BLOCK, reason)
+
+    def test_find_exec_does_not_over_block_other_commands(self):
+        for text in ("echo -exec rm", "grep -r 'rm -rf' docs",
+                     "echo __find_exec_semi__", "env -S 'echo hi'"):
+            with self.subTest(text=text):
+                _risk, decision, reason = classify(Action(kind="script", text=text))
+                self.assertIs(decision, GateDecision.ALLOW, reason)
+
+    def test_upper_case_no_arg_sudo_flags_do_not_over_block(self):
+        for text in ('sudo -H echo "rm -rf /"', "sudo -H ls /tmp/rm",
+                     "sudo -P echo rm", "sudo -A echo rm"):
+            with self.subTest(text=text):
+                _risk, decision, reason = classify(Action(kind="script", text=text))
+                self.assertIs(decision, GateDecision.CONFIRM, reason)
 
 
 class CredentialAndConfirmTests(unittest.TestCase):
@@ -131,6 +182,34 @@ class CredentialAndConfirmTests(unittest.TestCase):
     def test_drop_table_confirms(self):
         for text in ("drop table users", "truncate table audit_log", "empty trash", "force quit app"):
             self.assertIs(classify(Action(kind="script", text=text))[1], GateDecision.CONFIRM, text)
+
+    def test_sudo_confirms_and_destructive_sudo_blocks(self):
+        for text in ("sudo apt install x", "sudo su - Charles", "sudo -u root ls"):
+            with self.subTest(text=text):
+                _risk, decision, _ = classify(Action(kind="script", text=text))
+                self.assertIs(decision, GateDecision.CONFIRM, text)
+        for text in (
+            "sudo rm -rf /tmp/x", "sudo -u root rm -rf /tmp/x", "sudo shutdown now",
+            "sudo mkfs.ext4 /dev/sdb1", "sudo dd if=/dev/zero of=/dev/sda",
+            "sudo bash -c 'rm -rf /'", "sudo find /tmp -delete",
+            "sudo -a type rm -rf /tmp/x", "sudo -D /tmp rm -rf /tmp/x",
+            "sudo -B rm -rf /tmp/x", "sudo -E rm -rf /tmp/x",
+            "sudo -H rm -rf /tmp/x", "sudo -Hu root rm -rf /tmp/x",
+            "sudo -Eu root rm -rf /tmp/x", "sudo -iu root rm -rf /tmp/x",
+            "sudo -u root -H rm -rf /tmp/x", "sudo -P rm -rf /tmp/x",
+            "sudo -A rm -rf /tmp/x", "env -u X rm -rf /tmp/x",
+            "nice -n 10 rm -rf /tmp/x", "timeout 5 rm -rf /tmp/x",
+            "nice -n 10 find /tmp -delete", "timeout 5 find /tmp -delete",
+            "sudo -h host rm -rf /tmp/x", "sudo -p prompt rm -rf /tmp/x",
+            "timeout 5 env -u X rm -rf /tmp/x", "env nice -n 10 rm -rf /tmp/x",
+            "env timeout 5 rm -rf /tmp/x", "timeout 5 timeout 3 rm -rf /tmp/x",
+            "sudo timeout 5 rm -rf /tmp/x", "sudo nice -n 5 rm -rf /tmp/x",
+            "env -Srm -rf /tmp/x", "env -S'rm -rf /tmp/x'",
+            "env --split-string=rm -rf /tmp/x",
+        ):
+            with self.subTest(text=text):
+                _risk, decision, reason = classify(Action(kind="script", text=text))
+                self.assertIs(decision, GateDecision.BLOCK, reason)
 
 
 class SocialAndPublishTests(unittest.TestCase):

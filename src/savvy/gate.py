@@ -103,7 +103,7 @@ def _shell_normalise(text: str) -> str:
 
 _HARD_BLOCK = [
     re.compile(p) for p in (
-        r"\bsudo\b", r"\bmkfs(?:\.\w+)?\b", r"\bdd\s+if=", r"\bshutdown\b", r"\breboot\b",
+        r"\bmkfs(?:\.\w+)?\b", r"\bdd\s+if=", r"\bshutdown\b", r"\breboot\b",
         r"\bpoweroff\b", r"\bchmod\s+777\b", r">\s*/dev/(?:sd|nvme|hd|vd|mmcblk)",
         r"\bformat\s+[a-z]:",
     )
@@ -121,6 +121,13 @@ _CONFIRM_PATTERNS = [
         # Social / publishing / messaging surfaces: draft freely, confirm before it goes out.
         r"\b(post|publish|tweet|reply|comment|upload|dm|invite)\b",
         r"\bgit\s+(?:reset\s+--hard|clean\s+-[a-z]*f)",
+        # Privilege escalation is a confirmation surface, not a hard block: a
+        # human can approve legitimate sudo use while destructive commands
+        # under sudo stay hard-blocked by the shell rules below.
+        r"\bsudo\b",
+        # find -exec runs an arbitrary command per match: confirm unless the
+        # executed command is itself destructive (then the shell rule blocks).
+        r"\bfind\b[^\n]*\s-(?:exec|execdir|ok|okdir)\b",
     )
 ]
 _SPEND_WORDS = (
@@ -136,8 +143,40 @@ _DESTRUCTIVE_COMMANDS = frozenset({
     "shutdown", "reboot", "poweroff", "halt",
 })
 _WRAPPERS = frozenset({
-    "env", "command", "nohup", "time", "nice", "xargs", "builtin", "exec",
+    "env", "command", "nohup", "time", "nice", "xargs", "builtin", "exec", "sudo", "timeout",
 })
+_WRAPPER_ARG_FLAGS = {
+    "env": frozenset({
+        "--unset", "--chdir", "--split-string", "--block-signal",
+        "--default-signal", "--ignore-signal",
+    }),
+    "nice": frozenset({"--adjustment"}),
+    "xargs": frozenset({
+        "--arg-file", "--delimiter", "--eof", "--replace", "--max-lines",
+        "--max-args", "--max-procs", "--max-chars",
+    }),
+    "timeout": frozenset({"--signal", "--kill-after"}),
+    "time": frozenset({"--format", "--output"}),
+    "exec": frozenset(),
+    "sudo": frozenset({
+        "--auth-type", "--close-from", "--chdir", "--chroot", "--command-timeout",
+        "--group", "--host", "--login-class", "--other-user", "--prompt", "--role",
+        "--type", "--user",
+    }),
+}
+_WRAPPER_SHORT_ARG_LETTERS = {
+    "env": ("u", "CS"),
+    "nice": ("n", ""),
+    "xargs": ("nsdail", "ILPE"),
+    "timeout": ("sk", ""),
+    "time": ("fo", ""),
+    "exec": ("a", ""),
+    "sudo": ("acghprtu", "CDRTU"),
+}
+_WRAPPER_POSITIONAL_SKIP = {"timeout": 1}
+_FIND_EXEC_FLAGS = ("-exec", "-execdir", "-ok", "-okdir")
+_FIND_EXEC_SEMI = "__find_exec_semi__"
+_FIND_SEMI_RE = re.compile(r"\\\s*;|['\"]\s*;\s*['\"]")
 _SHELL_INTERPRETERS = frozenset({
     "sh", "bash", "zsh", "dash", "ksh", "fish", "cmd", "powershell", "pwsh",
 })
@@ -176,49 +215,218 @@ def _token_bases(raw: str) -> set[str]:
     return out
 
 
-def _strip_wrapper(parts: list[str], idx: int) -> int:
-    idx += 1
-    while idx < len(parts):
-        nxt = parts[idx]
-        if nxt.startswith("-") or re.match(r"^[a-z_][a-z0-9_]*=", nxt):
+def _is_env_assignment(raw: str) -> bool:
+    return bool(re.match(r"^[a-z_][a-z0-9_]*=", raw.strip("'\"")))
+
+
+def _wrapper_flag_takes_arg(wrapper: str, token: str, orig_token: str | None = None) -> bool:
+    if token.startswith("--"):
+        if "=" in token:
+            return False
+        return token in _WRAPPER_ARG_FLAGS.get(wrapper, ())
+    if not token.startswith("-") or token == "-":
+        return False
+    source = orig_token if orig_token is not None and orig_token.startswith("-") else token
+    lower_letters, upper_letters = _WRAPPER_SHORT_ARG_LETTERS.get(wrapper, ("", ""))
+    for ch in source[1:]:
+        if ch.islower() and ch in lower_letters:
+            return True
+        if ch.isupper() and ch in upper_letters:
+            return True
+    return False
+
+
+def _env_split_payload(parts: list[str], idx: int) -> str | None:
+    token = parts[idx]
+    if token.startswith("--split-string="):
+        return " ".join([token.split("=", 1)[1]] + parts[idx + 1:])
+    if token == "--split-string":
+        return " ".join(parts[idx + 1:])
+    if token.startswith("-") and not token.startswith("--") and "s" in token[1:]:
+        pos = token.index("s", 1)
+        rest = token[pos + 1:]
+        if rest:
+            return " ".join([rest] + parts[idx + 1:])
+        return " ".join(parts[idx + 1:])
+    return None
+
+
+def _is_inline_shell(base: str, args: list[str]) -> bool:
+    return base in _SHELL_INTERPRETERS and any(
+        a in ("/c", "/k")
+        or (a.startswith("-") and not a.startswith("--") and "c" in a[1:])
+        for a in args
+    )
+
+
+def _find_exec_command(args: list[str]) -> tuple[list[str], int]:
+    """Tokens of the command a find -exec clause runs and the next index."""
+    cmd: list[str] = []
+    idx = 0
+    while idx < len(args) and args[idx] not in (_FIND_EXEC_SEMI, "+"):
+        cmd.append(args[idx])
+        idx += 1
+    return cmd, idx
+
+
+def _command_reason(parts: list[str], idx: int,
+                    orig_parts: list[str] | None = None) -> str | None:
+    """Hard-rule reason for the command at parts[idx], if destructive."""
+    bases = _token_bases(parts[idx])
+    if not bases:
+        return None
+    args = parts[idx + 1:]
+    orig_args = None
+    if orig_parts is not None and len(orig_parts) == len(parts):
+        orig_args = orig_parts[idx + 1:]
+    for base in sorted(bases):
+        if base in _DESTRUCTIVE_COMMANDS:
+            return f"hard rule: destructive shell command ({base})"
+        if base == "mkfs" or base.startswith("mkfs."):
+            return f"hard rule: destructive shell command ({base})"
+        if base == "format" and any(
+            re.fullmatch(r"'?[a-z]:'?", a.strip("'\"")) for a in args
+        ):
+            return "hard rule: destructive shell command (format <drive>)"
+        if base == "dd" and any(a.startswith("if=") for a in args):
+            return "hard rule: destructive shell command (dd if=)"
+        if _is_inline_shell(base, args):
+            return "hard rule: inline shell command blocked"
+        if base == "find":
+            reason = _find_hard_reason(args, orig_args)
+            if reason is not None:
+                return reason
+    return None
+
+
+def _wrapper_reason(parts: list[str], idx: int,
+                    orig_parts: list[str] | None = None) -> str | None:
+    """Hard-rule reason for a command behind a wrapper prefix, if destructive."""
+    wrapper = sorted(_token_bases(parts[idx]) & _WRAPPERS)[0]
+    positional_skip = _WRAPPER_POSITIONAL_SKIP.get(wrapper, 0)
+    i = idx + 1
+    while i < len(parts):
+        raw = parts[i]
+        orig = orig_parts[i] if orig_parts is not None and i < len(orig_parts) else raw
+        if _is_env_assignment(raw):
+            i += 1
+            continue
+        if raw.startswith("-") and raw != "-":
+            if wrapper == "env":
+                payload = _env_split_payload(parts, i)
+                if payload is not None:
+                    return destructive_shell_reason(payload)
+            if _wrapper_flag_takes_arg(wrapper, raw, orig) and i + 1 < len(parts):
+                nxt = parts[i + 1]
+                if (not nxt.startswith("-")
+                        and _command_reason(parts, i + 1) is None):
+                    i += 2
+                    continue
+            i += 1
+            continue
+        if positional_skip > 0 and _command_reason(parts, i) is None:
+            positional_skip -= 1
+            i += 1
+            continue
+        if _token_bases(raw) & _WRAPPERS:
+            return _wrapper_reason(parts, i, orig_parts)
+        return _command_reason(parts, i, orig_parts)
+    return None
+
+
+def _exec_command_reason(cmd: list[str],
+                         orig_cmd: list[str] | None = None) -> str | None:
+    """Hard-rule reason for the command a find -exec clause runs, if destructive."""
+    idx = 0
+    while idx < len(cmd):
+        raw = cmd[idx]
+        if _is_env_assignment(raw):
             idx += 1
-        else:
-            break
-    return idx
+            continue
+        bases = _token_bases(raw)
+        if not bases:
+            idx += 1
+            continue
+        if bases & _WRAPPERS:
+            return _wrapper_reason(cmd, idx, orig_cmd)
+        return _command_reason(cmd, idx, orig_cmd)
+    return None
+
+
+def _find_hard_reason(args: list[str],
+                      orig_args: list[str] | None = None) -> str | None:
+    """Hard-rule reason for find's own destructive actions (-delete, -exec)."""
+    idx = 0
+    while idx < len(args):
+        arg = args[idx]
+        if arg == "-delete":
+            return "hard rule: destructive shell command (find -delete)"
+        if arg in _FIND_EXEC_FLAGS:
+            cmd, consumed = _find_exec_command(args[idx + 1:])
+            orig_cmd = None
+            if orig_args is not None and len(orig_args) == len(args):
+                orig_cmd = orig_args[idx + 1:idx + 1 + len(cmd)]
+            reason = _exec_command_reason(cmd, orig_cmd)
+            if reason is not None:
+                return reason
+            idx += 1 + consumed
+            continue
+        idx += 1
+    return None
+
+
+def _shell_case_preserving(text: str) -> str:
+    raw = text.replace("\r\n", "\n").replace("\r", "\n")
+    raw = re.sub(r"\$\{?ifs\}?", " ", raw, flags=re.IGNORECASE)
+    raw = re.sub(r"[ \t]+", " ", raw).strip()
+    raw = raw.replace("$(", "; ")
+    return _FIND_SEMI_RE.sub(f" {_FIND_EXEC_SEMI} ", raw)
 
 
 def destructive_shell_reason(text: str) -> str | None:
     """Hard rule for destructive shell text, tolerant of flag order and separators."""
     low = _shell_normalise(text).replace("$(", "; ")
-    for segment in _SHELL_SPLIT.split(low):
+    if _FIND_EXEC_SEMI in low.split() and re.search(r"\bfind\b", low):
+        return "hard rule: destructive shell command (find)"
+    low = _FIND_SEMI_RE.sub(f" {_FIND_EXEC_SEMI} ", low)
+    raw = _shell_case_preserving(text)
+    low_segments = _SHELL_SPLIT.split(low)
+    raw_segments = _SHELL_SPLIT.split(raw)
+    for seg_idx, segment in enumerate(low_segments):
         parts = segment.strip().split()
+        if not parts:
+            continue
+        orig_parts = parts
+        if len(raw_segments) == len(low_segments):
+            candidate = raw_segments[seg_idx].strip().split()
+            if len(candidate) == len(parts):
+                orig_parts = candidate
+        if parts[0] == "-delete":
+            return "hard rule: destructive shell command (find -delete)"
+        if parts[0] in _FIND_EXEC_FLAGS:
+            cmd, _ = _find_exec_command(parts[1:])
+            orig_cmd = orig_parts[1:1 + len(cmd)] if len(orig_parts) == len(parts) else None
+            reason = _exec_command_reason(cmd, orig_cmd)
+            if reason is not None:
+                return reason
         idx = 0
         while idx < len(parts):
-            raw = parts[idx]
-            if re.match(r"^[a-z_][a-z0-9_]*=", raw.strip("'\"")):
+            raw_tok = parts[idx]
+            if _is_env_assignment(raw_tok):
                 idx += 1
                 continue
-            bases = _token_bases(raw)
+            bases = _token_bases(raw_tok)
             if not bases:
                 idx += 1
                 continue
             if bases & _WRAPPERS:
-                idx = _strip_wrapper(parts, idx)
-                continue
-            args = parts[idx + 1:]
-            for base in sorted(bases):
-                if base in _DESTRUCTIVE_COMMANDS:
-                    return f"hard rule: destructive shell command ({base})"
-                if base == "mkfs" or base.startswith("mkfs."):
-                    return f"hard rule: destructive shell command ({base})"
-                if base == "format" and any(
-                    re.fullmatch(r"'?[a-z]:'?", a.strip("'\"")) for a in args
-                ):
-                    return "hard rule: destructive shell command (format <drive>)"
-                if base == "dd" and any(a.startswith("if=") for a in args):
-                    return "hard rule: destructive shell command (dd if=)"
-            if "find" in bases and any(a in ("-delete", "-exec") for a in args):
-                return "hard rule: destructive shell command (find)"
+                reason = _wrapper_reason(parts, idx, orig_parts)
+                if reason is not None:
+                    return reason
+                break
+            reason = _command_reason(parts, idx, orig_parts)
+            if reason is not None:
+                return reason
             break
     return None
 
@@ -350,6 +558,10 @@ def is_credential_text(text: str) -> bool:
 # --- domain guard ----------------------------------------------------------
 
 _SAFE_SCHEMES = ("https", "http")
+# Browser-internal URLs that are local settings UI, not a network destination.
+# Only these chrome:// hosts are allowed by default; every other chrome://
+# page (extensions, flags, net-export, inspect, ...) stays blocked.
+_SAFE_CHROME_HOSTS = frozenset({"settings"})
 _INTERNAL_HOSTS = frozenset({
     "localhost", "ip6-localhost", "ip6-loopback", "metadata.google.internal",
     "instance-data", "metadata",
@@ -432,11 +644,12 @@ def _looks_like_ip(host: str) -> bool:
 class DomainGuard:
     """Allow/deny domain policy for browser and network targets.
 
-    ``allow=None`` permits public http(s) hosts while still blocking IP
-    literals, internal hostnames, userinfo, non-ASCII/percent-encoded hosts
-    and unsafe schemes. An allow list (empty or not) is fail-closed: only
-    matching hosts pass. Exact patterns match the domain and its subdomains;
-    ``*.example.com`` matches subdomains only. Deny patterns always win.
+    ``allow=None`` permits public http(s) hosts and the browser's own
+    ``chrome://settings`` page while still blocking IP literals, internal
+    hostnames, userinfo, non-ASCII/percent-encoded hosts and unsafe schemes.
+    An allow list (empty or not) is fail-closed: only matching hosts pass.
+    Exact patterns match the domain and its subdomains; ``*.example.com``
+    matches subdomains only. Deny patterns always win.
     """
 
     def __init__(
@@ -480,7 +693,8 @@ class DomainGuard:
         except ValueError:
             return GateDecision.BLOCK, "domain guard: malformed URL"
         scheme = parts.scheme.lower()
-        if scheme not in self.allowed_schemes:
+        chrome_explicit = scheme in self.allowed_schemes
+        if not chrome_explicit and scheme != "chrome":
             return GateDecision.BLOCK, f"domain guard: unsafe scheme '{scheme}'"
         if parts.username is not None or parts.password is not None:
             return GateDecision.BLOCK, "domain guard: userinfo in URL blocked"
@@ -510,6 +724,12 @@ class DomainGuard:
             ascii_host = host.encode("idna").decode("ascii").lower()
         except UnicodeError:
             return GateDecision.BLOCK, "domain guard: malformed hostname"
+        if scheme == "chrome" and not chrome_explicit:
+            path = parts.path or ""
+            for _ in range(2):
+                path = unquote(path)
+            if host not in _SAFE_CHROME_HOSTS or port is not None or ".." in path.split("/"):
+                return GateDecision.BLOCK, f"domain guard: unsafe scheme '{scheme}'"
         if self.block_ip_literals and (_looks_like_ip(host) or _looks_like_ip(ascii_host)):
             return GateDecision.BLOCK, "domain guard: IP literal blocked"
         if (host in _INTERNAL_HOSTS or host.endswith(".localhost")
@@ -658,6 +878,37 @@ _ACTION_RISK: dict[str, Risk] = {
 _INPUT_KINDS = frozenset({"type", "key", "script", "api"})
 _TEXT_REQUIRED_KINDS = frozenset({"type", "key", "script"})
 _GUIDE_KINDS = {"point", "say", "done", "wait"}
+# Key-press actions carry key names (``delete``, ``ctrl delete``), not
+# semantic labels: pressing the Delete key is not a destructive confirmation.
+_KEY_KINDS = frozenset({"press", "key", "hold", "release"})
+_KEY_NAMES = frozenset({
+    "add", "alt", "altleft", "altright", "apps", "backspace", "browserback",
+    "browserfavorites", "browserforward", "browserhome", "browserrefresh",
+    "browsersearch", "browserstop", "capslock", "clear", "command", "convert",
+    "ctrl", "ctrlleft", "ctrlright", "decimal", "del", "delete", "divide", "down",
+    "end", "enter", "esc", "escape", "execute", "final", "fn", "hanguel", "hangul",
+    "hanja", "help", "home", "insert", "ins", "junja", "kana", "kanji",
+    "launchapp1", "launchapp2", "launchmail", "launchmediaselect", "left", "menu",
+    "modechange", "multiply", "nexttrack", "nonconvert", "numlock", "option",
+    "optionleft", "optionright", "pagedown", "pageup", "pause", "pgdn", "pgup",
+    "playpause", "prevtrack", "print", "printscreen", "prntscrn", "prtsc", "prtscr",
+    "return", "right", "scrolllock", "select", "separator", "shift", "shiftleft",
+    "shiftright", "sleep", "space", "stop", "subtract", "tab", "up", "volumeup",
+    "volumedown", "volumemute", "win", "winleft", "winright", "yen",
+}) | {f"f{i}" for i in range(1, 25)} | {f"num{i}" for i in range(10)}
+
+
+def _is_key_name_text(kind: str, low: str) -> bool:
+    """True when a key-press action's text is only key names (e.g. ``delete``)."""
+    if kind not in _KEY_KINDS or not low:
+        return False
+    tokens = [t for t in re.split(r"[\s+]+", low) if t]
+    if not tokens:
+        return False
+    return all(
+        t in _KEY_NAMES or len(t) == 1 or re.fullmatch(r"f\d{1,2}", t)
+        for t in tokens
+    )
 
 
 class ActuationMode(str, Enum):
@@ -748,8 +999,11 @@ def classify(action: Action, guard: DomainGuard | None = None,
             if verdict.decision is EgressDecision.BLOCKED:
                 return _blocked(verdict.block_reason())
             return Risk.WRITE, GateDecision.CONFIRM, verdict.approval_reason()
-    if any(w in low for w in _CONFIRM_WORDS) or any(p.search(low) for p in _CONFIRM_PATTERNS):
-        risk = Risk.SPEND if any(w in low for w in _SPEND_WORDS) else Risk.DESTRUCTIVE
+    confirm_low = "" if _is_key_name_text(kind, low) else low
+    if any(w in confirm_low for w in _CONFIRM_WORDS) or any(
+        p.search(confirm_low) for p in _CONFIRM_PATTERNS
+    ):
+        risk = Risk.SPEND if any(w in confirm_low for w in _SPEND_WORDS) else Risk.DESTRUCTIVE
         return risk, GateDecision.CONFIRM, "destructive/send/spend surface: human confirmation required"
     base = _ACTION_RISK[kind]
     if base is Risk.READ:

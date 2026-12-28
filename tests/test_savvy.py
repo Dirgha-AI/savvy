@@ -16,8 +16,14 @@ from savvy.voice import PHONON_31M_EN, PHONON_40M_NC  # noqa: E402
 
 class GateTests(unittest.TestCase):
     def test_hard_block_sudo(self):
-        _, decision, _ = classify(Action(kind="script", text="sudo apt install x"))
+        _, decision, _ = classify(Action(kind="script", text="sudo rm -rf /"))
         self.assertEqual(decision, GateDecision.BLOCK)
+
+    def test_sudo_confirm(self):
+        _, decision, _ = classify(Action(kind="script", text="sudo apt install x"))
+        self.assertEqual(decision, GateDecision.CONFIRM)
+        _, decision, _ = classify(Action(kind="script", text="sudo su - Charles"))
+        self.assertEqual(decision, GateDecision.CONFIRM)
 
     def test_confirm_delete(self):
         risk, decision, _ = classify(Action(kind="key", text="delete file permanently"))
