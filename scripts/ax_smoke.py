@@ -47,7 +47,9 @@ from savvy.drivers.ax import (  # noqa: E402
 DEFAULT_LIMIT = 10
 DEFAULT_DEPTH = 8
 DEFAULT_MAX_NODES = 800
-LIVE_TIMEOUT_SECONDS = 90
+# A hosted macOS runner can take longer than 90 s to walk TextEdit's AX tree
+# under load (run 52278578681 timed out at 90 s); the job cap is 15 minutes.
+LIVE_TIMEOUT_SECONDS = 180
 
 # JXA program run with `osascript -l JavaScript -e <JXA> -- app depth max`.
 # argv[0] is the application process name ("" = frontmost process),
