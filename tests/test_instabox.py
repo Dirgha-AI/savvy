@@ -206,12 +206,15 @@ class ClientTests(unittest.TestCase):
 
 
 class _FakeResponse:
-    def __init__(self, status, headers, body):
+    def __init__(self, status, headers, body, error=None):
         self.status = status
         self.headers = headers
         self._body = body
+        self._error = error
 
     def read(self, n=-1):
+        if self._error is not None:
+            raise self._error
         return self._body if n < 0 else self._body[:n]
 
     def __enter__(self):
@@ -219,6 +222,17 @@ class _FakeResponse:
 
     def __exit__(self, *exc):
         return False
+
+
+class _RaisingBody:
+    def __init__(self, error):
+        self.error = error
+
+    def read(self, n=-1):
+        raise self.error
+
+    def close(self):
+        return None
 
 
 class _Opener:
@@ -255,6 +269,25 @@ class TransportErrorTests(unittest.TestCase):
             self._transport(ConnectionResetError("reset")).request("GET", "/v1/machines")
         with self.assertRaises(InstaboxProtocolError):
             self._transport(http.client.IncompleteRead(b"")).request("GET", "/v1/machines")
+
+    def test_protocol_exceptions_map_to_protocol_errors(self):
+        with self.assertRaises(InstaboxProtocolError):
+            self._transport(http.client.BadStatusLine("garbage")).request("GET", "/v1/machines")
+        with self.assertRaises(InstaboxProtocolError):
+            self._transport(http.client.ResponseNotReady()).request("GET", "/v1/machines")
+        with self.assertRaises(InstaboxUnreachable):
+            self._transport(http.client.RemoteDisconnected("closed")).request("GET", "/v1/machines")
+
+    def test_read_failures_map_to_typed_errors(self):
+        for error, expected in ((http.client.IncompleteRead(b""), InstaboxProtocolError),
+                                (ConnectionResetError("reset"), InstaboxUnreachable),
+                                (OSError("io"), InstaboxUnreachable)):
+            with self.assertRaises(expected):
+                self._transport(_FakeResponse(200, {}, b"", error=error)).request("GET", "/v1/machines")
+            exc = urllib.error.HTTPError("https://api.instabox.sh/v1/machines", 500, "err", {},
+                                         _RaisingBody(error))
+            with self.assertRaises(expected):
+                self._transport(exc).request("GET", "/v1/machines")
 
     def test_body_size_cap_applies_to_success_and_error_bodies(self):
         big = b"x" * (MAX_BODY_BYTES + 1)

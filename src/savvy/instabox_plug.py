@@ -17,6 +17,7 @@ from .gate import Action, ActuationMode, GateDecision, classify
 from .instabox import (
     DEFAULT_BASE_URL,
     DEFAULT_TIMEOUT_S,
+    MAX_EXEC_TIMEOUT_S,
     MAX_TIMEOUT_S,
     InstaboxAuthError,
     InstaboxClient,
@@ -28,6 +29,7 @@ from .instabox import (
     InstaboxUnreachable,
     InstaboxValidationError,
     UrllibInstaboxTransport,
+    _int_field,
     _machine_id,
 )
 from .receipts import ReceiptLog, timing_payload
@@ -141,6 +143,13 @@ class InstaboxPlug:
                 return self._finish("blocked", op, machine, mutating=True,
                                     reason_code="missing_command",
                                     reason="exec needs cmd or argv")
+            timeout = values.get("timeoutSeconds", values.get("timeout_seconds"))
+            if timeout is not None:
+                try:
+                    _int_field(timeout, "timeoutSeconds", 1, MAX_EXEC_TIMEOUT_S)
+                except InstaboxValidationError as exc:
+                    return self._finish("blocked", op, machine, mutating=True,
+                                        reason_code=exc.code, reason=str(exc))
             action = Action(kind="script", text=text)
         else:
             action = Action(kind="api", text=f"{op} {machine}".strip())
