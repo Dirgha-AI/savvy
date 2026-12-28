@@ -1,0 +1,293 @@
+{
+  "live_nemotron_3_5_super_vl": {
+    "overall": {
+      "property": "ALL",
+      "n_pairs": 40,
+      "grounded": 37,
+      "prior_guess": 1,
+      "anti_prior": 2,
+      "blind_fail": 0,
+      "base_correct": 38,
+      "twin_correct": 39,
+      "base_ci": [
+        0.834958291820748,
+        0.9861796228538989
+      ],
+      "twin_ci": [
+        0.8711834051199223,
+        0.9955732825922052
+      ],
+      "pair_ci": [
+        0.8013546984090248,
+        0.9741644432281419
+      ],
+      "mcnemar_p": 1.0
+    },
+    "per_property": {
+      "affordance_state": {
+        "property": "affordance_state",
+        "n_pairs": 5,
+        "grounded": 4,
+        "prior_guess": 1,
+        "anti_prior": 0,
+        "blind_fail": 0,
+        "base_correct": 5,
+        "twin_correct": 4,
+        "base_ci": [
+          0.5655085052479191,
+          1.0
+        ],
+        "twin_ci": [
+          0.3755282641185388,
+          0.9637768390302125
+        ],
+        "pair_ci": [
+          0.3755282641185388,
+          0.9637768390302125
+        ],
+        "mcnemar_p": 1.0
+      },
+      "modal_occlusion": {
+        "property": "modal_occlusion",
+        "n_pairs": 5,
+        "grounded": 5,
+        "prior_guess": 0,
+        "anti_prior": 0,
+        "blind_fail": 0,
+        "base_correct": 5,
+        "twin_correct": 5,
+        "base_ci": [
+          0.5655085052479191,
+          1.0
+        ],
+        "twin_ci": [
+          0.5655085052479191,
+          1.0
+        ],
+        "pair_ci": [
+          0.5655085052479191,
+          1.0
+        ],
+        "mcnemar_p": 1.0
+      },
+      "duplicate_label": {
+        "property": "duplicate_label",
+        "n_pairs": 5,
+        "grounded": 5,
+        "prior_guess": 0,
+        "anti_prior": 0,
+        "blind_fail": 0,
+        "base_correct": 5,
+        "twin_correct": 5,
+        "base_ci": [
+          0.5655085052479191,
+          1.0
+        ],
+        "twin_ci": [
+          0.5655085052479191,
+          1.0
+        ],
+        "pair_ci": [
+          0.5655085052479191,
+          1.0
+        ],
+        "mcnemar_p": 1.0
+      },
+      "scroll_dependence": {
+        "property": "scroll_dependence",
+        "n_pairs": 5,
+        "grounded": 5,
+        "prior_guess": 0,
+        "anti_prior": 0,
+        "blind_fail": 0,
+        "base_correct": 5,
+        "twin_correct": 5,
+        "base_ci": [
+          0.5655085052479191,
+          1.0
+        ],
+        "twin_ci": [
+          0.5655085052479191,
+          1.0
+        ],
+        "pair_ci": [
+          0.5655085052479191,
+          1.0
+        ],
+        "mcnemar_p": 1.0
+      },
+      "density_counting": {
+        "property": "density_counting",
+        "n_pairs": 5,
+        "grounded": 4,
+        "prior_guess": 0,
+        "anti_prior": 1,
+        "blind_fail": 0,
+        "base_correct": 4,
+        "twin_correct": 5,
+        "base_ci": [
+          0.3755282641185388,
+          0.9637768390302125
+        ],
+        "twin_ci": [
+          0.5655085052479191,
+          1.0
+        ],
+        "pair_ci": [
+          0.3755282641185388,
+          0.9637768390302125
+        ],
+        "mcnemar_p": 1.0
+      },
+      "focus_state": {
+        "property": "focus_state",
+        "n_pairs": 5,
+        "grounded": 5,
+        "prior_guess": 0,
+        "anti_prior": 0,
+        "blind_fail": 0,
+        "base_correct": 5,
+        "twin_correct": 5,
+        "base_ci": [
+          0.5655085052479191,
+          1.0
+        ],
+        "twin_ci": [
+          0.5655085052479191,
+          1.0
+        ],
+        "pair_ci": [
+          0.5655085052479191,
+          1.0
+        ],
+        "mcnemar_p": 1.0
+      },
+      "selection_state": {
+        "property": "selection_state",
+        "n_pairs": 5,
+        "grounded": 5,
+        "prior_guess": 0,
+        "anti_prior": 0,
+        "blind_fail": 0,
+        "base_correct": 5,
+        "twin_correct": 5,
+        "base_ci": [
+          0.5655085052479191,
+          1.0
+        ],
+        "twin_ci": [
+          0.5655085052479191,
+          1.0
+        ],
+        "pair_ci": [
+          0.5655085052479191,
+          1.0
+        ],
+        "mcnemar_p": 1.0
+      },
+      "label_swap": {
+        "property": "label_swap",
+        "n_pairs": 5,
+        "grounded": 4,
+        "prior_guess": 0,
+        "anti_prior": 1,
+        "blind_fail": 0,
+        "base_correct": 4,
+        "twin_correct": 5,
+        "base_ci": [
+          0.3755282641185388,
+          0.9637768390302125
+        ],
+        "twin_ci": [
+          0.5655085052479191,
+          1.0
+        ],
+        "pair_ci": [
+          0.3755282641185388,
+          0.9637768390302125
+        ],
+        "mcnemar_p": 1.0
+      }
+    },
+    "sdt": {
+      "d_prime": 3.695,
+      "criterion": -0.014,
+      "hit_rate": 0.969,
+      "false_alarm_rate": 0.033,
+      "n_positive": 15,
+      "n_negative": 14
+    },
+    "guardrails": [
+      "No property fell below 80% pair accuracy at this sample size; guardrail text is withheld rather than asserted."
+    ],
+    "ablation": {
+      "per_property": {
+        "affordance_state": {
+          "unpaired": 1.0,
+          "paired": 0.8,
+          "delta": -0.19999999999999996,
+          "n_pairs": 5
+        },
+        "modal_occlusion": {
+          "unpaired": 1.0,
+          "paired": 1.0,
+          "delta": 0.0,
+          "n_pairs": 5
+        },
+        "duplicate_label": {
+          "unpaired": 1.0,
+          "paired": 1.0,
+          "delta": 0.0,
+          "n_pairs": 5
+        },
+        "scroll_dependence": {
+          "unpaired": 1.0,
+          "paired": 1.0,
+          "delta": 0.0,
+          "n_pairs": 5
+        },
+        "density_counting": {
+          "unpaired": 0.8,
+          "paired": 0.8,
+          "delta": 0.0,
+          "n_pairs": 5
+        },
+        "focus_state": {
+          "unpaired": 1.0,
+          "paired": 1.0,
+          "delta": 0.0,
+          "n_pairs": 5
+        },
+        "selection_state": {
+          "unpaired": 1.0,
+          "paired": 1.0,
+          "delta": 0.0,
+          "n_pairs": 5
+        },
+        "label_swap": {
+          "unpaired": 0.8,
+          "paired": 0.8,
+          "delta": 0.0,
+          "n_pairs": 5
+        }
+      },
+      "overall": {
+        "unpaired": 0.95,
+        "paired": 0.925,
+        "delta": -0.025,
+        "n_pairs": 40
+      }
+    },
+    "unable": {
+      "affordance_state": 0.0,
+      "modal_occlusion": 0.0,
+      "duplicate_label": 0.0,
+      "scroll_dependence": 0.0,
+      "density_counting": 0.0,
+      "focus_state": 0.0,
+      "selection_state": 0.0,
+      "label_swap": 0.0
+    },
+    "fingerprint": null
+  }
+}

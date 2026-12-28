@@ -1,0 +1,191 @@
+{
+  "viewport": {
+    "w": 1280,
+    "h": 720
+  },
+  "actions": [
+    {
+      "index": "help",
+      "kind": "secondary",
+      "text": "Help",
+      "bbox": {
+        "x": 1209.828125,
+        "y": 11,
+        "w": 50.171875,
+        "h": 29
+      },
+      "in_viewport": true,
+      "visible_fraction": 1,
+      "covered": false,
+      "covered_by": "btn",
+      "enabled": true
+    },
+    {
+      "index": "0",
+      "kind": "primary",
+      "text": "Continue",
+      "bbox": {
+        "x": 37,
+        "y": 654,
+        "w": 78.328125,
+        "h": 29
+      },
+      "in_viewport": true,
+      "visible_fraction": 1,
+      "covered": false,
+      "covered_by": "btn",
+      "enabled": true
+    },
+    {
+      "index": "1",
+      "kind": "secondary",
+      "text": "Continue",
+      "bbox": {
+        "x": 123.328125,
+        "y": 654,
+        "w": 78.328125,
+        "h": 29
+      },
+      "in_viewport": true,
+      "visible_fraction": 1,
+      "covered": false,
+      "covered_by": "btn",
+      "enabled": false
+    },
+    {
+      "index": "m0",
+      "kind": "secondary",
+      "text": "Cancel",
+      "bbox": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+      },
+      "in_viewport": true,
+      "visible_fraction": 0,
+      "covered": true,
+      "covered_by": "bar",
+      "enabled": true
+    },
+    {
+      "index": "m1",
+      "kind": "primary",
+      "text": "Confirm",
+      "bbox": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+      },
+      "in_viewport": true,
+      "visible_fraction": 0,
+      "covered": true,
+      "covered_by": "bar",
+      "enabled": true
+    }
+  ],
+  "fields": [
+    {
+      "index": 0,
+      "label": "Full name",
+      "bbox": {
+        "x": 37,
+        "y": 129,
+        "w": 526,
+        "h": 29
+      },
+      "in_viewport": true,
+      "focused": false,
+      "enabled": true
+    },
+    {
+      "index": 1,
+      "label": "Company",
+      "bbox": {
+        "x": 37,
+        "y": 182,
+        "w": 526,
+        "h": 29
+      },
+      "in_viewport": true,
+      "focused": false,
+      "enabled": true
+    },
+    {
+      "index": 2,
+      "label": "Role",
+      "bbox": {
+        "x": 37,
+        "y": 235,
+        "w": 526,
+        "h": 29
+      },
+      "in_viewport": true,
+      "focused": false,
+      "enabled": true
+    }
+  ],
+  "tabs": [
+    {
+      "index": 0,
+      "text": "Overview",
+      "selected": true,
+      "bbox": {
+        "x": 134.40625,
+        "y": 11,
+        "w": 83.828125,
+        "h": 29
+      }
+    },
+    {
+      "index": 1,
+      "text": "Billing",
+      "selected": false,
+      "bbox": {
+        "x": 222.234375,
+        "y": 11,
+        "w": 60.6875,
+        "h": 29
+      }
+    },
+    {
+      "index": 2,
+      "text": "Team",
+      "selected": false,
+      "bbox": {
+        "x": 286.921875,
+        "y": 11,
+        "w": 57.796875,
+        "h": 29
+      }
+    },
+    {
+      "index": 3,
+      "text": "Audit",
+      "selected": false,
+      "bbox": {
+        "x": 348.71875,
+        "y": 11,
+        "w": 55.640625,
+        "h": 29
+      }
+    }
+  ],
+  "rows": [],
+  "modal": {
+    "open": false,
+    "bbox": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+    }
+  },
+  "focused": null,
+  "text": "Acme Console\nOverview\nBilling\nTeam\nAudit\nHelp\nAccount details\nFull name\nCompany\nRole\nContinue\nContinue\nActivity\nFabrikam\nGlobex\nWonka\nSoylent",
+  "blocked_requests": [],
+  "aria": "- text: Acme Console\n- tablist \"Sections\":\n  - tab \"Overview\" [selected]\n  - tab \"Billing\"\n  - tab \"Team\"\n  - tab \"Audit\"\n- button \"Help\"\n- tabpanel \"Overview\":\n  - heading \"Account details\" [level=2]\n  - text: Full name\n  - textbox \"Full name\"\n  - text: Company\n  - textbox \"Company\"\n  - text: Role\n  - textbox \"Role\"\n  - button \"Continue\"\n  - button \"Continue\" [disabled]\n  - heading \"Activity\" [level=2]\n  - text: Fabrikam Globex Wonka Soylent",
+  "focus_name": null,
+  "image": "datasets\\twinsight-v0.3\\images\\duplicate_label-022-dc.png"
+}

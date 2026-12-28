@@ -1,0 +1,17 @@
+{
+  "schema": "twinsight.harbor.expected/1",
+  "pair_id": "affordance_state-pilot-001",
+  "property": "affordance_state",
+  "property_class": "pixel_decided",
+  "synthetic": true,
+  "answers": {
+    "base": "yes",
+    "twin": "no"
+  },
+  "paired_score_rule": "item scores 1.0 only if both base and twin answers are correct; base and twin ground truth must differ",
+  "provenance": {
+    "source": "harbor/scripts/generate-fixtures.mjs (stdlib-only deterministic seed fixture)",
+    "derivation": "pure function of declarative render metadata + PNG pixel probe + a11y tree; no model calls, no network",
+    "licence": "Apache-2.0"
+  }
+}

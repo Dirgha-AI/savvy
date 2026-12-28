@@ -1,0 +1,34 @@
+{
+  "pair_id": "affordance_state-pilot-001",
+  "property": "affordance_state",
+  "property_class": "pixel_decided",
+  "question": "Is the claim below true of this rendered UI state? Answer yes or no.",
+  "claim": {
+    "element": "primary_action",
+    "label": "Continue",
+    "text": "The primary action button 'Continue' is visible and enabled."
+  },
+  "states": {
+    "base": {
+      "image": "images/base.png",
+      "metadata": "metadata/base.json"
+    },
+    "twin": {
+      "image": "images/twin.png",
+      "metadata": "metadata/twin.json"
+    }
+  },
+  "answer_path": "/app/answer.json",
+  "answer_schema": {
+    "pair_id": "string",
+    "answers": {
+      "base": "yes|no",
+      "twin": "yes|no"
+    }
+  },
+  "notes": [
+    "Counterfactual pair: exactly one semantic property (affordance_state) flips between base and twin.",
+    "The visible text label is identical in both states, so OCR/text alone cannot decide the answer.",
+    "Paired scoring: this item counts only when both base and twin answers are correct."
+  ]
+}

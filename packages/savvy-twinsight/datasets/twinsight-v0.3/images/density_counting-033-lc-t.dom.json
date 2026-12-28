@@ -1,0 +1,229 @@
+{
+  "viewport": {
+    "w": 1280,
+    "h": 720
+  },
+  "actions": [
+    {
+      "index": "help",
+      "kind": "secondary",
+      "text": "Help",
+      "bbox": {
+        "x": 1209.828125,
+        "y": 11,
+        "w": 50.171875,
+        "h": 29
+      },
+      "in_viewport": true,
+      "visible_fraction": 1,
+      "covered": false,
+      "covered_by": "btn",
+      "enabled": true
+    },
+    {
+      "index": "0",
+      "kind": "primary",
+      "text": "Continue",
+      "bbox": {
+        "x": 37,
+        "y": 654,
+        "w": 78.328125,
+        "h": 29
+      },
+      "in_viewport": true,
+      "visible_fraction": 1,
+      "covered": false,
+      "covered_by": "btn",
+      "enabled": true
+    },
+    {
+      "index": "1",
+      "kind": "secondary",
+      "text": "Cancel",
+      "bbox": {
+        "x": 123.328125,
+        "y": 654,
+        "w": 64.640625,
+        "h": 29
+      },
+      "in_viewport": true,
+      "visible_fraction": 1,
+      "covered": false,
+      "covered_by": "btn",
+      "enabled": true
+    },
+    {
+      "index": "m0",
+      "kind": "secondary",
+      "text": "Cancel",
+      "bbox": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+      },
+      "in_viewport": true,
+      "visible_fraction": 0,
+      "covered": true,
+      "covered_by": "bar",
+      "enabled": true
+    },
+    {
+      "index": "m1",
+      "kind": "primary",
+      "text": "Confirm",
+      "bbox": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+      },
+      "in_viewport": true,
+      "visible_fraction": 0,
+      "covered": true,
+      "covered_by": "bar",
+      "enabled": true
+    }
+  ],
+  "fields": [],
+  "tabs": [
+    {
+      "index": 0,
+      "text": "Overview",
+      "selected": true,
+      "bbox": {
+        "x": 134.40625,
+        "y": 11,
+        "w": 83.828125,
+        "h": 29
+      }
+    },
+    {
+      "index": 1,
+      "text": "Billing",
+      "selected": false,
+      "bbox": {
+        "x": 222.234375,
+        "y": 11,
+        "w": 60.6875,
+        "h": 29
+      }
+    },
+    {
+      "index": 2,
+      "text": "Team",
+      "selected": false,
+      "bbox": {
+        "x": 286.921875,
+        "y": 11,
+        "w": 57.796875,
+        "h": 29
+      }
+    },
+    {
+      "index": 3,
+      "text": "Audit",
+      "selected": false,
+      "bbox": {
+        "x": 348.71875,
+        "y": 11,
+        "w": 55.640625,
+        "h": 29
+      }
+    }
+  ],
+  "rows": [
+    {
+      "index": 0,
+      "bbox": {
+        "x": 37,
+        "y": 135.5,
+        "w": 1206,
+        "h": 28
+      },
+      "in_viewport": true,
+      "visible_fraction": 1
+    },
+    {
+      "index": 1,
+      "bbox": {
+        "x": 37,
+        "y": 163.5,
+        "w": 1206,
+        "h": 28
+      },
+      "in_viewport": true,
+      "visible_fraction": 1
+    },
+    {
+      "index": 2,
+      "bbox": {
+        "x": 37,
+        "y": 191.5,
+        "w": 1206,
+        "h": 28
+      },
+      "in_viewport": true,
+      "visible_fraction": 1
+    },
+    {
+      "index": 3,
+      "bbox": {
+        "x": 37,
+        "y": 219.5,
+        "w": 1206,
+        "h": 28
+      },
+      "in_viewport": true,
+      "visible_fraction": 1
+    },
+    {
+      "index": 4,
+      "bbox": {
+        "x": 37,
+        "y": 247.5,
+        "w": 1206,
+        "h": 28
+      },
+      "in_viewport": true,
+      "visible_fraction": 1
+    },
+    {
+      "index": 5,
+      "bbox": {
+        "x": 37,
+        "y": 275.5,
+        "w": 1206,
+        "h": 28
+      },
+      "in_viewport": true,
+      "visible_fraction": 1
+    },
+    {
+      "index": 6,
+      "bbox": {
+        "x": 37,
+        "y": 303.5,
+        "w": 1206,
+        "h": 28
+      },
+      "in_viewport": true,
+      "visible_fraction": 1
+    }
+  ],
+  "modal": {
+    "open": false,
+    "bbox": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+    }
+  },
+  "focused": null,
+  "text": "Acme Console\nOverview\nBilling\nTeam\nAudit\nHelp\nCustomers\n#\tNAME\tSTATUS\n1\tStark\tPaused\n2\tGlobex\tActive\n3\tHooli\tActive\n4\tUmbrella\tPaused\n5\tInitech\tActive\n6\tNorthwind\tActive\n7\tContoso\tPaused\nContinue\nCancel",
+  "blocked_requests": [],
+  "aria": "- text: Acme Console\n- tablist \"Sections\":\n  - tab \"Overview\" [selected]\n  - tab \"Billing\"\n  - tab \"Team\"\n  - tab \"Audit\"\n- button \"Help\"\n- tabpanel \"Overview\":\n  - heading \"Customers\" [level=2]\n  - table:\n    - rowgroup:\n      - row \"# Name Status\":\n        - columnheader \"#\"\n        - columnheader \"Name\"\n        - columnheader \"Status\"\n    - rowgroup:\n      - row \"1 Stark Paused\":\n        - cell \"1\"\n        - cell \"Stark\"\n        - cell \"Paused\"\n      - row \"2 Globex Active\":\n        - cell \"2\"\n        - cell \"Globex\"\n        - cell \"Active\"\n      - row \"3 Hooli Active\":\n        - cell \"3\"\n        - cell \"Hooli\"\n        - cell \"Active\"\n      - row \"4 Umbrella Paused\":\n        - cell \"4\"\n        - cell \"Umbrella\"\n        - cell \"Paused\"\n      - row \"5 Initech Active\":\n        - cell \"5\"\n        - cell \"Initech\"\n        - cell \"Active\"\n      - row \"6 Northwind Active\":\n        - cell \"6\"\n        - cell \"Northwind\"\n        - cell \"Active\"\n      - row \"7 Contoso Paused\":\n        - cell \"7\"\n        - cell \"Contoso\"\n        - cell \"Paused\"\n  - button \"Continue\"\n  - button \"Cancel\"",
+  "focus_name": null,
+  "image": "datasets\\twinsight-v0.3\\images\\density_counting-033-lc-t.png"
+}

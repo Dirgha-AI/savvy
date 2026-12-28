@@ -1,0 +1,5 @@
+{
+  "schema": "twinsight.run/1",
+  "synthetic": true,
+  "run_name": "regressed-fixture"
+}

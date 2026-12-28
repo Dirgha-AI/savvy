@@ -1,0 +1,57 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "savvy-twinsight"
+version = "0.4.0b0"
+description = "TwinSight: counterfactual paired-render UI evaluation and regression gate, folded into Savvy"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{name = "Salik Shah"}]
+keywords = ["evaluation", "counterfactual", "gui-agent", "vlm", "benchmark", "savvy"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Software Development :: Testing",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+# Base install: scoring, gate, certify, manifest and the CLI. Rendering,
+# provider calls, clinical research and Ed25519 signing are explicit extras so
+# importing the base package never pulls Playwright, Pillow, NumPy or a
+# provider SDK.
+dependencies = [
+  "pydantic>=2.5",
+]
+
+[project.optional-dependencies]
+render = ["playwright==1.65.3", "pillow>=10.0", "numpy>=1.26", "imagehash>=4.3"]
+providers = ["openai>=1.40"]
+clinical = ["pillow>=10.0"]
+sign = ["cryptography>=42"]
+dev = ["pytest>=8.0", "cryptography>=42"]
+all = ["savvy-twinsight[render,providers,clinical,sign]"]
+
+[project.urls]
+Homepage = "https://github.com/Dirgha-AI/savvy"
+Repository = "https://github.com/Dirgha-AI/savvy"
+Issues = "https://github.com/Dirgha-AI/savvy/issues"
+
+[project.scripts]
+twinsight = "twinsight.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["twinsight*"]
+
+[tool.setuptools.package-data]
+twinsight = ["assets/fonts/*.ttf", "assets/*.txt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

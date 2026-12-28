@@ -1,0 +1,15 @@
+services:
+  twinsight:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: savvy-twinsight:0.4.0b0
+    volumes:
+      - ./reports:/app/reports
+      - ./runs:/app/runs
+      - ./datasets:/app/datasets
+      - ./baselines:/app/baselines
+    environment:
+      PYTHONUNBUFFERED: "1"
+      TZ: "UTC"
+    command: ["all", "--pairs", "30", "--synthetic", "blind", "--run-name", "demo"]

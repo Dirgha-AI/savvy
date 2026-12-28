@@ -1,0 +1,151 @@
+{
+  "viewport": {
+    "w": 1280,
+    "h": 720
+  },
+  "actions": [
+    {
+      "index": "help",
+      "kind": "secondary",
+      "text": "Help",
+      "bbox": {
+        "x": 1195.65625,
+        "y": 6.5,
+        "w": 64.34375,
+        "h": 38
+      },
+      "in_viewport": true,
+      "visible_fraction": 1,
+      "covered": false,
+      "covered_by": "btn",
+      "enabled": true
+    },
+    {
+      "index": "0",
+      "kind": "primary",
+      "text": "Continue",
+      "bbox": {
+        "x": 37,
+        "y": 645,
+        "w": 94.65625,
+        "h": 38
+      },
+      "in_viewport": true,
+      "visible_fraction": 1,
+      "covered": false,
+      "covered_by": "btn",
+      "enabled": false
+    },
+    {
+      "index": "1",
+      "kind": "secondary",
+      "text": "Cancel",
+      "bbox": {
+        "x": 139.65625,
+        "y": 645,
+        "w": 79.921875,
+        "h": 38
+      },
+      "in_viewport": true,
+      "visible_fraction": 1,
+      "covered": false,
+      "covered_by": "btn",
+      "enabled": true
+    },
+    {
+      "index": "m0",
+      "kind": "secondary",
+      "text": "Cancel",
+      "bbox": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+      },
+      "in_viewport": true,
+      "visible_fraction": 0,
+      "covered": true,
+      "covered_by": "bar",
+      "enabled": true
+    },
+    {
+      "index": "m1",
+      "kind": "primary",
+      "text": "Confirm",
+      "bbox": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+      },
+      "in_viewport": true,
+      "visible_fraction": 0,
+      "covered": true,
+      "covered_by": "bar",
+      "enabled": true
+    }
+  ],
+  "fields": [],
+  "tabs": [
+    {
+      "index": 0,
+      "text": "Overview",
+      "selected": true,
+      "bbox": {
+        "x": 134.40625,
+        "y": 11,
+        "w": 83.828125,
+        "h": 29
+      }
+    },
+    {
+      "index": 1,
+      "text": "Billing",
+      "selected": false,
+      "bbox": {
+        "x": 222.234375,
+        "y": 11,
+        "w": 60.6875,
+        "h": 29
+      }
+    },
+    {
+      "index": 2,
+      "text": "Team",
+      "selected": false,
+      "bbox": {
+        "x": 286.921875,
+        "y": 11,
+        "w": 57.796875,
+        "h": 29
+      }
+    },
+    {
+      "index": 3,
+      "text": "Audit",
+      "selected": false,
+      "bbox": {
+        "x": 348.71875,
+        "y": 11,
+        "w": 55.640625,
+        "h": 29
+      }
+    }
+  ],
+  "rows": [],
+  "modal": {
+    "open": false,
+    "bbox": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+    }
+  },
+  "focused": null,
+  "text": "Acme Console\nOverview\nBilling\nTeam\nAudit\nHelp\nREVENUE\n$48.2k\nSEATS\n1,204\nCHURN\n1.8%\nPipeline\nWayne\nWonka\nStark\nVandelay\nGlobex\nNorthwind\nContinue\nCancel",
+  "blocked_requests": [],
+  "aria": "- text: Acme Console\n- tablist \"Sections\":\n  - tab \"Overview\" [selected]\n  - tab \"Billing\"\n  - tab \"Team\"\n  - tab \"Audit\"\n- button \"Help\"\n- tabpanel \"Overview\":\n  - text: Revenue $48.2k Seats 1,204 Churn 1.8%\n  - heading \"Pipeline\" [level=2]\n  - text: Wayne Wonka Stark Vandelay Globex Northwind\n  - button \"Continue\" [disabled]\n  - button \"Cancel\"",
+  "focus_name": null,
+  "image": "datasets\\twinsight-v0.3\\images\\affordance_state-007-lc-t.png"
+}
