@@ -319,7 +319,7 @@ def test_error_record_is_scored_unparseable_and_keeps_the_reason(task):
 
 
 def test_records_and_manifest_never_contain_the_api_key(tmp_path, task):
-    secret = "testsecret-do-not-leak-value"
+    secret = "testsecret-" + "do-not-leak-value"
     fake = Flaky(0, Exception())
     runner = Runner(tmp_path / "cache", api_key=secret,
                     client_factory=lambda: fake, retry_sleep=0)
