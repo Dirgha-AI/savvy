@@ -192,6 +192,7 @@ class DefaultRegistryTests(unittest.TestCase):
             "exec": ["cli-hub"],
             "noca": ["browser", "computer", "terminal"],
             "phone": ["android-adb", "ios-wda"],
+            "sandbox": ["instabox"],
             "stt": ["faster-whisper"],
             "tts": ["phonon-31m"],
             "vault": ["file-encrypted", "memory"],

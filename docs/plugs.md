@@ -50,8 +50,8 @@ default_registry()  # a11y/{accesskit,atspi,ax,uia}, decider/rules,
                     # stt/faster-whisper, tts/phonon-31m, driver/uia,
                     # exec/cli-hub, judge/deterministic, noca/computer,
                     # noca/browser, noca/terminal, phone/android-adb,
-                    # phone/ios-wda, browser-executor/cdp, vault/memory,
-                    # vault/file-encrypted, desktop/* - all lazy
+                    # phone/ios-wda, sandbox/instabox, browser-executor/cdp,
+                    # vault/memory, vault/file-encrypted, desktop/* - all lazy
 register_entry_points(registry)  # add installed savvy.plug.<kind> entry points
 ```
 
