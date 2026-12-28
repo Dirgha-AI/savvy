@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import socket
 import time
 import urllib.error
@@ -34,9 +35,11 @@ from .receipts import ReceiptLog, timing_payload
 
 DEFAULT_BASE_URL = "https://api.instabox.sh"
 DEFAULT_TIMEOUT_S = 30.0
-MAX_TIMEOUT_S = 120.0
+MAX_TIMEOUT_S = 660.0
 MAX_BODY_BYTES = 8 * 1024 * 1024
 MAX_EXEC_TIMEOUT_S = 600
+EXEC_GRACE_S = 30
+DEFAULT_EXEC_TIMEOUT_S = 60
 UNAVAILABLE_COOLDOWN_S = 30.0
 
 #: Operations the plug accepts. Reads never need approval; writes do.
@@ -191,13 +194,21 @@ class InstaboxResponse:
             raise InstaboxProtocolError(f"response is not valid JSON: {exc}") from None
 
 
+class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect: the API key must not travel to another origin."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 @runtime_checkable
 class InstaboxTransport(Protocol):
     """The one network-touching seam; injected everywhere else."""
 
     def request(self, method: str, path: str, *,
                 json_body: Mapping[str, Any] | None = None,
-                headers: Mapping[str, str] | None = None) -> InstaboxResponse:
+                headers: Mapping[str, str] | None = None,
+                timeout_s: float | None = None) -> InstaboxResponse:
         ...
 
     def close(self) -> None:
@@ -208,8 +219,9 @@ class UrllibInstaboxTransport:
     """Stdlib HTTPS transport for the InstaBox REST API.
 
     The API key is sent only in the ``X-API-Key`` header. Representations
-    mask it, error messages carry method/path/status only, and response
-    headers are sanitized before they are stored.
+    mask it, error messages carry method/path/status only, response headers
+    are sanitized before they are stored, and redirects are refused so the
+    key is never forwarded to another origin.
     """
 
     def __init__(self, base_url: str = DEFAULT_BASE_URL, *,
@@ -222,6 +234,7 @@ class UrllibInstaboxTransport:
         self.base_url = str(base_url).rstrip("/")
         self._api_key = str(api_key or "")
         self.timeout_s = _bounded_timeout(timeout_s)
+        self._opener = urllib.request.build_opener(_RefuseRedirects())
 
     def __repr__(self) -> str:
         auth = "set" if self._api_key else "unset"
@@ -231,7 +244,8 @@ class UrllibInstaboxTransport:
 
     def request(self, method: str, path: str, *,
                 json_body: Mapping[str, Any] | None = None,
-                headers: Mapping[str, str] | None = None) -> InstaboxResponse:
+                headers: Mapping[str, str] | None = None,
+                timeout_s: float | None = None) -> InstaboxResponse:
         verb = str(method or "").upper()
         if verb not in _METHODS:
             raise InstaboxValidationError(f"unsupported method {method!r}", method=verb, path=str(path))
@@ -239,6 +253,7 @@ class UrllibInstaboxTransport:
         if not self._api_key:
             raise InstaboxAuthError("no API key configured (set INSTABOX_API_KEY)",
                                     method=verb, path=safe_path)
+        read_timeout = self.timeout_s if timeout_s is None else _bounded_timeout(timeout_s)
         data = None
         if json_body is not None:
             data = json.dumps(dict(json_body)).encode("utf-8")
@@ -250,7 +265,7 @@ class UrllibInstaboxTransport:
         request = urllib.request.Request(
             self.base_url + safe_path, data=data, headers=request_headers, method=verb)
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout_s) as response:
+            with self._opener.open(request, timeout=read_timeout) as response:
                 body = response.read(MAX_BODY_BYTES + 1)
                 if len(body) > MAX_BODY_BYTES:
                     raise InstaboxProtocolError("response body exceeds the size cap",
@@ -258,6 +273,9 @@ class UrllibInstaboxTransport:
                 return InstaboxResponse(response.status, dict(response.headers.items()), body)
         except urllib.error.HTTPError as exc:
             body = exc.read(MAX_BODY_BYTES) or b""
+            if 300 <= exc.code < 400:
+                raise InstaboxProtocolError("redirect refused: credentials are never forwarded",
+                                            method=verb, path=safe_path, status=exc.code) from None
             if exc.code in (401, 403):
                 raise InstaboxAuthError("service rejected the API key",
                                         method=verb, path=safe_path, status=exc.code) from None
@@ -299,14 +317,21 @@ class InstaboxClient:
 
     def _request(self, method: str, path: str, *,
                  json_body: Mapping[str, Any] | None = None,
-                 headers: Mapping[str, str] | None = None) -> InstaboxResponse:
-        return self.transport.request(method, path, json_body=json_body, headers=headers)
+                 headers: Mapping[str, str] | None = None,
+                 timeout_s: float | None = None) -> InstaboxResponse:
+        return self.transport.request(method, path, json_body=json_body, headers=headers,
+                                      timeout_s=timeout_s)
 
     def list_machines(self) -> InstaboxResponse:
         return self._request("GET", "/v1/machines")
 
     def get_machine(self, machine_id: str) -> InstaboxResponse:
         return self._request("GET", f"/v1/machines/{_machine_id(machine_id)}")
+
+    def get_operation(self, operation_id: str) -> InstaboxResponse:
+        if not isinstance(operation_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", operation_id):
+            raise InstaboxValidationError(f"invalid operation id {operation_id!r}")
+        return self._request("GET", f"/v1/operations/{operation_id}")
 
     def usage(self) -> InstaboxResponse:
         return self._request("GET", "/v1/usage")
@@ -356,8 +381,9 @@ class InstaboxClient:
                 raise InstaboxValidationError(
                     f"timeoutSeconds must be in 1..{MAX_EXEC_TIMEOUT_S}, got {timeout}")
             body["timeoutSeconds"] = timeout
+        remote_timeout = body.get("timeoutSeconds", DEFAULT_EXEC_TIMEOUT_S)
         return self._request("POST", f"/v1/machines/{_machine_id(machine_id)}/exec",
-                             json_body=body)
+                             json_body=body, timeout_s=remote_timeout + EXEC_GRACE_S)
 
     def _lifecycle(self, machine_id: str, action: str) -> InstaboxResponse:
         machine = _machine_id(machine_id)
@@ -560,9 +586,62 @@ class InstaboxPlug:
                                 reason_code=exc.code, reason=str(exc),
                                 request_hash=request_hash)
         dispatch = time.perf_counter() - started
+        if not result.ok:
+            if result.status_code >= 500:
+                return self._finish("unavailable", op, machine, mutating=mutating,
+                                    reason_code="upstream_error",
+                                    reason=f"upstream returned HTTP {result.status_code}",
+                                    result=result, request_hash=request_hash, dispatch=dispatch)
+            return self._finish("blocked", op, machine, mutating=mutating,
+                                reason_code="upstream_rejected",
+                                reason=f"upstream returned HTTP {result.status_code}",
+                                result=result, request_hash=request_hash, dispatch=dispatch)
         return self._finish("executed", op, machine, mutating=mutating,
                             reason_code="dispatched", reason="dispatched",
                             result=result, request_hash=request_hash, dispatch=dispatch)
+
+    def wait_ready(self, machine_id: str, *, timeout_s: float = 180.0,
+                   interval_s: float = 2.0,
+                   sleep: Callable[[float], None] = time.sleep,
+                   clock: Callable[[], float] = time.monotonic) -> dict[str, Any]:
+        """Poll a machine until it is running (bounded, read-only)."""
+        try:
+            machine = _machine_id(machine_id)
+        except InstaboxValidationError as exc:
+            return {"ok": False, "reason_code": exc.code, "reason": str(exc), "state": ""}
+        if self.client is None:
+            return {"ok": False, "reason_code": "no_transport",
+                    "reason": "no InstaBox transport configured", "state": ""}
+        deadline = clock() + max(0.0, float(timeout_s))
+        last_state = ""
+        while True:
+            try:
+                response = self.client.get_machine(machine)
+            except InstaboxError as exc:
+                return {"ok": False, "reason_code": exc.code, "reason": str(exc),
+                        "state": last_state}
+            if not response.ok:
+                code = "upstream_error" if response.status_code >= 500 else "upstream_rejected"
+                return {"ok": False, "reason_code": code,
+                        "reason": f"upstream returned HTTP {response.status_code}",
+                        "state": last_state}
+            try:
+                data = response.json()
+            except InstaboxProtocolError as exc:
+                return {"ok": False, "reason_code": exc.code, "reason": str(exc),
+                        "state": last_state}
+            state = str(data.get("state", "")) if isinstance(data, dict) else ""
+            last_state = state
+            if state == "running":
+                return {"ok": True, "reason_code": "ready", "state": state, "machine": data}
+            if state in ("error", "failed", "deleted", "deleting"):
+                return {"ok": False, "reason_code": "machine_failed",
+                        "reason": f"machine is {state}", "state": state}
+            if clock() >= deadline:
+                return {"ok": False, "reason_code": "timeout",
+                        "reason": f"machine not running after {timeout_s}s (state {state or 'unknown'})",
+                        "state": state}
+            sleep(interval_s)
 
     def _dispatch(self, op: str, machine: str, values: Mapping[str, Any]) -> InstaboxResponse:
         client = self.client

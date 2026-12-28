@@ -70,13 +70,25 @@ The plug is also registered as `sandbox/instabox` in the plug registry
 ## Limits and failure modes
 
 - The API key is sent only in the `X-API-Key` header; `repr` masks it, error
-  messages carry method/path/status only, and response headers are sanitized.
+  messages carry method/path/status only, response headers are sanitized, and
+  redirects are refused so the key never travels to another origin.
 - 401/403 → `auth_denied`; 404 → `not_found`; timeout → `timeout`; network
   failure → `unreachable`; malformed JSON → `bad_response`. Auth, timeout and
   unreachable mark the plug unavailable with a cooldown (one attempt, no retry
   storm).
+- A non-2xx response is never reported as `executed`: 5xx is `unavailable`
+  (`upstream_error`), other statuses are `blocked` (`upstream_rejected`), and
+  the CLI exits nonzero.
 - `exec` timeout is bounded to 1–600 seconds (InstaBox's own limit); a
-  command that runs past it is killed by InstaBox and exits 124.
+  command that runs past it is killed by InstaBox and exits 124. The HTTP
+  request blocks until the command exits, so the transport read deadline is
+  the remote timeout plus a 30 s grace margin (90 s by default, up to 630 s).
+- `offload` uses the `machineId` from the create operation, starts a stopped
+  machine (or resumes a paused one), and waits up to `--wait-timeout` seconds
+  (default 180) for the machine to be `running` before `exec`; a failed or
+  timed-out machine is reported distinctly and nothing is executed.
+- A lifecycle call that times out leaves the outcome uncertain (the machine
+  may still be starting or stopping): read the machine state before retrying.
 - InstaBox bills machine runtime while a machine runs (a paused machine pays
   disk only), so the approval gate is also the spend control.
 - Live verification against a real machine is not part of the unit tests:

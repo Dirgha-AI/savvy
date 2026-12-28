@@ -53,6 +53,7 @@ def _outcome_dict(outcome: InstaboxPlugOutcome) -> dict[str, Any]:
     }
     if outcome.result is not None:
         data["status_code"] = outcome.result.status_code
+        data["ok"] = outcome.result.ok
         data["body_sha256"] = outcome.result.body_sha256
         try:
             data["body"] = outcome.result.json()
@@ -114,6 +115,24 @@ def _cmd_simple(args: argparse.Namespace, operation: str, *, machine: str = "",
     return 0 if outcome.status in ("dry_run", "executed") else 1
 
 
+def _machine_id_from(outcome: InstaboxPlugOutcome) -> str:
+    if outcome.result is None:
+        return ""
+    try:
+        body = outcome.result.json()
+    except Exception:
+        return ""
+    if isinstance(body, dict):
+        if isinstance(body.get("machineId"), str):
+            return body["machineId"]
+        machine = body.get("machine")
+        if isinstance(machine, dict) and isinstance(machine.get("id"), str):
+            return machine["id"]
+        if isinstance(body.get("id"), str) and body["id"].startswith("m_"):
+            return body["id"]
+    return ""
+
+
 def _cmd_offload(args: argparse.Namespace) -> int:
     params = _command_params(args)
     if params is None:
@@ -130,13 +149,16 @@ def _cmd_offload(args: argparse.Namespace) -> int:
                     approved=args.approved)))
             steps.append(_outcome_dict(plug.act(
                 "exec", machine="m_planned", params=params, approved=args.approved)))
-            _print({"status": "dry_run", "name": args.name, "steps": steps})
-            return 0
+            ok = all(step["status"] == "dry_run" for step in steps)
+            _print({"status": "dry_run" if ok else "needs_approval",
+                    "name": args.name, "steps": steps})
+            return 0 if ok else 1
         listed = plug.act("list")
         if listed.status != "executed":
             _print(_outcome_dict(listed))
             return 1
         machine = _find_by_name(_machines_from(listed), args.name)
+        machine_id = str(machine.get("id", "")) if machine else ""
         if machine is None and args.create:
             created = plug.act("create", params={
                 "name": args.name, "vcpus": args.vcpus,
@@ -145,19 +167,45 @@ def _cmd_offload(args: argparse.Namespace) -> int:
             if created.status != "executed":
                 _print(_outcome_dict(created))
                 return 1
-            relisted = plug.act("list")
-            machine = _find_by_name(_machines_from(relisted), args.name) if relisted.status == "executed" else None
-        if machine is None:
+            machine_id = _machine_id_from(created)
+            if not machine_id:
+                relisted = plug.act("list")
+                found = _find_by_name(_machines_from(relisted), args.name) if relisted.status == "executed" else None
+                machine_id = str(found.get("id", "")) if found else ""
+            if not machine_id:
+                _print({"status": "blocked", "operation": "offload", "machine": args.name,
+                        "reason_code": "machine_not_found",
+                        "reason": "create returned no machineId and the machine is not listed yet"})
+                return 1
+        if not machine_id:
             _print({"status": "blocked", "operation": "offload", "machine": args.name,
                     "reason_code": "machine_not_found",
                     "reason": f"no machine named {args.name!r}; pass --create to make one"})
             return 1
-        outcome = plug.act("exec", machine=str(machine.get("id", "")), params=params,
-                           approved=args.approved)
+        if machine is not None:
+            state = str(machine.get("state", ""))
+            if state == "stopped":
+                started = plug.act("start", machine=machine_id, approved=args.approved)
+                if started.status != "executed":
+                    _print(_outcome_dict(started))
+                    return 1
+            elif state in ("paused", "suspended"):
+                resumed = plug.act("resume", machine=machine_id, approved=args.approved)
+                if resumed.status != "executed":
+                    _print(_outcome_dict(resumed))
+                    return 1
+        ready = plug.wait_ready(machine_id, timeout_s=args.wait_timeout)
+        if not ready.get("ok"):
+            _print({"status": "blocked", "operation": "offload", "machine": machine_id,
+                    "reason_code": ready.get("reason_code", "not_ready"),
+                    "reason": ready.get("reason", "machine not ready"),
+                    "state": ready.get("state", "")})
+            return 1
+        outcome = plug.act("exec", machine=machine_id, params=params, approved=args.approved)
     finally:
         plug.close()
     _print(_outcome_dict(outcome))
-    return 0 if outcome.status in ("dry_run", "executed") else 1
+    return 0 if outcome.status == "executed" else 1
 
 
 def _add_common(parser: argparse.ArgumentParser) -> None:
@@ -220,6 +268,8 @@ def build_parser() -> argparse.ArgumentParser:
     offload.add_argument("--template", default=None)
     offload.add_argument("--cwd", default=None)
     offload.add_argument("--timeout", type=int, default=None)
+    offload.add_argument("--wait-timeout", dest="wait_timeout", type=float, default=180.0,
+                         help="seconds to wait for the machine to be running (default 180)")
     offload.add_argument("command", nargs="*")
     _add_common(offload)
     offload.set_defaults(func=_cmd_offload)
