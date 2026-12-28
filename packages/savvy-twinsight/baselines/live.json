@@ -1,0 +1,162 @@
+{
+  "schema": "twinsight.gate/1",
+  "run": "live-benchmark",
+  "synthetic": false,
+  "dataset": {
+    "name": "twinsight-v0.3",
+    "n_pairs": 240,
+    "digest": "17a22379557792549c010551a00eb363"
+  },
+  "models": {
+    "free_nemotron_3_5_super_vl": {
+      "pair_accuracy": 0.85,
+      "base_accuracy": 1.0,
+      "twin_accuracy": 0.85,
+      "n_pairs": 40,
+      "per_property": {
+        "affordance_state": {
+          "pair_accuracy": 0.0,
+          "n_pairs": 5
+        },
+        "modal_occlusion": {
+          "pair_accuracy": 0.8,
+          "n_pairs": 5
+        },
+        "duplicate_label": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 5
+        },
+        "scroll_dependence": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 5
+        },
+        "density_counting": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 5
+        },
+        "focus_state": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 5
+        },
+        "selection_state": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 5
+        },
+        "label_swap": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 5
+        }
+      }
+    },
+    "nvidia_nemotron_3_nano_omni_30b_a3b_reasoning_free": {
+      "pair_accuracy": 0.875,
+      "base_accuracy": 1.0,
+      "twin_accuracy": 0.875,
+      "n_pairs": 40,
+      "per_property": {
+        "affordance_state": {
+          "pair_accuracy": 0.8,
+          "n_pairs": 5
+        },
+        "modal_occlusion": {
+          "pair_accuracy": 0.8,
+          "n_pairs": 5
+        },
+        "duplicate_label": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 5
+        },
+        "scroll_dependence": {
+          "pair_accuracy": 0.4,
+          "n_pairs": 5
+        },
+        "density_counting": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 5
+        },
+        "focus_state": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 5
+        },
+        "selection_state": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 5
+        },
+        "label_swap": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 5
+        }
+      }
+    },
+    "particle_ai_particle_1_free": {
+      "pair_accuracy": 0.975,
+      "base_accuracy": 0.975,
+      "twin_accuracy": 1.0,
+      "n_pairs": 40,
+      "per_property": {
+        "affordance_state": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 5
+        },
+        "modal_occlusion": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 5
+        },
+        "duplicate_label": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 5
+        },
+        "scroll_dependence": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 5
+        },
+        "density_counting": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 5
+        },
+        "focus_state": {
+          "pair_accuracy": 0.8,
+          "n_pairs": 5
+        },
+        "selection_state": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 5
+        },
+        "label_swap": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 5
+        }
+      }
+    }
+  },
+  "integrity": {
+    "n": 240,
+    "unparseable_rate": 0.0292,
+    "error_rate": 0.0,
+    "served_calls": 240,
+    "served_drift": 0,
+    "missing_usage": 0,
+    "cache_hit_rate": 0.3333,
+    "per_engine": {
+      "free_nemotron_3_5_super_vl": {
+        "n": 80,
+        "unparseable_rate": 0.05,
+        "error_rate": 0.0
+      },
+      "nvidia_nemotron_3_nano_omni_30b_a3b_reasoning_free": {
+        "n": 80,
+        "unparseable_rate": 0.025,
+        "error_rate": 0.0
+      },
+      "particle_ai_particle_1_free": {
+        "n": 80,
+        "unparseable_rate": 0.0125,
+        "error_rate": 0.0
+      }
+    },
+    "worst_unparseable_rate": 0.05,
+    "worst_unparseable_engine": "free_nemotron_3_5_super_vl",
+    "worst_error_rate": 0.0,
+    "worst_error_engine": "free_nemotron_3_5_super_vl"
+  }
+}

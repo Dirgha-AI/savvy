@@ -1,0 +1,44 @@
+{
+  "schema": "twinsight.gate/1",
+  "run": "regressed-fixture",
+  "synthetic": true,
+  "dataset": {
+    "name": "regressed-fixture",
+    "n_pairs": 2,
+    "digest": "8a0d7aba90fb0ab6e0322bac9728c93a"
+  },
+  "models": {
+    "fixture_model": {
+      "pair_accuracy": 1.0,
+      "base_accuracy": 1.0,
+      "twin_accuracy": 1.0,
+      "n_pairs": 2,
+      "per_property": {
+        "affordance_state": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 2
+        }
+      }
+    }
+  },
+  "integrity": {
+    "n": 4,
+    "unparseable_rate": 0.0,
+    "error_rate": 0.0,
+    "served_calls": 0,
+    "served_drift": 0,
+    "missing_usage": 0,
+    "cache_hit_rate": 0.0,
+    "per_engine": {
+      "fixture_model": {
+        "n": 4,
+        "unparseable_rate": 0.0,
+        "error_rate": 0.0
+      }
+    },
+    "worst_unparseable_rate": 0.0,
+    "worst_unparseable_engine": "fixture_model",
+    "worst_error_rate": 0.0,
+    "worst_error_engine": "fixture_model"
+  }
+}

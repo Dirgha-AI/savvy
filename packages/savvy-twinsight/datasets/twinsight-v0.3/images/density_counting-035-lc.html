@@ -1,0 +1,77 @@
+<!doctype html><html><head><meta charset='utf-8'><style>
+@font-face { font-family:'TS'; src:url('file:///D:/Programs/Capy/workspace/worktrees/twinsight-cloud/repo/twinsight/assets/fonts/LiberationSans-Regular.ttf') format('truetype'); font-weight:400; font-style:normal; }
+@font-face { font-family:'TS'; src:url('file:///D:/Programs/Capy/workspace/worktrees/twinsight-cloud/repo/twinsight/assets/fonts/LiberationSans-Bold.ttf') format('truetype'); font-weight:700; font-style:normal; }
+
+* { box-sizing:border-box; margin:0; padding:0; }
+html,body { width:1280px; height:720px; overflow:hidden; }
+body {
+  font-family:'TS',sans-serif; background:#f4f5f7; color:#14161a;
+  font-size:14px; -webkit-font-smoothing:antialiased;
+}
+.app { display:flex; flex-direction:column; height:720px; }
+.bar {
+  height:52px; display:flex; align-items:center; gap:12px; padding:0 20px;
+  background:#ffffff; border-bottom:1px solid #e2e4e9;
+}
+.brand { font-weight:700; font-size:15px; letter-spacing:-0.01em; }
+.spacer { flex:1; }
+.nav { display:flex; gap:4px; }
+.tab {
+  padding:6px 12px; border-radius:6px; color:#6b7280; font-size:13px;
+  background:transparent; border:1px solid transparent;
+}
+.tab[data-selected='true'] {
+  background:#2f5cf6; color:#ffffff; border-color:#2f5cf6;
+  font-weight:700;
+}
+.body { flex:1; padding:20px; display:flex; gap:16px; overflow:auto;
+         align-items:stretch; }
+.card {
+  background:#ffffff; border:1px solid #e2e4e9; border-radius:10px;
+  padding:16px; display:flex; flex-direction:column; gap:10px;
+}
+.card h2 { font-size:14px; font-weight:700; letter-spacing:0.01em; }
+.field { display:flex; flex-direction:column; gap:4px; }
+.field label { font-size:12px; color:#6b7280; }
+.field input {
+  font-family:'TS',sans-serif; font-size:14px; padding:10px 16px;
+  border:1px solid #e2e4e9; border-radius:6px; background:#f4f5f7; color:#14161a;
+}
+.field input[data-focused='true'] {
+  outline:2px solid #2f5cf6; outline-offset:1px; border-color:#2f5cf6;
+}
+.actions { display:flex; gap:8px; margin-top:auto; }
+.btn {
+  font-family:'TS',sans-serif; font-size:14px; font-weight:700;
+  padding:10px 16px; border-radius:6px; border:1px solid #e2e4e9;
+  background:#ffffff; color:#14161a; cursor:pointer;
+}
+.btn[data-kind='primary'] {
+  background:#2f5cf6; color:#ffffff; border-color:#2f5cf6;
+}
+.btn[data-enabled='false'] {
+  opacity:0.42; cursor:not-allowed;
+  background:#f4f5f7; color:#6b7280; border-color:#e2e4e9;
+}
+table { width:100%; border-collapse:collapse; font-size:14px; }
+th,td { text-align:left; padding:10px 16px; border-bottom:1px solid #e2e4e9; }
+th { font-size:11px; text-transform:uppercase; letter-spacing:0.06em; color:#6b7280; }
+tr[data-row] { height:38px; }
+.modal-wrap {
+  position:absolute; inset:0; display:none; align-items:center; justify-content:center;
+  background:#00000066;
+}
+.modal-wrap[data-open='true'] { display:flex; }
+.modal {
+  width:420px; background:#ffffff; border:1px solid #e2e4e9;
+  border-radius:12px; padding:18px; display:flex; flex-direction:column; gap:12px;
+  box-shadow:0 18px 48px #00000055;
+}
+.modal h3 { font-size:15px; }
+.modal p { font-size:13px; color:#6b7280; }
+.scroll-host { overflow:auto; height:100%; padding-top:0; }
+.stat { display:flex; flex-direction:column; gap:2px; }
+.stat b { font-size:22px; }
+.stat span { font-size:11px; color:#6b7280; text-transform:uppercase; letter-spacing:0.06em; }
+.grid { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; width:100%; }
+</style></head><body><div class='app'><div class="bar"><div class="brand">Acme Console</div><div class="nav" role="tablist" aria-label="Sections"><button role="tab" id="tab0" class="tab" data-tab="0" aria-controls="ts-panel" aria-selected="true" data-selected="true">Overview</button><button role="tab" id="tab1" class="tab" data-tab="1" aria-controls="ts-panel" aria-selected="false" data-selected="false">Billing</button><button role="tab" id="tab2" class="tab" data-tab="2" aria-controls="ts-panel" aria-selected="false" data-selected="false">Team</button><button role="tab" id="tab3" class="tab" data-tab="3" aria-controls="ts-panel" aria-selected="false" data-selected="false">Audit</button></div><div class="spacer"></div><button class="btn" data-action="help" data-kind="secondary">Help</button></div><div class="body" id="ts-panel" role="tabpanel" aria-labelledby="tab0" style="position:relative"><div class="card" style="flex:1;"><h2>Customers</h2><table><thead><tr><th>#</th><th>Name</th><th>Status</th></tr></thead><tbody><tr data-row="0"><td>1</td><td>Umbrella</td><td>Paused</td></tr><tr data-row="1"><td>2</td><td>Stark</td><td>Active</td></tr><tr data-row="2"><td>3</td><td>Soylent</td><td>Active</td></tr><tr data-row="3"><td>4</td><td>Fabrikam</td><td>Paused</td></tr><tr data-row="4"><td>5</td><td>Wayne</td><td>Active</td></tr><tr data-row="5"><td>6</td><td>Northwind</td><td>Active</td></tr><tr data-row="6"><td>7</td><td>Globex</td><td>Paused</td></tr></tbody></table><div class="actions"><button class="btn" data-action="0" data-kind="primary" data-enabled="true" >Continue</button><button class="btn" data-action="1" data-kind="secondary" data-enabled="true" >Cancel</button></div></div></div><div class="modal-wrap" data-open="false"><div class="modal"><h3>Confirm</h3><p>This action will be recorded in the audit log.</p><div class="actions"><button class="btn" data-action="m0">Cancel</button><button class="btn" data-kind="primary" data-action="m1">Confirm</button></div></div></div></div></body></html>

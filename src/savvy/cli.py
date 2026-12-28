@@ -44,6 +44,65 @@ def _cmd_demo(argv: list[str]) -> int:
     return 0
 
 
+def _resolve_twinsight_dataset(explicit: str | None) -> Path | None:
+    if explicit:
+        return Path(explicit)
+    for candidate in (Path("datasets/twinsight-v0.3"),
+                      Path("packages/savvy-twinsight/datasets/twinsight-v0.3")):
+        if (candidate / "tasks.jsonl").is_file():
+            return candidate
+    return None
+
+
+def _cmd_evaluate_pair(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="savvy evaluate-pair",
+        description="Score one counterfactual pair (base + twin) against the TwinSight "
+                    "pack and emit bounded evidence. Needs the savvy-twinsight package.")
+    parser.add_argument("--dataset", default=None,
+                        help="TwinSight dataset directory (default: datasets/twinsight-v0.3 "
+                             "or packages/savvy-twinsight/datasets/twinsight-v0.3)")
+    parser.add_argument("--pair-id", required=True, help="pair id from tasks.jsonl")
+    parser.add_argument("--base", required=True, help="model answer for the base frame")
+    parser.add_argument("--twin", required=True, help="model answer for the twin frame")
+    parser.add_argument("--json", action="store_true", help="print the evidence record as JSON")
+    parser.add_argument("--out", default=None, help="write the evidence record to this path")
+    parser.add_argument("--require-correct", action="store_true",
+                        help="exit 1 when the pair is not answered correctly on both frames")
+    args = parser.parse_args(argv)
+    try:
+        from twinsight.evaluate import evaluate_pair
+    except ImportError:
+        print("savvy evaluate-pair needs the savvy-twinsight package: "
+              "pip install ./packages/savvy-twinsight", file=sys.stderr)
+        return 2
+    dataset = _resolve_twinsight_dataset(args.dataset)
+    if dataset is None:
+        print("savvy evaluate-pair: dataset not found; pass --dataset <dir> with tasks.jsonl",
+              file=sys.stderr)
+        return 2
+    try:
+        record = evaluate_pair(dataset, args.pair_id, args.base, args.twin)
+    except (ValueError, FileNotFoundError) as exc:
+        print(f"savvy evaluate-pair: {exc}", file=sys.stderr)
+        return 2
+    if args.out:
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    if args.json:
+        print(json.dumps(record, indent=2, sort_keys=True))
+    else:
+        verdict = ("paired correct" if record["paired_correct"]
+                   else f"not paired correct ({record['decomposition']})")
+        print(f"{record['pair_id']} [{record['property']}]: {verdict}; "
+              f"base {record['base']['answer']!r} vs {record['base']['ground_truth']!r}, "
+              f"twin {record['twin']['answer']!r} vs {record['twin']['ground_truth']!r}")
+    if args.require_correct and not record["paired_correct"]:
+        return 1
+    return 0
+
+
 def _legacy_doctor() -> int:
     """No-subcommand form kept compatible with the original skeleton."""
     config = SavvyConfig.from_env()
@@ -77,6 +136,8 @@ def main(argv: list[str] | None = None) -> int:
         from .task_cli import main as task_main
 
         return task_main(args[1:])
+    if args[0] == "evaluate-pair":
+        return _cmd_evaluate_pair(args[1:])
     if args[0] in ("local", "code", "verify"):
         from . import surface_cli
 
@@ -98,8 +159,9 @@ def main(argv: list[str] | None = None) -> int:
         print("       savvy models list|show|serve <id>")
         print("       savvy parse TEXT [--native] [--json]")
         print("       savvy trajectories show <path> [--json]")
+        print("       savvy evaluate-pair --pair-id ID --base ANSWER --twin ANSWER [--json]")
         return 0
-    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, run, models, parse)")
+    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, run, models, parse, evaluate-pair)")
     return 2
 
 

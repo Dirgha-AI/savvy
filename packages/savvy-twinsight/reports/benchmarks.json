@@ -1,0 +1,169 @@
+{
+  "schema": "twinsight.benchmark/1",
+  "generated_at_utc": "2026-12-06T12:33:31Z",
+  "status": "pass",
+  "host": {
+    "python": "3.13.0",
+    "platform": "Windows-10-10.0.19045-SP0",
+    "machine": "AMD64",
+    "cpu_count": 4,
+    "playwright": "1.65.3",
+    "twinsight_version": "0.3.0"
+  },
+  "config": {
+    "pairs_per_property": 2,
+    "seed": 7,
+    "n_pairs": 16,
+    "n_images": 32,
+    "viewport_width": 1280,
+    "viewport_height": 720,
+    "device_scale_factor": 1,
+    "repeats": {
+      "generation": 11,
+      "oracle_loops": 30,
+      "phash_loops": 10,
+      "scorer": 100,
+      "score_all": 50,
+      "audit": 100,
+      "gate": 100
+    }
+  },
+  "measurements": {
+    "browser_launch_seconds": 2.002143,
+    "pair_generation": {
+      "n": 11,
+      "total_seconds": 0.071347,
+      "mean_seconds": 0.006486,
+      "median_seconds": 0.005483,
+      "min_seconds": 0.00526,
+      "max_seconds": 0.010133,
+      "p50_seconds": 0.005483,
+      "p95_seconds": 0.009766,
+      "n_pairs_per_run": 16,
+      "median_pairs_per_second": 2918.111
+    },
+    "browser_render": {
+      "n": 32,
+      "total_seconds": 42.443782,
+      "mean_ms": 1326.368,
+      "p50_ms": 1242.672,
+      "p95_ms": 1929.968,
+      "min_ms": 940.988,
+      "max_ms": 1974.649,
+      "renders_per_second": 0.754,
+      "per_render_ms": [
+        1004.903,
+        953.368,
+        940.988,
+        1778.862,
+        1598.494,
+        1332.383,
+        1240.08,
+        1905.665,
+        1121.906,
+        1095.168,
+        1959.672,
+        1632.493,
+        1636.349,
+        1558.509,
+        1650.469,
+        1041.186,
+        1135.933,
+        1245.264,
+        1974.649,
+        1438.526,
+        1215.919,
+        1093.062,
+        1297.064,
+        1431.258,
+        1054.445,
+        983.585,
+        983.918,
+        1039.918,
+        1217.116,
+        1452.617,
+        1117.787,
+        1312.229
+      ]
+    },
+    "dual_oracle_verification": {
+      "n_images": 32,
+      "n_pairs": 16,
+      "failures": 0,
+      "single_pass_seconds": 0.000746,
+      "single_pass_images_per_second": 42895.444,
+      "repeated_loops": 30,
+      "repeated_total_seconds": 0.011092,
+      "images_per_second": 86546.523,
+      "pair_verifications_per_second": 43273.262,
+      "median_loop_seconds": 0.000344
+    },
+    "phash": {
+      "n_pairs": 16,
+      "median_distance": 59,
+      "min_distance": 10,
+      "median_pixel_fraction": 0.00773,
+      "min_pixel_fraction": 0.003192,
+      "n_identical_pairs": 0,
+      "repeated_loops": 10,
+      "repeated_total_seconds": 13.496532,
+      "pairs_per_second": 11.855,
+      "images_per_second": 23.71,
+      "median_loop_seconds": 1.282101
+    },
+    "scorer_gate": {
+      "decompose": {
+        "calls": 100,
+        "items_per_call": 32,
+        "total_seconds": 0.064861,
+        "median_seconds": 0.00046,
+        "unit": "rows",
+        "items_per_second": 49335.893
+      },
+      "signal_detection": {
+        "calls": 100,
+        "items_per_call": 32,
+        "total_seconds": 0.014709,
+        "median_seconds": 0.000115,
+        "unit": "rows",
+        "items_per_second": 217546.487
+      },
+      "score_all": {
+        "calls": 50,
+        "items_per_call": 32,
+        "total_seconds": 0.048812,
+        "median_seconds": 0.000898,
+        "unit": "predictions",
+        "items_per_second": 32779.026
+      },
+      "audit_score": {
+        "calls": 100,
+        "items_per_call": 16,
+        "total_seconds": 0.025192,
+        "median_seconds": 0.000237,
+        "unit": "pairs",
+        "items_per_second": 63512.73,
+        "n_oracle_valid": 16,
+        "substrate_gate_status": "PASS"
+      },
+      "gate_integrity": {
+        "calls": 100,
+        "items_per_call": 32,
+        "total_seconds": 0.023374,
+        "median_seconds": 0.000223,
+        "unit": "predictions",
+        "items_per_second": 136906.594
+      },
+      "gate_compare": {
+        "calls": 100,
+        "items_per_call": 10,
+        "total_seconds": 0.016898,
+        "median_seconds": 0.000125,
+        "unit": "checks",
+        "items_per_second": 59178.601,
+        "checks_per_comparison": 10
+      }
+    }
+  },
+  "failures": []
+}

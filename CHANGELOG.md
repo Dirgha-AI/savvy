@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - 2026-12-20
 
+### Added
+- **TwinSight folded in as `savvy-twinsight` (`packages/savvy-twinsight/`).** Counterfactual paired-render UI evaluation engine with the `twinsight` CLI preserved and a new `savvy evaluate-pair` facade that scores one pair and emits bounded evidence; per-file SHA-256 dataset manifest and `twinsight verify-manifest`; integer-only `EVALUATION_VERDICT` emitter for Lokahi's witness adapter; `uv.lock` and a digest-pinned Playwright base image. Savvy CI gains a `twinsight` job (Python 3.11 + 3.12 matrix, unit tests, manifest verification, Harbor pilot checks) and a `gate` job running the 37 synthetic checks, the 28 live replay checks and a committed negative fixture that must exit 1. The Python 3.11 f-string failure in `gate.py` is fixed; `certify.PRODUCT` is `savvy-twinsight`; `cryptography` is declared in the `sign` extra; the local credential-store fallback and the committed demo audit key are removed; README/SUBMISSION/ENTERPRISE_READINESS claim drift is reconciled. Tests: `tests/test_evaluate_pair.py` and `packages/savvy-twinsight/tests/` (275 passing, 6 browser-dependent skips without a browser).
+
 ### Fixed
 - **macOS AX acceptance no longer hangs on TextEdit's first launch.** `scripts/macos_ax_acceptance.sh` suppresses TextEdit state restore, opens the fixture through LaunchServices (`open -a TextEdit`) instead of a blocking `make new document` AppleEvent, polls for the document window with a bounded timeout, and keeps the AppleEvent as a `with timeout` fallback; cleanup bounds the quit AppleEvent and falls back to `pkill -x TextEdit`. `.github/workflows/acceptance-macos.yml` now runs on pull requests touching the AX script, smoke script, AX driver or workflow, and cancels superseded runs per ref. Verified on the hosted macOS runner (run 52183928498, 1m36s).
 

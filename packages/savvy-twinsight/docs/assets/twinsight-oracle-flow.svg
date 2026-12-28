@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 330" width="960" height="330" role="img" aria-label="TwinSight twin-screen visual verification flow">
+  <rect width="960" height="330" rx="8" fill="#f4efe4"/>
+  <rect x="0.5" y="0.5" width="959" height="329" rx="8" fill="none" stroke="#d8cdbc"/>
+
+  <circle cx="28" cy="26" r="4.5" fill="#963d2b"/>
+  <text x="42" y="30" font-family="'IBM Plex Mono', Consolas, monospace" font-size="11" font-weight="600" letter-spacing="0.8" fill="#433c34">TWINSIGHT · HOW PAIRED TESTING CATCHES VISUAL GUESSING</text>
+  <text x="932" y="30" text-anchor="end" font-family="'IBM Plex Mono', Consolas, monospace" font-size="11" letter-spacing="0.8" fill="#665c4f">IDENTICAL SCREEN · ONE RULE FLIPPED</text>
+  <line x1="24" y1="46" x2="936" y2="46" stroke="#d8cdbc" stroke-width="1"/>
+
+  <defs>
+    <marker id="arr-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#433c34"/>
+    </marker>
+    <marker id="arr-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#c89d54"/>
+    </marker>
+    <marker id="arr-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#963d2b"/>
+    </marker>
+  </defs>
+
+  <!-- Node 1: Blueprint -->
+  <rect x="24" y="102" width="168" height="114" rx="6" fill="#fbf9f4" stroke="#d8cdbc" stroke-width="1.2"/>
+  <text x="40" y="127" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" font-weight="600" fill="#665c4f">01 · BLUEPRINT</text>
+  <text x="40" y="153" font-family="'Instrument Sans', 'Segoe UI', sans-serif" font-size="15.5" font-weight="700" fill="#191612">App Screen Spec</text>
+  <text x="40" y="177" font-family="'Instrument Sans', 'Segoe UI', sans-serif" font-size="12.5" fill="#433c34">4 UI layouts</text>
+  <text x="40" y="195" font-family="'Instrument Sans', 'Segoe UI', sans-serif" font-size="12.5" fill="#433c34">8 visual UI checks</text>
+
+  <line x1="192" y1="159" x2="224" y2="159" stroke="#433c34" stroke-width="1.5" marker-end="url(#arr-dark)"/>
+
+  <!-- Node 2: Paired renders -->
+  <rect x="230" y="76" width="186" height="74" rx="5" fill="#fbf9f4" stroke="#c89d54" stroke-width="1.3"/>
+  <text x="246" y="100" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10" font-weight="700" fill="#7c5617">SCREEN A · BASE</text>
+  <text x="246" y="122" font-family="'Instrument Sans', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#191612">Continue enabled</text>
+  <text x="246" y="139" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#433c34">Correct answer: YES</text>
+
+  <rect x="230" y="168" width="186" height="74" rx="5" fill="#fbf9f4" stroke="#963d2b" stroke-width="1.3"/>
+  <text x="246" y="192" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10" font-weight="700" fill="#963d2b">SCREEN B · TWIN (1 FLIP)</text>
+  <text x="246" y="214" font-family="'Instrument Sans', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#191612">Continue disabled</text>
+  <text x="246" y="231" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#433c34">Correct answer: NO</text>
+
+  <!-- Converging splines -->
+  <path d="M 416 113 C 446 113, 444 150, 472 156" fill="none" stroke="#c89d54" stroke-width="1.5" marker-end="url(#arr-g)"/>
+  <path d="M 416 205 C 446 205, 444 168, 472 162" fill="none" stroke="#963d2b" stroke-width="1.5" marker-end="url(#arr-r)"/>
+
+  <!-- Node 3: Obsidian Core Oracle -->
+  <rect x="478" y="84" width="212" height="150" rx="6" fill="#191612"/>
+  <rect x="482" y="84.5" width="204" height="3" rx="1.5" fill="#c89d54"/>
+  <text x="496" y="112" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" font-weight="600" fill="#c89d54">03 · AUTO-VERIFIED TRUTH</text>
+  <text x="496" y="140" font-family="'Instrument Sans', 'Segoe UI', sans-serif" font-size="16" font-weight="700" fill="#f4efe4">Browser + Rule Agree</text>
+  <text x="496" y="166" font-family="'Instrument Sans', 'Segoe UI', sans-serif" font-size="12.5" fill="#c9bfaf">Real desktop Chromium</text>
+  <text x="496" y="185" font-family="'Instrument Sans', 'Segoe UI', sans-serif" font-size="12.5" fill="#c9bfaf">Click test confirms flip</text>
+  <text x="496" y="212" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10" fill="#c89d54">Both screens must flip truth</text>
+
+  <!-- Diverging verdict splines -->
+  <path d="M 690 144 C 718 144, 718 112, 742 112" fill="none" stroke="#c89d54" stroke-width="1.6" marker-end="url(#arr-g)"/>
+  <path d="M 690 174 C 718 174, 718 206, 742 206" fill="none" stroke="#963d2b" stroke-width="1.6" marker-end="url(#arr-r)"/>
+
+  <!-- Verdict Pass -->
+  <rect x="748" y="76" width="188" height="74" rx="5" fill="#ebe3d4" stroke="#c89d54" stroke-width="1.3"/>
+  <text x="764" y="100" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" font-weight="700" fill="#7c5617">PASSED · 1 POINT</text>
+  <text x="764" y="122" font-family="'Instrument Sans', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#191612">Both screens right</text>
+  <text x="764" y="139" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#433c34">Proves real UI vision</text>
+
+  <!-- Verdict Fail -->
+  <rect x="748" y="168" width="188" height="74" rx="5" fill="#f7ebe8" stroke="#963d2b" stroke-width="1.3"/>
+  <text x="764" y="192" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" font-weight="700" fill="#963d2b">FAILED · 0 POINTS</text>
+  <text x="764" y="214" font-family="'Instrument Sans', 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#191612">Only one screen right</text>
+  <text x="764" y="231" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#433c34">Caught habit guessing</text>
+
+  <line x1="24" y1="274" x2="936" y2="274" stroke="#d8cdbc" stroke-width="1"/>
+  <text x="24" y="302" font-family="'Instrument Sans', 'Segoe UI', sans-serif" font-size="12" fill="#665c4f">Pairs that fail live browser click tests, layout bounds, or Base-to-Twin inversion are automatically discarded before testing models.</text>
+</svg>

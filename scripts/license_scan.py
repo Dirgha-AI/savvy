@@ -66,6 +66,9 @@ OPTIONAL_MODULE_LICENSES: dict[str, str] = {
     "sherpa_onnx": "Apache-2.0",
     "sounddevice": "MIT",
     "playwright": "Apache-2.0",
+    # Folded TwinSight package (packages/savvy-twinsight, same repository,
+    # Apache-2.0); imported lazily by `savvy evaluate-pair` when installed.
+    "twinsight": "Apache-2.0",
     "livekit": "Apache-2.0",
     "pipecat": "BSD-2-Clause",
     "pytest": "MIT",

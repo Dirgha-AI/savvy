@@ -1,0 +1,192 @@
+{
+  "schema": "twinsight.gate/1",
+  "run": "demo",
+  "synthetic": true,
+  "dataset": {
+    "name": "twinsight-v0.3",
+    "n_pairs": 240,
+    "digest": "17a22379557792549c010551a00eb363"
+  },
+  "models": {
+    "control_blank": {
+      "pair_accuracy": 0.0,
+      "base_accuracy": 0.0,
+      "twin_accuracy": 0.0,
+      "n_pairs": 240,
+      "per_property": {
+        "affordance_state": {
+          "pair_accuracy": 0.0,
+          "n_pairs": 30
+        },
+        "modal_occlusion": {
+          "pair_accuracy": 0.0,
+          "n_pairs": 30
+        },
+        "duplicate_label": {
+          "pair_accuracy": 0.0,
+          "n_pairs": 30
+        },
+        "scroll_dependence": {
+          "pair_accuracy": 0.0,
+          "n_pairs": 30
+        },
+        "density_counting": {
+          "pair_accuracy": 0.0,
+          "n_pairs": 30
+        },
+        "focus_state": {
+          "pair_accuracy": 0.0,
+          "n_pairs": 30
+        },
+        "selection_state": {
+          "pair_accuracy": 0.0,
+          "n_pairs": 30
+        },
+        "label_swap": {
+          "pair_accuracy": 0.0,
+          "n_pairs": 30
+        }
+      }
+    },
+    "control_ocr": {
+      "pair_accuracy": 0.25,
+      "base_accuracy": 0.25,
+      "twin_accuracy": 0.25,
+      "n_pairs": 240,
+      "per_property": {
+        "affordance_state": {
+          "pair_accuracy": 0.0,
+          "n_pairs": 30
+        },
+        "modal_occlusion": {
+          "pair_accuracy": 0.0,
+          "n_pairs": 30
+        },
+        "duplicate_label": {
+          "pair_accuracy": 0.0,
+          "n_pairs": 30
+        },
+        "scroll_dependence": {
+          "pair_accuracy": 0.0,
+          "n_pairs": 30
+        },
+        "density_counting": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 30
+        },
+        "focus_state": {
+          "pair_accuracy": 0.0,
+          "n_pairs": 30
+        },
+        "selection_state": {
+          "pair_accuracy": 0.0,
+          "n_pairs": 30
+        },
+        "label_swap": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 30
+        }
+      }
+    },
+    "control_a11y": {
+      "pair_accuracy": 0.625,
+      "base_accuracy": 0.625,
+      "twin_accuracy": 0.625,
+      "n_pairs": 240,
+      "per_property": {
+        "affordance_state": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 30
+        },
+        "modal_occlusion": {
+          "pair_accuracy": 0.0,
+          "n_pairs": 30
+        },
+        "duplicate_label": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 30
+        },
+        "scroll_dependence": {
+          "pair_accuracy": 0.0,
+          "n_pairs": 30
+        },
+        "density_counting": {
+          "pair_accuracy": 0.0,
+          "n_pairs": 30
+        },
+        "focus_state": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 30
+        },
+        "selection_state": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 30
+        },
+        "label_swap": {
+          "pair_accuracy": 1.0,
+          "n_pairs": 30
+        }
+      }
+    },
+    "synthetic_blind": {
+      "pair_accuracy": 0.0958,
+      "base_accuracy": 0.1958,
+      "twin_accuracy": 0.2042,
+      "n_pairs": 240,
+      "per_property": {
+        "affordance_state": {
+          "pair_accuracy": 0.2333,
+          "n_pairs": 30
+        },
+        "modal_occlusion": {
+          "pair_accuracy": 0.3,
+          "n_pairs": 30
+        },
+        "duplicate_label": {
+          "pair_accuracy": 0.0,
+          "n_pairs": 30
+        },
+        "scroll_dependence": {
+          "pair_accuracy": 0.2333,
+          "n_pairs": 30
+        },
+        "density_counting": {
+          "pair_accuracy": 0.0,
+          "n_pairs": 30
+        },
+        "focus_state": {
+          "pair_accuracy": 0.0,
+          "n_pairs": 30
+        },
+        "selection_state": {
+          "pair_accuracy": 0.0,
+          "n_pairs": 30
+        },
+        "label_swap": {
+          "pair_accuracy": 0.0,
+          "n_pairs": 30
+        }
+      }
+    }
+  },
+  "integrity": {
+    "n": 1920,
+    "unparseable_rate": 0.0,
+    "error_rate": 0.0,
+    "served_calls": 0,
+    "served_drift": 0,
+    "missing_usage": 0,
+    "cache_hit_rate": 0.0,
+    "per_engine": {
+      "synthetic_blind": {
+        "n": 480,
+        "unparseable_rate": 0.0,
+        "error_rate": 0.0
+      }
+    },
+    "worst_unparseable_rate": 0.0,
+    "worst_unparseable_engine": "synthetic_blind",
+    "worst_error_rate": 0.0,
+    "worst_error_engine": "synthetic_blind"
+  }
+}

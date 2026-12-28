@@ -13,6 +13,7 @@ docs/help/
 .tools/
 runs/
 *.zip
+audit_key.json
 
 # OS / editors
 .DS_Store

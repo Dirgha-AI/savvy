@@ -1,0 +1,23 @@
+{
+  "name": "twinsight-v0.3",
+  "properties": [
+    "affordance_state",
+    "density_counting",
+    "duplicate_label",
+    "focus_state",
+    "label_swap",
+    "modal_occlusion",
+    "scroll_dependence",
+    "selection_state"
+  ],
+  "n_pairs": 240,
+  "n_images": 480,
+  "seed": 7,
+  "viewport": [
+    1280,
+    720
+  ],
+  "licence": "Apache-2.0",
+  "digest": "17a22379557792549c010551a00eb363",
+  "renderer": "chromium (playwright 1.65.3), bundled Liberation Sans, zero network"
+}

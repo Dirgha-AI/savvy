@@ -1,0 +1,12 @@
+{
+  "dataset": "twinsight-v0.3 subset",
+  "n_tasks": 80,
+  "n_pairs": 40,
+  "engines": [
+    "live_nemotron_3_5_super_vl"
+  ],
+  "model": "nvidia/nemotron-3.5-super-vl:free",
+  "synthetic": false,
+  "per_property_pairs": 5,
+  "note": "Live free-tier mini sweep, subset only. Not the full 240-pair benchmark."
+}

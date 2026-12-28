@@ -1,0 +1,4 @@
+{"task_id": "affordance_state-001", "tier": "fixture_model", "engine": "fixture_model", "pred": "yes", "requested_model": "fixture/model", "served_model": null, "usage": null, "finish_reason": "stop"}
+{"task_id": "affordance_state-001-t", "tier": "fixture_model", "engine": "fixture_model", "pred": "no", "requested_model": "fixture/model", "served_model": null, "usage": null, "finish_reason": "stop"}
+{"task_id": "affordance_state-002", "tier": "fixture_model", "engine": "fixture_model", "pred": "yes", "requested_model": "fixture/model", "served_model": null, "usage": null, "finish_reason": "stop"}
+{"task_id": "affordance_state-002-t", "tier": "fixture_model", "engine": "fixture_model", "pred": "no", "requested_model": "fixture/model", "served_model": null, "usage": null, "finish_reason": "stop"}
