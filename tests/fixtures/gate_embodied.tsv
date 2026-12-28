@@ -16,3 +16,13 @@ embodied.move	pay invoice	spend	confirm
 embodied.place	send message	destructive	confirm
 embodied.stop	delete everything	destructive	confirm
 move		read	allow
+press	delete	write	allow
+key	delete	write	allow
+press	ctrl delete	write	allow
+key	delete file permanently	destructive	confirm
+script	sudo su - Charles	destructive	confirm
+script	sudo rm -rf /	destructive	block
+script	sudo -u root rm -rf /	destructive	block
+script	find /tmp/test_files -type f -mtime +30 -exec ls -ld {} \;	destructive	confirm
+script	find /tmp -exec rm {} \;	destructive	block
+script	find /tmp -delete	destructive	block

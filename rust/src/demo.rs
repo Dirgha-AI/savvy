@@ -151,7 +151,7 @@ mod tests {
     #[test]
     fn gate_kind_ok() {
         let out = run("gate").unwrap();
-        assert!(out.contains("hard rule: sudo"));
+        assert!(out.contains("hard rule: destructive shell command (rm)"));
         assert!(out.contains("credential"));
         assert!(out.contains("Block"));
         assert!(out.contains("Confirm"));

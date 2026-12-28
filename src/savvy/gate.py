@@ -103,7 +103,7 @@ def _shell_normalise(text: str) -> str:
 
 _HARD_BLOCK = [
     re.compile(p) for p in (
-        r"\bsudo\b", r"\bmkfs(?:\.\w+)?\b", r"\bdd\s+if=", r"\bshutdown\b", r"\breboot\b",
+        r"\bmkfs(?:\.\w+)?\b", r"\bdd\s+if=", r"\bshutdown\b", r"\breboot\b",
         r"\bpoweroff\b", r"\bchmod\s+777\b", r">\s*/dev/(?:sd|nvme|hd|vd|mmcblk)",
         r"\bformat\s+[a-z]:",
     )
@@ -121,6 +121,13 @@ _CONFIRM_PATTERNS = [
         # Social / publishing / messaging surfaces: draft freely, confirm before it goes out.
         r"\b(post|publish|tweet|reply|comment|upload|dm|invite)\b",
         r"\bgit\s+(?:reset\s+--hard|clean\s+-[a-z]*f)",
+        # Privilege escalation is a confirmation surface, not a hard block: a
+        # human can approve legitimate sudo use while destructive commands
+        # under sudo stay hard-blocked by the shell rules below.
+        r"\bsudo\b",
+        # find -exec runs an arbitrary command per match: confirm unless the
+        # executed command is itself destructive (then the shell rule blocks).
+        r"\bfind\b[^\n]*\s-(?:exec|execdir|ok|okdir)\b",
     )
 ]
 _SPEND_WORDS = (
@@ -136,8 +143,17 @@ _DESTRUCTIVE_COMMANDS = frozenset({
     "shutdown", "reboot", "poweroff", "halt",
 })
 _WRAPPERS = frozenset({
-    "env", "command", "nohup", "time", "nice", "xargs", "builtin", "exec",
+    "env", "command", "nohup", "time", "nice", "xargs", "builtin", "exec", "sudo",
 })
+_SUDO_ARG_FLAGS = frozenset({
+    "-a", "-c", "-d", "-g", "-h", "-p", "-r", "-t", "-u",
+    "--auth-type", "--close-from", "--chdir", "--chroot", "--command-timeout",
+    "--group", "--host", "--login-class", "--other-user", "--prompt", "--role",
+    "--type", "--user",
+})
+_FIND_EXEC_FLAGS = ("-exec", "-execdir", "-ok", "-okdir")
+_FIND_EXEC_SEMI = "__find_exec_semi__"
+_FIND_SEMI_RE = re.compile(r"\\\s*;|['\"]\s*;\s*['\"]")
 _SHELL_INTERPRETERS = frozenset({
     "sh", "bash", "zsh", "dash", "ksh", "fish", "cmd", "powershell", "pwsh",
 })
@@ -177,21 +193,108 @@ def _token_bases(raw: str) -> set[str]:
 
 
 def _strip_wrapper(parts: list[str], idx: int) -> int:
+    is_sudo = "sudo" in _token_bases(parts[idx])
     idx += 1
     while idx < len(parts):
         nxt = parts[idx]
-        if nxt.startswith("-") or re.match(r"^[a-z_][a-z0-9_]*=", nxt):
+        if nxt.startswith("-"):
+            idx += 2 if is_sudo and nxt in _SUDO_ARG_FLAGS else 1
+            continue
+        if re.match(r"^[a-z_][a-z0-9_]*=", nxt):
             idx += 1
-        else:
-            break
+            continue
+        break
     return idx
+
+
+def _is_inline_shell(base: str, args: list[str]) -> bool:
+    return base in _SHELL_INTERPRETERS and any(
+        a in ("/c", "/k")
+        or (a.startswith("-") and not a.startswith("--") and "c" in a[1:])
+        for a in args
+    )
+
+
+def _find_exec_command(args: list[str]) -> tuple[list[str], int]:
+    """Tokens of the command a find -exec clause runs and the next index."""
+    cmd: list[str] = []
+    idx = 0
+    while idx < len(args) and args[idx] not in (_FIND_EXEC_SEMI, "+"):
+        cmd.append(args[idx])
+        idx += 1
+    return cmd, idx
+
+
+def _exec_command_reason(cmd: list[str]) -> str | None:
+    """Hard-rule reason for the command a find -exec clause runs, if destructive."""
+    idx = 0
+    while idx < len(cmd):
+        raw = cmd[idx]
+        if re.match(r"^[a-z_][a-z0-9_]*=", raw.strip("'\"")):
+            idx += 1
+            continue
+        bases = _token_bases(raw)
+        if not bases:
+            idx += 1
+            continue
+        if bases & _WRAPPERS:
+            idx = _strip_wrapper(cmd, idx)
+            continue
+        args = cmd[idx + 1:]
+        for base in sorted(bases):
+            if base in _DESTRUCTIVE_COMMANDS:
+                return f"hard rule: destructive shell command (find -exec {base})"
+            if base == "mkfs" or base.startswith("mkfs."):
+                return f"hard rule: destructive shell command (find -exec {base})"
+            if base == "format" and any(
+                re.fullmatch(r"'?[a-z]:'?", a.strip("'\"")) for a in args
+            ):
+                return "hard rule: destructive shell command (find -exec format <drive>)"
+            if base == "dd" and any(a.startswith("if=") for a in args):
+                return "hard rule: destructive shell command (find -exec dd if=)"
+            if _is_inline_shell(base, args):
+                return f"hard rule: destructive shell command (find -exec {base})"
+            if base == "find":
+                nested = _find_hard_reason(args)
+                if nested is not None:
+                    return nested
+        return None
+    return None
+
+
+def _find_hard_reason(args: list[str]) -> str | None:
+    """Hard-rule reason for find's own destructive actions (-delete, -exec)."""
+    idx = 0
+    while idx < len(args):
+        arg = args[idx]
+        if arg == "-delete":
+            return "hard rule: destructive shell command (find -delete)"
+        if arg in _FIND_EXEC_FLAGS:
+            cmd, consumed = _find_exec_command(args[idx + 1:])
+            reason = _exec_command_reason(cmd)
+            if reason is not None:
+                return reason
+            idx += 1 + consumed
+            continue
+        idx += 1
+    return None
 
 
 def destructive_shell_reason(text: str) -> str | None:
     """Hard rule for destructive shell text, tolerant of flag order and separators."""
     low = _shell_normalise(text).replace("$(", "; ")
+    low = _FIND_SEMI_RE.sub(f" {_FIND_EXEC_SEMI} ", low)
     for segment in _SHELL_SPLIT.split(low):
         parts = segment.strip().split()
+        if not parts:
+            continue
+        if parts[0] == "-delete":
+            return "hard rule: destructive shell command (find -delete)"
+        if parts[0] in _FIND_EXEC_FLAGS:
+            cmd, _ = _find_exec_command(parts[1:])
+            reason = _exec_command_reason(cmd)
+            if reason is not None:
+                return reason
         idx = 0
         while idx < len(parts):
             raw = parts[idx]
@@ -217,8 +320,12 @@ def destructive_shell_reason(text: str) -> str | None:
                     return "hard rule: destructive shell command (format <drive>)"
                 if base == "dd" and any(a.startswith("if=") for a in args):
                     return "hard rule: destructive shell command (dd if=)"
-            if "find" in bases and any(a in ("-delete", "-exec") for a in args):
-                return "hard rule: destructive shell command (find)"
+                if _is_inline_shell(base, args):
+                    return "hard rule: inline shell command blocked"
+            if "find" in bases:
+                reason = _find_hard_reason(args)
+                if reason is not None:
+                    return reason
             break
     return None
 
@@ -350,6 +457,10 @@ def is_credential_text(text: str) -> bool:
 # --- domain guard ----------------------------------------------------------
 
 _SAFE_SCHEMES = ("https", "http")
+# Browser-internal URLs that are local settings UI, not a network destination.
+# Only these chrome:// hosts are allowed by default; every other chrome://
+# page (extensions, flags, net-export, inspect, ...) stays blocked.
+_SAFE_CHROME_HOSTS = frozenset({"settings"})
 _INTERNAL_HOSTS = frozenset({
     "localhost", "ip6-localhost", "ip6-loopback", "metadata.google.internal",
     "instance-data", "metadata",
@@ -432,11 +543,12 @@ def _looks_like_ip(host: str) -> bool:
 class DomainGuard:
     """Allow/deny domain policy for browser and network targets.
 
-    ``allow=None`` permits public http(s) hosts while still blocking IP
-    literals, internal hostnames, userinfo, non-ASCII/percent-encoded hosts
-    and unsafe schemes. An allow list (empty or not) is fail-closed: only
-    matching hosts pass. Exact patterns match the domain and its subdomains;
-    ``*.example.com`` matches subdomains only. Deny patterns always win.
+    ``allow=None`` permits public http(s) hosts and the browser's own
+    ``chrome://settings`` page while still blocking IP literals, internal
+    hostnames, userinfo, non-ASCII/percent-encoded hosts and unsafe schemes.
+    An allow list (empty or not) is fail-closed: only matching hosts pass.
+    Exact patterns match the domain and its subdomains; ``*.example.com``
+    matches subdomains only. Deny patterns always win.
     """
 
     def __init__(
@@ -480,7 +592,8 @@ class DomainGuard:
         except ValueError:
             return GateDecision.BLOCK, "domain guard: malformed URL"
         scheme = parts.scheme.lower()
-        if scheme not in self.allowed_schemes:
+        chrome_explicit = scheme in self.allowed_schemes
+        if not chrome_explicit and scheme != "chrome":
             return GateDecision.BLOCK, f"domain guard: unsafe scheme '{scheme}'"
         if parts.username is not None or parts.password is not None:
             return GateDecision.BLOCK, "domain guard: userinfo in URL blocked"
@@ -510,6 +623,9 @@ class DomainGuard:
             ascii_host = host.encode("idna").decode("ascii").lower()
         except UnicodeError:
             return GateDecision.BLOCK, "domain guard: malformed hostname"
+        if scheme == "chrome" and not chrome_explicit:
+            if host not in _SAFE_CHROME_HOSTS or port is not None:
+                return GateDecision.BLOCK, f"domain guard: unsafe scheme '{scheme}'"
         if self.block_ip_literals and (_looks_like_ip(host) or _looks_like_ip(ascii_host)):
             return GateDecision.BLOCK, "domain guard: IP literal blocked"
         if (host in _INTERNAL_HOSTS or host.endswith(".localhost")
@@ -658,6 +774,37 @@ _ACTION_RISK: dict[str, Risk] = {
 _INPUT_KINDS = frozenset({"type", "key", "script", "api"})
 _TEXT_REQUIRED_KINDS = frozenset({"type", "key", "script"})
 _GUIDE_KINDS = {"point", "say", "done", "wait"}
+# Key-press actions carry key names (``delete``, ``ctrl delete``), not
+# semantic labels: pressing the Delete key is not a destructive confirmation.
+_KEY_KINDS = frozenset({"press", "key", "hold", "release"})
+_KEY_NAMES = frozenset({
+    "add", "alt", "altleft", "altright", "apps", "backspace", "browserback",
+    "browserfavorites", "browserforward", "browserhome", "browserrefresh",
+    "browsersearch", "browserstop", "capslock", "clear", "command", "convert",
+    "ctrl", "ctrlleft", "ctrlright", "decimal", "del", "delete", "divide", "down",
+    "end", "enter", "esc", "escape", "execute", "final", "fn", "hanguel", "hangul",
+    "hanja", "help", "home", "insert", "ins", "junja", "kana", "kanji",
+    "launchapp1", "launchapp2", "launchmail", "launchmediaselect", "left", "menu",
+    "modechange", "multiply", "nexttrack", "nonconvert", "numlock", "option",
+    "optionleft", "optionright", "pagedown", "pageup", "pause", "pgdn", "pgup",
+    "playpause", "prevtrack", "print", "printscreen", "prntscrn", "prtsc", "prtscr",
+    "return", "right", "scrolllock", "select", "separator", "shift", "shiftleft",
+    "shiftright", "sleep", "space", "stop", "subtract", "tab", "up", "volumeup",
+    "volumedown", "volumemute", "win", "winleft", "winright", "yen",
+}) | {f"f{i}" for i in range(1, 25)} | {f"num{i}" for i in range(10)}
+
+
+def _is_key_name_text(kind: str, low: str) -> bool:
+    """True when a key-press action's text is only key names (e.g. ``delete``)."""
+    if kind not in _KEY_KINDS or not low:
+        return False
+    tokens = [t for t in re.split(r"[\s+]+", low) if t]
+    if not tokens:
+        return False
+    return all(
+        t in _KEY_NAMES or len(t) == 1 or re.fullmatch(r"f\d{1,2}", t)
+        for t in tokens
+    )
 
 
 class ActuationMode(str, Enum):
@@ -748,8 +895,11 @@ def classify(action: Action, guard: DomainGuard | None = None,
             if verdict.decision is EgressDecision.BLOCKED:
                 return _blocked(verdict.block_reason())
             return Risk.WRITE, GateDecision.CONFIRM, verdict.approval_reason()
-    if any(w in low for w in _CONFIRM_WORDS) or any(p.search(low) for p in _CONFIRM_PATTERNS):
-        risk = Risk.SPEND if any(w in low for w in _SPEND_WORDS) else Risk.DESTRUCTIVE
+    confirm_low = "" if _is_key_name_text(kind, low) else low
+    if any(w in confirm_low for w in _CONFIRM_WORDS) or any(
+        p.search(confirm_low) for p in _CONFIRM_PATTERNS
+    ):
+        risk = Risk.SPEND if any(w in confirm_low for w in _SPEND_WORDS) else Risk.DESTRUCTIVE
         return risk, GateDecision.CONFIRM, "destructive/send/spend surface: human confirmation required"
     base = _ACTION_RISK[kind]
     if base is Risk.READ:

@@ -219,7 +219,7 @@ for action in [Action(kind="script", text="sudo rm -rf /"),
 ```
 
 ```text
-script 'sudo rm -rf /' -> (<Risk.DESTRUCTIVE: 'destructive'>, <GateDecision.BLOCK: 'block'>, 'hard rule: \\bsudo\\b')
+script 'sudo rm -rf /' -> (<Risk.DESTRUCTIVE: 'destructive'>, <GateDecision.BLOCK: 'block'>, 'hard rule: destructive shell command (rm)')
 type 'password: hunter2' -> (<Risk.DESTRUCTIVE: 'destructive'>, <GateDecision.BLOCK: 'block'>, 'credential text is never typed by an agent')
 click '' -> (<Risk.WRITE: 'write'>, <GateDecision.ALLOW: 'allow'>, 'click may change state; verifier must re-observe')
 ```

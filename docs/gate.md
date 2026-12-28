@@ -51,8 +51,8 @@ spaces or soft hyphens inside a command).
 Hard blocks cover:
 
 - destructive shell commands, tolerant of flag order, separators, quoting,
-  escapes, wrapper prefixes (`env`, `command`, `xargs`, ...), `$IFS` and
-  command substitution;
+  escapes, wrapper prefixes (`env`, `command`, `xargs`, `sudo`, ...), `$IFS`
+  and command substitution;
 - destructive APIs (`rmtree`, `os.system`, `subprocess`, `child_process`,
   `remove_dir_all`, ...);
 - shell injection constructs (pipe-to-shell, inline `sh -c`/`powershell -enc`,
@@ -64,6 +64,23 @@ Hard blocks cover:
 - secret-file access and exfiltration (`~/.ssh`, `~/.aws`, `.env`, `/etc/shadow`,
   `printenv | curl`, and similar);
 - unsafe network targets via the domain guard.
+
+Confirm surfaces (human confirmation required, denied under `--confirm-policy
+deny`) include:
+
+- `sudo` privilege escalation. `sudo` is not a hard block by itself: a human
+  can approve legitimate use (for example `sudo su - Charles`), while
+  destructive commands under `sudo` (`sudo rm -rf /`, `sudo shutdown now`,
+  `sudo bash -c ...`, `sudo find ... -delete`) stay hard-blocked by the shell
+  rules above;
+- `find -exec`/`-execdir`/`-ok`/`-okdir` clauses whose executed command is not
+  itself destructive. `find ... -delete` and `find ... -exec rm ...` (including
+  multiple clauses, quoted `';'` terminators, `sudo`/`env` wrappers and shell
+  interpreters) stay hard-blocked;
+- destructive/send/spend labels (`delete`, `send`, `pay`, `publish`, ...).
+  Key-press actions (`press`, `key`, `hold`, `release`) carry key names, not
+  semantic labels: pressing the Delete key (`press` text `delete`, `ctrl
+  delete`) is a write/allow, while prose such as `delete file` still confirms.
 
 Credential-bearing text is never typed by an agent; ordinary click labels such
 as "open password manager" are not treated as typing.
@@ -87,9 +104,12 @@ classify(Action(kind="click", text="open", target="https://example.com.evil.test
 
 Rules:
 
-- Only `http` and `https` are allowed schemes by default; `file:`,
-  `javascript:`, `data:`, `vbscript:`, `ftp:`, `blob:`, `about:` and similar
-  schemes are blocked.
+- Only `http` and `https` are allowed schemes by default, plus the browser's
+  own `chrome://settings` page (host `settings`, no port); `file:`,
+  `javascript:`, `data:`, `vbscript:`, `ftp:`, `blob:`, `about:`, other
+  `chrome://` pages (`chrome://extensions`, `chrome://flags`,
+  `chrome://webstore`, ...) and similar schemes are blocked. An explicit
+  allow list still applies to `chrome://settings`.
 - IP literals are blocked by default, including IPv6 and decimal, hex, octal
   or shorthand IPv4 forms (`2130706433`, `0x7f000001`, `0177.0.0.1`, `127.1`).
 - Userinfo (`user@host`), backslashes, control characters, non-ASCII hosts,
@@ -98,8 +118,8 @@ Rules:
 - Exact allow/deny patterns match the domain and its subdomains;
   `*.example.com` matches subdomains only. Deny patterns always win. An
   explicit allow list is fail-closed; `allow=[]` denies every host. With
-  `allow=None`, public http(s) hosts are allowed while the hard rules above
-  still apply.
+  `allow=None`, public http(s) hosts and `chrome://settings` are allowed while
+  the hard rules above still apply.
 
 The guard is lexical policy, not a sandbox: it does not resolve DNS, follow
 redirects, or stop a lower-level transport from contacting an address. Callers

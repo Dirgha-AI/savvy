@@ -227,7 +227,8 @@ any DOM call:
 ### Domain guard
 
 Browser/network targets also pass `gate.DomainGuard`. The default guard blocks
-non-http(s) schemes (`file:`, `javascript:`, `data:`, ...), IP literals
+non-http(s) schemes (`file:`, `javascript:`, `data:`, ...) except the browser's
+own `chrome://settings` page, IP literals
 (including decimal/hex/octal IPv4 and IPv6), userinfo, non-ASCII or
 percent-encoded hosts, backslashes/control characters and internal hostnames
 such as `localhost` or cloud metadata names. For a stricter browser policy,

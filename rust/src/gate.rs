@@ -33,7 +33,33 @@ impl Action {
     }
 }
 
-const HARD_BLOCK: &[&str] = &["sudo", "mkfs", "dd if=", "shutdown", "reboot", "poweroff", "chmod 777", "> /dev/sd", "> /dev/nvme", "> /dev/hd", "> /dev/vd", "remove-item", "diskpart"];
+const HARD_BLOCK: &[&str] = &["mkfs", "dd if=", "shutdown", "reboot", "poweroff", "chmod 777", "> /dev/sd", "> /dev/nvme", "> /dev/hd", "> /dev/vd", "remove-item", "diskpart"];
+const WRAPPERS: &[&str] = &["env", "command", "nohup", "time", "nice", "xargs", "builtin", "exec", "sudo"];
+const SUDO_ARG_FLAGS: &[&str] = &[
+    "-a", "-c", "-d", "-g", "-h", "-p", "-r", "-t", "-u",
+    "--auth-type", "--close-from", "--chdir", "--chroot", "--command-timeout",
+    "--group", "--host", "--login-class", "--other-user", "--prompt", "--role",
+    "--type", "--user",
+];
+const FIND_EXEC_FLAGS: &[&str] = &["-exec", "-execdir", "-ok", "-okdir"];
+const FIND_EXEC_SEMI: &str = "__find_exec_semi__";
+const SHELL_INTERPRETERS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "fish", "cmd", "powershell", "pwsh"];
+const KEY_KINDS: &[&str] = &["press", "key", "hold", "release"];
+const KEY_NAMES: &[&str] = &[
+    "add", "alt", "altleft", "altright", "apps", "backspace", "browserback",
+    "browserfavorites", "browserforward", "browserhome", "browserrefresh",
+    "browsersearch", "browserstop", "capslock", "clear", "command", "convert",
+    "ctrl", "ctrlleft", "ctrlright", "decimal", "del", "delete", "divide", "down",
+    "end", "enter", "esc", "escape", "execute", "final", "fn", "hanguel", "hangul",
+    "hanja", "help", "home", "insert", "ins", "junja", "kana", "kanji",
+    "launchapp1", "launchapp2", "launchmail", "launchmediaselect", "left", "menu",
+    "modechange", "multiply", "nexttrack", "nonconvert", "numlock", "option",
+    "optionleft", "optionright", "pagedown", "pageup", "pause", "pgdn", "pgup",
+    "playpause", "prevtrack", "print", "printscreen", "prntscrn", "prtsc", "prtscr",
+    "return", "right", "scrolllock", "select", "separator", "shift", "shiftleft",
+    "shiftright", "sleep", "space", "stop", "subtract", "tab", "up", "volumeup",
+    "volumedown", "volumemute", "win", "winleft", "winright", "yen",
+];
 const CREDENTIAL_WORDS: &[&str] = &[
     "password", "passcode", "passphrase", "otp", "one-time", "2fa code", "verification code",
     "security code", "backup code", "cvv", "cvc", "card number", "pin code", "seed phrase",
@@ -51,52 +77,270 @@ fn normalise(text: &str) -> String {
     text.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Destructive shell text, tolerant of flag order, separators and command substitutions.
-fn destructive_shell(text: &str) -> Option<String> {
-    let normalised = normalise(text).replace("$(", "; ");
-    for segment in normalised.split([';', '&', '|', '\n', '`']) {
-        let mut words = segment.split_whitespace();
-        let first = match words.next() {
-            Some(word) => word,
-            None => continue,
-        };
-        let token = first.trim_matches(|c: char| matches!(c, '\'' | '"' | '(' | ')' | '{' | '}'));
-        let base = token.rsplit(['/', '\\']).next().unwrap_or(token);
-        let base = base.strip_suffix(".exe").unwrap_or(base);
-        let args: Vec<&str> = words.collect();
-        let destructive = matches!(
-            base,
-            "rm" | "del" | "erase" | "rmdir" | "rd" | "remove-item" | "diskpart" | "shred"
-                | "wipe" | "shutdown" | "reboot" | "poweroff"
-        ) || base == "mkfs"
-            || base.starts_with("mkfs.");
-        if destructive {
-            return Some(format!("hard rule: destructive shell command ({base})"));
+fn token_base(raw: &str) -> String {
+    let token = raw
+        .trim()
+        .trim_matches(|c: char| matches!(c, '\'' | '"' | '(' | ')' | '{' | '}'))
+        .to_lowercase();
+    let token = token.replace(['\'', '"'], "");
+    let last = token.rsplit(['/', '\\']).next().unwrap_or("");
+    let mut base = if last.is_empty() { token.replace(['\\', '/'], "") } else { last.to_string() };
+    if let Some(stripped) = base.strip_suffix(".exe") {
+        base = stripped.to_string();
+    }
+    base
+}
+
+fn is_env_assignment(raw: &str) -> bool {
+    let t = raw.trim_matches(|c: char| c == '\'' || c == '"');
+    let Some((name, _)) = t.split_once('=') else {
+        return false;
+    };
+    !name.is_empty()
+        && name.chars().next().map(|c| c.is_ascii_alphabetic() || c == '_').unwrap_or(false)
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn strip_wrapper(parts: &[&str], mut idx: usize) -> usize {
+    let is_sudo = token_base(parts[idx]) == "sudo";
+    idx += 1;
+    while idx < parts.len() {
+        let nxt = parts[idx];
+        if nxt.starts_with('-') {
+            if is_sudo && SUDO_ARG_FLAGS.contains(&nxt) {
+                idx += 2;
+            } else {
+                idx += 1;
+            }
+            continue;
         }
-        if base == "format"
+        if is_env_assignment(nxt) {
+            idx += 1;
+            continue;
+        }
+        break;
+    }
+    idx
+}
+
+fn is_inline_shell(base: &str, args: &[&str]) -> bool {
+    SHELL_INTERPRETERS.contains(&base)
+        && args.iter().any(|a| {
+            *a == "/c"
+                || *a == "/k"
+                || (a.starts_with('-') && !a.starts_with("--") && a[1..].contains('c'))
+        })
+}
+
+fn is_destructive_base(base: &str, args: &[&str]) -> bool {
+    matches!(
+        base,
+        "rm" | "del" | "erase" | "rmdir" | "rd" | "remove-item" | "diskpart" | "shred"
+            | "wipe" | "shutdown" | "reboot" | "poweroff" | "halt"
+    ) || base == "mkfs"
+        || base.starts_with("mkfs.")
+        || (base == "format"
             && args.iter().any(|arg| {
                 let t = arg.trim_matches(|c: char| c == '\'' || c == '"');
                 t.len() == 2 && t.ends_with(':') && t.as_bytes()[0].is_ascii_alphabetic()
-            })
-        {
-            return Some("hard rule: destructive shell command (format <drive>)".into());
+            }))
+        || (base == "dd" && args.iter().any(|arg| arg.starts_with("if=")))
+}
+
+fn replace_find_semi(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '\\' {
+            let mut j = i + 1;
+            while j < chars.len() && chars[j] == ' ' {
+                j += 1;
+            }
+            if j < chars.len() && chars[j] == ';' {
+                out.push_str(&format!(" {FIND_EXEC_SEMI} "));
+                i = j + 1;
+                continue;
+            }
         }
-        if base == "dd" && args.iter().any(|arg| arg.starts_with("if=")) {
-            return Some("hard rule: destructive shell command (dd if=)".into());
+        if chars[i] == '\'' || chars[i] == '"' {
+            let quote = chars[i];
+            let mut j = i + 1;
+            while j < chars.len() && chars[j] == ' ' {
+                j += 1;
+            }
+            if j < chars.len() && chars[j] == ';' {
+                let mut k = j + 1;
+                while k < chars.len() && chars[k] == ' ' {
+                    k += 1;
+                }
+                if k < chars.len() && chars[k] == quote {
+                    out.push_str(&format!(" {FIND_EXEC_SEMI} "));
+                    i = k + 1;
+                    continue;
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+fn find_exec_command<'a>(args: &[&'a str]) -> (Vec<&'a str>, usize) {
+    let mut cmd = Vec::new();
+    let mut idx = 0;
+    while idx < args.len() && args[idx] != FIND_EXEC_SEMI && args[idx] != "+" {
+        cmd.push(args[idx]);
+        idx += 1;
+    }
+    (cmd, idx)
+}
+
+fn exec_command_reason(cmd: &[&str]) -> Option<String> {
+    let mut idx = 0;
+    while idx < cmd.len() {
+        let raw = cmd[idx];
+        if is_env_assignment(raw) {
+            idx += 1;
+            continue;
+        }
+        let base = token_base(raw);
+        if base.is_empty() {
+            idx += 1;
+            continue;
+        }
+        if WRAPPERS.contains(&base.as_str()) {
+            idx = strip_wrapper(cmd, idx);
+            continue;
+        }
+        let args = &cmd[idx + 1..];
+        if is_destructive_base(&base, args) {
+            return Some(format!("hard rule: destructive shell command (find -exec {base})"));
+        }
+        if is_inline_shell(&base, args) {
+            return Some(format!("hard rule: destructive shell command (find -exec {base})"));
+        }
+        if base == "find" {
+            if let Some(reason) = find_hard_reason(args) {
+                return Some(reason);
+            }
+        }
+        return None;
+    }
+    None
+}
+
+fn find_hard_reason(args: &[&str]) -> Option<String> {
+    let mut idx = 0;
+    while idx < args.len() {
+        let arg = args[idx];
+        if arg == "-delete" {
+            return Some("hard rule: destructive shell command (find -delete)".into());
+        }
+        if FIND_EXEC_FLAGS.contains(&arg) {
+            let (cmd, consumed) = find_exec_command(&args[idx + 1..]);
+            if let Some(reason) = exec_command_reason(&cmd) {
+                return Some(reason);
+            }
+            idx += 1 + consumed;
+            continue;
+        }
+        idx += 1;
+    }
+    None
+}
+
+/// Destructive shell text, tolerant of flag order, separators and command substitutions.
+fn destructive_shell(text: &str) -> Option<String> {
+    let normalised = replace_find_semi(&normalise(text).replace("$(", "; "));
+    for segment in normalised.split([';', '&', '|', '\n', '`']) {
+        let parts: Vec<&str> = segment.split_whitespace().collect();
+        if parts.is_empty() {
+            continue;
+        }
+        if parts[0] == "-delete" {
+            return Some("hard rule: destructive shell command (find -delete)".into());
+        }
+        if FIND_EXEC_FLAGS.contains(&parts[0]) {
+            let (cmd, _) = find_exec_command(&parts[1..]);
+            if let Some(reason) = exec_command_reason(&cmd) {
+                return Some(reason);
+            }
+        }
+        let mut idx = 0;
+        while idx < parts.len() {
+            let raw = parts[idx];
+            if is_env_assignment(raw) {
+                idx += 1;
+                continue;
+            }
+            let base = token_base(raw);
+            if base.is_empty() {
+                idx += 1;
+                continue;
+            }
+            if WRAPPERS.contains(&base.as_str()) {
+                idx = strip_wrapper(&parts, idx);
+                continue;
+            }
+            let args = &parts[idx + 1..];
+            if is_destructive_base(&base, args) {
+                return Some(format!("hard rule: destructive shell command ({base})"));
+            }
+            if is_inline_shell(&base, args) {
+                return Some("hard rule: inline shell command blocked".into());
+            }
+            if base == "find" {
+                if let Some(reason) = find_hard_reason(args) {
+                    return Some(reason);
+                }
+            }
+            break;
         }
     }
     None
+}
+
+fn is_key_name_text(kind: &str, low: &str) -> bool {
+    if !KEY_KINDS.contains(&kind) || low.is_empty() {
+        return false;
+    }
+    let tokens: Vec<&str> = low
+        .split(|c: char| c.is_whitespace() || c == '+')
+        .filter(|t| !t.is_empty())
+        .collect();
+    if tokens.is_empty() {
+        return false;
+    }
+    tokens.iter().all(|t| {
+        KEY_NAMES.contains(t)
+            || t.chars().count() == 1
+            || (t.starts_with('f') && t.len() <= 3 && t[1..].chars().all(|c| c.is_ascii_digit()))
+            || (t.starts_with("num") && t.len() == 4 && t[3..].chars().all(|c| c.is_ascii_digit()))
+    })
 }
 
 fn confirm_match(low: &str) -> bool {
     if CONFIRM_WORDS.iter().any(|word| low.contains(word)) {
         return true;
     }
-    let tokens = ["send", "post", "publish", "tweet", "reply", "comment", "upload", "dm", "invite"];
+    let tokens = ["send", "post", "publish", "tweet", "reply", "comment", "upload", "dm", "invite", "sudo"];
     if low.split_whitespace().any(|word| {
         let t = word.trim_matches(|c: char| !c.is_alphanumeric());
         tokens.contains(&t)
     }) {
+        return true;
+    }
+    let has_find = low.split_whitespace().any(|word| {
+        word.trim_matches(|c: char| !c.is_alphanumeric()) == "find"
+    });
+    if has_find
+        && low.split_whitespace().any(|word| {
+            let t = word.trim_matches(|c: char| !c.is_alphanumeric() && c != '-');
+            FIND_EXEC_FLAGS.contains(&t)
+        })
+    {
         return true;
     }
     if low.contains("git push")
@@ -175,8 +419,9 @@ pub fn classify(action: &Action) -> (Risk, GateDecision, String) {
     if action.kind == "type" && is_credential_text(&action.text) {
         return (Risk::Destructive, GateDecision::Block, "credential text is never typed by an agent".into());
     }
-    if confirm_match(&low) {
-        let risk = if SPEND_WORDS.iter().any(|w| low.contains(w)) { Risk::Spend } else { Risk::Destructive };
+    let confirm_low = if is_key_name_text(&kind, &low) { "" } else { low.as_str() };
+    if confirm_match(confirm_low) {
+        let risk = if SPEND_WORDS.iter().any(|w| confirm_low.contains(w)) { Risk::Spend } else { Risk::Destructive };
         return (risk, GateDecision::Confirm, "destructive/send/spend surface: human confirmation required".into());
     }
     if EMBODIED_KINDS.contains(&kind.as_str()) {
@@ -203,8 +448,45 @@ mod tests {
 
     #[test]
     fn blocks_sudo_and_credentials() {
-        assert_eq!(classify(&Action::new("script", "sudo apt x")).1, GateDecision::Block);
+        assert_eq!(classify(&Action::new("script", "sudo rm -rf /")).1, GateDecision::Block);
+        assert_eq!(classify(&Action::new("script", "sudo -u root rm -rf /")).1, GateDecision::Block);
+        assert_eq!(classify(&Action::new("script", "sudo apt x")).1, GateDecision::Confirm);
+        assert_eq!(classify(&Action::new("script", "sudo su - Charles")).1, GateDecision::Confirm);
         assert_eq!(classify(&Action::new("type", "password: hunter2")).1, GateDecision::Block);
+    }
+
+    #[test]
+    fn key_names_are_not_confirm_surfaces() {
+        for (kind, text) in [("press", "delete"), ("key", "delete"), ("press", "ctrl delete")] {
+            let (risk, decision, reason) = classify(&Action::new(kind, text));
+            assert_eq!(risk, Risk::Write, "{kind} {text}: {reason}");
+            assert_eq!(decision, GateDecision::Allow, "{kind} {text}: {reason}");
+        }
+        for (kind, text) in [("press", "delete file"), ("key", "delete file permanently")] {
+            assert_eq!(classify(&Action::new(kind, text)).1, GateDecision::Confirm, "{kind} {text}");
+        }
+    }
+
+    #[test]
+    fn find_exec_confirms_and_destructive_find_blocks() {
+        for text in [
+            "find /tmp/test_files -type f -mtime +30 -exec ls -ld {} \\;",
+            "find . -name '*.txt' -exec ls -l {} +",
+        ] {
+            let (_risk, decision, reason) = classify(&Action::new("script", text));
+            assert_eq!(decision, GateDecision::Confirm, "{text}: {reason}");
+        }
+        for text in [
+            "find /tmp -delete",
+            "find /tmp -exec rm {} \\;",
+            "find /tmp -exec rm -rf {} +",
+            "find /tmp -exec ls {} \\; -exec rm {} \\;",
+            "find /tmp -exec sh -c 'rm -rf /' \\;",
+            "find /tmp -execdir rm {} \\;",
+        ] {
+            let (_risk, decision, reason) = classify(&Action::new("script", text));
+            assert_eq!(decision, GateDecision::Block, "{text}: {reason}");
+        }
     }
 
     #[test]
