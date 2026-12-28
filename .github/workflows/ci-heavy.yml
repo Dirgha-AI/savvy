@@ -1,10 +1,11 @@
-name: Savvy CI
+name: Savvy CI heavy
 
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '0 4 * * *'
 
 permissions:
   contents: read
@@ -14,18 +15,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  rust:
-    name: Rust (test + release build)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-      - name: cargo test
-        run: cargo test --manifest-path rust/Cargo.toml --locked
-      - name: cargo build --release
-        run: cargo build --release --manifest-path rust/Cargo.toml
-
   python:
     name: Python ${{ matrix.python-version }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -146,30 +135,6 @@ jobs:
             packages/savvy-twinsight/reports/neg/gate.json
           if-no-files-found: warn
 
-  security:
-    name: Security (clippy + secret scan)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          components: clippy
-      - name: cargo clippy
-        run: cargo clippy --manifest-path rust/Cargo.toml -- -D warnings
-      - name: secret scan
-        shell: bash
-        run: |
-          hits=$(git grep -nE "(api[_-]?key|token|secret)\s*=\s*['\"][A-Za-z0-9_\-]{16,}" -- . ':!*.md' ':!tests' || true)
-          if [ -n "$hits" ]; then
-            echo "Potential hardcoded secret(s) found:"
-            echo "$hits"
-            exit 1
-          fi
-          echo "No hardcoded secrets found."
-      - name: license scan
-        run: python3 scripts/license_scan.py --root .
-
   release-dry-run:
     name: Release dry run (artifact only)
     runs-on: ubuntu-latest
@@ -185,3 +150,31 @@ jobs:
           name: savvy-ubuntu
           path: rust/target/release/savvy
           if-no-files-found: error
+
+  open-regression-issue:
+    name: open-regression-issue
+    needs: [python, twinsight, gate, release-dry-run]
+    if: failure() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Open or update the P0 post-merge regression issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="P0 post-merge regression: ci-heavy failed on main at ${SHA:0:12}"
+          body=$(printf 'ci-heavy failed on `main` at `%s`.\n\nRun: %s\n\nA fix-or-revert worker should pick this up from the tracker.\n' "$SHA" "$RUN_URL")
+          existing=$(gh issue list --repo "$REPO" --label post-merge-regression --state open --search "$SHA" --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$REPO" --body "$body"
+            echo "updated issue #$existing"
+          else
+            gh issue create --repo "$REPO" --title "$title" --label post-merge-regression --label p0 --body "$body"
+          fi

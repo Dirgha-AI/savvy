@@ -414,11 +414,13 @@ asserted: each table row points at a receipt in `modal/receipts/` or `datasets/`
 - **Python tests:** `PYTHONPATH=src python -m unittest discover -s tests`.
 - **Rust tests:** `cargo test --manifest-path rust/Cargo.toml`; clippy runs in CI with
   `-D warnings`.
-- **CI workflows:** `ci.yml` (Rust test + release build, Python on Ubuntu/Windows/macOS,
-  clippy + secret scan + license scan, release dry-run), `acceptance-linux.yml` (headless
-  AT-SPI with Xvfb and a GTK fixture), `acceptance-macos.yml` (live AX against TextEdit)
-  and `publish-pypi.yml` (build sdist + wheel, twine check, publish via PyPI trusted
-  publishing).
+- **CI workflows:** `ci-fast.yml` (blocking pull-request gate: clippy, compile check,
+  Rust tests, Python unittest on Ubuntu, licence audit, benchmark gate, version truth,
+  license scan, diff secret scan, review guard), `ci-heavy.yml` (post-merge: Python on
+  Ubuntu/Windows/macOS, TwinSight, counterfactual gate, release dry-run, P0 regression
+  issue), `acceptance-linux.yml` (headless AT-SPI with Xvfb and a GTK fixture),
+  `acceptance-macos.yml` (live AX against TextEdit) and `publish-pypi.yml` (build sdist +
+  wheel, twine check, publish via PyPI trusted publishing).
 - **Windows release build:** `scripts/build_release.ps1` produces the release binary,
   its `.sha256` and the `doctor` log under `dist/`.
 - **SBOM and checksums:** `scripts/sbom.py` emits a CycloneDX 1.5 JSON SBOM and

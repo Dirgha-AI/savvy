@@ -1,0 +1,45 @@
+# Code owners for Savvy.
+#
+# Founder-gate paths are owned by @salikshah: a pull request that touches one
+# never auto-merges (see docs/auto-merge.md and scripts/auto-merge-guard.mjs).
+# Routine paths are owned by the autonomous pipeline and do not request a human
+# review. When the @dirghaai/maintainers team exists, replace @salikshah.
+
+# Release, publish and the CI merge-gate workflows themselves
+/.github/workflows/publish*          @salikshah
+/.github/workflows/ci-fast.yml       @salikshah
+/.github/workflows/ci-heavy.yml      @salikshah
+/.github/workflows/auto-merge.yml    @salikshah
+/.github/workflows/drift-gate.yml    @salikshah
+/.github/CODEOWNERS                  @salikshah
+/scripts/auto-merge-guard.mjs        @salikshah
+/scripts/secret-scan.mjs             @salikshah
+/scripts/setup-auto-merge.sh         @salikshah
+/scripts/post-merge-heavy.sh         @salikshah
+
+# Fail-closed gate, approvals, receipts, identity and crypto code
+/src/savvy/gate.py                   @salikshah
+/src/savvy/approval.py               @salikshah
+/src/savvy/identity_gate.py          @salikshah
+/src/savvy/receipts.py               @salikshah
+/src/savvy/receipt_v1.py             @salikshah
+/src/savvy/receipt_schema.py         @salikshah
+/src/savvy/action_receipts.py        @salikshah
+/src/savvy/ed25519.py                @salikshah
+/src/savvy/privacy.py                @salikshah
+/src/savvy/vault.py                  @salikshah
+/src/savvy/actuator.py               @salikshah
+/src/savvy/safe_mode.py              @salikshah
+/rust/src/gate.rs                    @salikshah
+/rust/src/approval.rs                @salikshah
+/rust/src/receipts.rs                @salikshah
+/rust/src/sha256.rs                  @salikshah
+/rust/src/identity.rs                @salikshah
+/rust/src/verify.rs                  @salikshah
+/extension/manifest.json             @salikshah
+
+# Public copy and submissions
+/paper/                              @salikshah
+/docs/paper/                         @salikshah
+/submissions/                        @salikshah
+/grants/                             @salikshah
