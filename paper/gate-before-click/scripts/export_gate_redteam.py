@@ -244,6 +244,25 @@ def main() -> int:
     rust_failed = sum(int(m) for m in re.findall(r"(\d+) failed", rust_text))
     rust_suites = len(re.findall(r"test result: ok\.", rust_text))
 
+    full_py_env = dict(os.environ)
+    full_py_env["PYTHONPATH"] = str(root / "src")
+    full_py_run = subprocess.run([py, "-m", "unittest", "discover", "-s", "tests"],
+                                 cwd=str(root), text=True, capture_output=True,
+                                 env=full_py_env, timeout=900)
+    full_py_text = full_py_run.stdout + "\n" + full_py_run.stderr
+    full_py_ran = re.search(r"Ran (\d+) tests?", full_py_text)
+    full_py_skip = re.search(r"skipped=(\d+)", full_py_text)
+
+    full_rust_run = subprocess.run(["cargo", "test", "--release", "--offline"],
+                                   cwd=str(root / "rust"), text=True,
+                                   capture_output=True, timeout=900)
+    full_rust_text = full_rust_run.stdout + "\n" + full_rust_run.stderr
+    full_rust_passed = sum(
+        int(m) for m in re.findall(r"test result: ok\. (\d+) passed", full_rust_text))
+    full_rust_ignored = sum(int(m) for m in re.findall(r"(\d+) ignored", full_rust_text))
+    full_rust_failed = sum(
+        int(m) for m in re.findall(r"test result: ok\. \d+ passed; (\d+) failed", full_rust_text))
+
     receipt = {
         "schema": "savvy.paper_receipt/1",
         "experiment": "gate-redteam",
@@ -315,6 +334,23 @@ def main() -> int:
                 "ok": rust_run.returncode == 0 and rust_failed == 0,
                 "output_tail": rust_text.strip()[-600:],
             },
+            "full_suites": {
+                "python": {
+                    "command": "PYTHONPATH=src python -m unittest discover -s tests",
+                    "ran": int(full_py_ran.group(1)) if full_py_ran else None,
+                    "skipped": int(full_py_skip.group(1)) if full_py_skip else 0,
+                    "exit_code": full_py_run.returncode,
+                    "ok": full_py_run.returncode == 0,
+                },
+                "rust": {
+                    "command": "cargo test --release --offline",
+                    "passed": full_rust_passed,
+                    "ignored": full_rust_ignored,
+                    "failed": full_rust_failed,
+                    "exit_code": full_rust_run.returncode,
+                    "ok": full_rust_run.returncode == 0 and full_rust_failed == 0,
+                },
+            },
         },
     }
 
@@ -335,6 +371,7 @@ def main() -> int:
                          for k in ("modules", "ran", "ok")},
         "rust_tests": {k: receipt["data"]["rust_safety_tests"][k]
                        for k in ("suite_count", "passed", "failed", "ok")},
+        "full_suites": receipt["data"]["full_suites"],
     }, indent=2))
     return 0 if (not mismatches and not bypasses and not emb_mismatches) else 1
 
