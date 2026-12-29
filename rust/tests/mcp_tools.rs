@@ -282,6 +282,19 @@ fn invalid_requests_get_json_rpc_errors() {
 }
 
 #[test]
+fn tools_list_response_is_balanced_json() {
+    let r = handle_request("{\"jsonrpc\":\"2.0\",\"id\":\"L\",\"method\":\"tools/list\"}").unwrap();
+    assert_eq!(r.matches('{').count(), r.matches('}').count(), "unbalanced braces: {r}");
+    assert_eq!(r.matches('[').count(), r.matches(']').count(), "unbalanced brackets: {r}");
+    assert_eq!(r.matches("\"name\":\"savvy_").count(), 7, "seven tools: {r}");
+    assert!(
+        r.starts_with("{\"jsonrpc\":\"2.0\",\"id\":\"L\",\"result\":{\"tools\":[{\"name\":\"savvy_observe\""),
+        "{r}"
+    );
+    assert!(r.ends_with("]}}"), "{r}");
+}
+
+#[test]
 fn tools_list_declares_approval_tool() {
     // The tool list is the parity contract: a Python-side declaration without
     // this entry desyncs the core.

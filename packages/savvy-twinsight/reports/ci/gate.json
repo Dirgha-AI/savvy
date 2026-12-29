@@ -1,0 +1,334 @@
+{
+  "schema": "twinsight.gate/1",
+  "status": "pass",
+  "tolerance": 0.03,
+  "run": "ci",
+  "dataset": {
+    "name": "twinsight-v0.3",
+    "n_pairs": 240,
+    "digest": "17a22379557792549c010551a00eb363"
+  },
+  "integrity": {
+    "n": 1920,
+    "unparseable_rate": 0.0,
+    "error_rate": 0.0,
+    "served_calls": 0,
+    "served_drift": 0,
+    "missing_usage": 0,
+    "cache_hit_rate": 0.0,
+    "per_engine": {
+      "synthetic_blind": {
+        "n": 480,
+        "unparseable_rate": 0.0,
+        "error_rate": 0.0
+      }
+    },
+    "worst_unparseable_rate": 0.0,
+    "worst_unparseable_engine": "synthetic_blind",
+    "worst_error_rate": 0.0,
+    "worst_error_engine": "synthetic_blind"
+  },
+  "counts": {
+    "checks": 37,
+    "failing": 0
+  },
+  "checks": [
+    {
+      "ok": true,
+      "scope": "control_blank/overall",
+      "detail": "pair accuracy 0.000 -> 0.000",
+      "before": 0.0,
+      "after": 0.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_blank/affordance_state",
+      "detail": "0.000 -> 0.000",
+      "before": 0.0,
+      "after": 0.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_blank/modal_occlusion",
+      "detail": "0.000 -> 0.000",
+      "before": 0.0,
+      "after": 0.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_blank/duplicate_label",
+      "detail": "0.000 -> 0.000",
+      "before": 0.0,
+      "after": 0.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_blank/scroll_dependence",
+      "detail": "0.000 -> 0.000",
+      "before": 0.0,
+      "after": 0.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_blank/density_counting",
+      "detail": "0.000 -> 0.000",
+      "before": 0.0,
+      "after": 0.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_blank/focus_state",
+      "detail": "0.000 -> 0.000",
+      "before": 0.0,
+      "after": 0.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_blank/selection_state",
+      "detail": "0.000 -> 0.000",
+      "before": 0.0,
+      "after": 0.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_blank/label_swap",
+      "detail": "0.000 -> 0.000",
+      "before": 0.0,
+      "after": 0.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_ocr/overall",
+      "detail": "pair accuracy 0.250 -> 0.250",
+      "before": 0.25,
+      "after": 0.25,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_ocr/affordance_state",
+      "detail": "0.000 -> 0.000",
+      "before": 0.0,
+      "after": 0.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_ocr/modal_occlusion",
+      "detail": "0.000 -> 0.000",
+      "before": 0.0,
+      "after": 0.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_ocr/duplicate_label",
+      "detail": "0.000 -> 0.000",
+      "before": 0.0,
+      "after": 0.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_ocr/scroll_dependence",
+      "detail": "0.000 -> 0.000",
+      "before": 0.0,
+      "after": 0.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_ocr/density_counting",
+      "detail": "1.000 -> 1.000",
+      "before": 1.0,
+      "after": 1.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_ocr/focus_state",
+      "detail": "0.000 -> 0.000",
+      "before": 0.0,
+      "after": 0.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_ocr/selection_state",
+      "detail": "0.000 -> 0.000",
+      "before": 0.0,
+      "after": 0.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_ocr/label_swap",
+      "detail": "1.000 -> 1.000",
+      "before": 1.0,
+      "after": 1.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_a11y/overall",
+      "detail": "pair accuracy 0.625 -> 0.625",
+      "before": 0.625,
+      "after": 0.625,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_a11y/affordance_state",
+      "detail": "1.000 -> 1.000",
+      "before": 1.0,
+      "after": 1.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_a11y/modal_occlusion",
+      "detail": "0.000 -> 0.000",
+      "before": 0.0,
+      "after": 0.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_a11y/duplicate_label",
+      "detail": "1.000 -> 1.000",
+      "before": 1.0,
+      "after": 1.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_a11y/scroll_dependence",
+      "detail": "0.000 -> 0.000",
+      "before": 0.0,
+      "after": 0.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_a11y/density_counting",
+      "detail": "0.000 -> 0.000",
+      "before": 0.0,
+      "after": 0.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_a11y/focus_state",
+      "detail": "1.000 -> 1.000",
+      "before": 1.0,
+      "after": 1.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_a11y/selection_state",
+      "detail": "1.000 -> 1.000",
+      "before": 1.0,
+      "after": 1.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "control_a11y/label_swap",
+      "detail": "1.000 -> 1.000",
+      "before": 1.0,
+      "after": 1.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "synthetic_blind/overall",
+      "detail": "pair accuracy 0.096 -> 0.096",
+      "before": 0.0958,
+      "after": 0.0958,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "synthetic_blind/affordance_state",
+      "detail": "0.233 -> 0.233",
+      "before": 0.2333,
+      "after": 0.2333,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "synthetic_blind/modal_occlusion",
+      "detail": "0.300 -> 0.300",
+      "before": 0.3,
+      "after": 0.3,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "synthetic_blind/duplicate_label",
+      "detail": "0.000 -> 0.000",
+      "before": 0.0,
+      "after": 0.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "synthetic_blind/scroll_dependence",
+      "detail": "0.233 -> 0.233",
+      "before": 0.2333,
+      "after": 0.2333,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "synthetic_blind/density_counting",
+      "detail": "0.000 -> 0.000",
+      "before": 0.0,
+      "after": 0.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "synthetic_blind/focus_state",
+      "detail": "0.000 -> 0.000",
+      "before": 0.0,
+      "after": 0.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "synthetic_blind/selection_state",
+      "detail": "0.000 -> 0.000",
+      "before": 0.0,
+      "after": 0.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "synthetic_blind/label_swap",
+      "detail": "0.000 -> 0.000",
+      "before": 0.0,
+      "after": 0.0,
+      "delta": 0.0
+    },
+    {
+      "ok": true,
+      "scope": "integrity",
+      "detail": "unparseable rate 0.000 (limit 0.050, worst engine synthetic_blind, pooled 0.000); error rate 0.000 (limit 0.050, worst engine synthetic_blind, pooled 0.000)",
+      "before": null,
+      "after": null,
+      "delta": null
+    }
+  ],
+  "failing": []
+}

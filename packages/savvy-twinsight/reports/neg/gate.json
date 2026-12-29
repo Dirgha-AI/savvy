@@ -1,0 +1,79 @@
+{
+  "schema": "twinsight.gate/1",
+  "status": "fail",
+  "tolerance": 0.03,
+  "run": "neg",
+  "dataset": {
+    "name": "regressed-fixture",
+    "n_pairs": 2,
+    "digest": "8a0d7aba90fb0ab6e0322bac9728c93a"
+  },
+  "integrity": {
+    "n": 4,
+    "unparseable_rate": 0.0,
+    "error_rate": 0.0,
+    "served_calls": 0,
+    "served_drift": 0,
+    "missing_usage": 0,
+    "cache_hit_rate": 0.0,
+    "per_engine": {
+      "fixture_model": {
+        "n": 4,
+        "unparseable_rate": 0.0,
+        "error_rate": 0.0
+      }
+    },
+    "worst_unparseable_rate": 0.0,
+    "worst_unparseable_engine": "fixture_model",
+    "worst_error_rate": 0.0,
+    "worst_error_engine": "fixture_model"
+  },
+  "counts": {
+    "checks": 3,
+    "failing": 2
+  },
+  "checks": [
+    {
+      "ok": false,
+      "scope": "fixture_model/overall",
+      "detail": "pair accuracy 1.000 -> 0.500",
+      "before": 1.0,
+      "after": 0.5,
+      "delta": -0.5
+    },
+    {
+      "ok": false,
+      "scope": "fixture_model/affordance_state",
+      "detail": "1.000 -> 0.500",
+      "before": 1.0,
+      "after": 0.5,
+      "delta": -0.5
+    },
+    {
+      "ok": true,
+      "scope": "integrity",
+      "detail": "unparseable rate 0.000 (limit 0.050, worst engine fixture_model, pooled 0.000); error rate 0.000 (limit 0.050, worst engine fixture_model, pooled 0.000)",
+      "before": null,
+      "after": null,
+      "delta": null
+    }
+  ],
+  "failing": [
+    {
+      "ok": false,
+      "scope": "fixture_model/overall",
+      "detail": "pair accuracy 1.000 -> 0.500",
+      "before": 1.0,
+      "after": 0.5,
+      "delta": -0.5
+    },
+    {
+      "ok": false,
+      "scope": "fixture_model/affordance_state",
+      "detail": "1.000 -> 0.500",
+      "before": 1.0,
+      "after": 0.5,
+      "delta": -0.5
+    }
+  ]
+}

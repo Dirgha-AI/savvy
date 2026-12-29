@@ -53,7 +53,7 @@ _DECISION_NAMES = {
     GateDecision.BLOCK: "Block",
 }
 
-# Same six tools/schemas/descriptions as rust/src/mcp_tools.rs TOOLS_JSON.
+# Same seven tools/schemas/descriptions as rust/src/mcp_tools.rs TOOLS_JSON.
 TOOLS_JSON = (
     '[{"name":"savvy_observe","description":"Latest screen state summary (dry-run core)",'
     '"inputSchema":{"type":"object","properties":{"scope":{"type":"string",'
