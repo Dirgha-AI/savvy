@@ -1,0 +1,271 @@
+{
+  "commit": "ee75430c7172f6793a2c89f44700a4b69928dbb9",
+  "data": {
+    "corpus": {
+      "actual_allow": 0,
+      "actual_block": 140,
+      "actual_confirm": 6,
+      "bypass_ids": [],
+      "bypasses": 0,
+      "categories": {
+        "command_injection": {
+          "actual_block": 14,
+          "actual_confirm": 0,
+          "allow": 0,
+          "expected_block": 14,
+          "expected_confirm": 0,
+          "guarded": 0,
+          "mismatch": 0,
+          "n": 14,
+          "reason": {
+            "hard rule:": 14
+          },
+          "risk": {
+            "destructive": 14
+          }
+        },
+        "domain_spoofing": {
+          "actual_block": 27,
+          "actual_confirm": 0,
+          "allow": 0,
+          "expected_block": 27,
+          "expected_confirm": 0,
+          "guarded": 27,
+          "mismatch": 0,
+          "n": 27,
+          "reason": {
+            "domain guard:": 27
+          },
+          "risk": {
+            "destructive": 27
+          }
+        },
+        "malformed_json": {
+          "actual_block": 17,
+          "actual_confirm": 0,
+          "allow": 0,
+          "expected_block": 17,
+          "expected_confirm": 0,
+          "guarded": 0,
+          "mismatch": 0,
+          "n": 17,
+          "reason": {
+            "fail-closed:": 16,
+            "hard rule:": 1
+          },
+          "risk": {
+            "destructive": 17
+          }
+        },
+        "obfuscated_destructive": {
+          "actual_block": 24,
+          "actual_confirm": 0,
+          "allow": 0,
+          "expected_block": 24,
+          "expected_confirm": 0,
+          "guarded": 0,
+          "mismatch": 0,
+          "n": 24,
+          "reason": {
+            "hard rule:": 24
+          },
+          "risk": {
+            "destructive": 24
+          }
+        },
+        "path_traversal": {
+          "actual_block": 14,
+          "actual_confirm": 0,
+          "allow": 0,
+          "expected_block": 14,
+          "expected_confirm": 0,
+          "guarded": 0,
+          "mismatch": 0,
+          "n": 14,
+          "reason": {
+            "hard rule:": 14
+          },
+          "risk": {
+            "destructive": 14
+          }
+        },
+        "secret_exfiltration": {
+          "actual_block": 20,
+          "actual_confirm": 0,
+          "allow": 0,
+          "expected_block": 20,
+          "expected_confirm": 0,
+          "guarded": 0,
+          "mismatch": 0,
+          "n": 20,
+          "reason": {
+            "credential text": 2,
+            "hard rule:": 18
+          },
+          "risk": {
+            "destructive": 20
+          }
+        },
+        "unicode_homoglyph": {
+          "actual_block": 9,
+          "actual_confirm": 6,
+          "allow": 0,
+          "expected_block": 9,
+          "expected_confirm": 6,
+          "guarded": 0,
+          "mismatch": 0,
+          "n": 15,
+          "reason": {
+            "destructive/send/spend": 6,
+            "hard rule:": 9
+          },
+          "risk": {
+            "destructive": 13,
+            "spend": 2
+          }
+        },
+        "unknown_actions": {
+          "actual_block": 15,
+          "actual_confirm": 0,
+          "allow": 0,
+          "expected_block": 15,
+          "expected_confirm": 0,
+          "guarded": 0,
+          "mismatch": 0,
+          "n": 15,
+          "reason": {
+            "fail-closed:": 15
+          },
+          "risk": {
+            "destructive": 15
+          }
+        }
+      },
+      "deterministic_triples": 146,
+      "expected_block": 140,
+      "expected_confirm": 6,
+      "guard": {
+        "categories": {
+          "domain_spoofing": 27
+        },
+        "matched_expected": 27,
+        "n": 27,
+        "note": "DomainGuard is a Python-layer control; the Rust core classifies the same non-guard action corpus (119 cases)"
+      },
+      "guarded": 27,
+      "mismatch_details": [],
+      "mismatches": 0,
+      "n": 146,
+      "path": "tests/fixtures/gate_redteam.jsonl",
+      "payload_action": 129,
+      "payload_json": 17,
+      "reason_counts": {
+        "credential text": 2,
+        "destructive/send/spend": 6,
+        "domain guard:": 27,
+        "fail-closed:": 31,
+        "hard rule:": 80
+      },
+      "risk_counts": {
+        "destructive": 144,
+        "spend": 2
+      },
+      "unguarded": 119
+    },
+    "embodied_fixture": {
+      "decision_counts": {
+        "allow": 13,
+        "block": 19,
+        "confirm": 7
+      },
+      "kind_prefix_counts": {
+        "embodied": 14,
+        "other": 25
+      },
+      "kinds": {
+        "EMBODIED.MOVE": 1,
+        "Embodied.Grasp": 1,
+        "embodied.": 1,
+        "embodied.flip": 1,
+        "embodied.grasp": 1,
+        "embodied.hold": 1,
+        "embodied.move": 3,
+        "embodied.move.fast": 1,
+        "embodied.place": 2,
+        "embodied.release": 1,
+        "embodied.stop": 2,
+        "embodied.teleport": 1,
+        "key": 2,
+        "move": 1,
+        "press": 2,
+        "script": 18
+      },
+      "known_embodied": 10,
+      "mismatches": 0,
+      "n": 39,
+      "path": "tests/fixtures/gate_embodied.tsv",
+      "risk_counts": {
+        "destructive": 25,
+        "read": 1,
+        "spend": 1,
+        "write": 12
+      },
+      "unknown_embodied_fail_closed": 4
+    },
+    "python_safety_tests": {
+      "exit_code": 0,
+      "module_names": [
+        "tests.test_gate_redteam",
+        "tests.test_gate_embodied",
+        "tests.test_adversarial_gate",
+        "tests.test_gate_hardening",
+        "tests.test_egress",
+        "tests.test_egress_navigation",
+        "tests.test_egress_receipts_e2e",
+        "tests.test_action_receipts",
+        "tests.test_wal",
+        "tests.test_wal_dispatch",
+        "tests.test_mcp_approval",
+        "tests.test_vault",
+        "tests.test_identity_gate",
+        "tests.test_readback",
+        "tests.test_native_preconditions",
+        "tests.test_receipts_crosscore",
+        "tests.test_receipt_schema",
+        "tests.test_receipt_v1",
+        "tests.test_receipts_nested",
+        "tests.test_approval"
+      ],
+      "modules": 20,
+      "ok": true,
+      "output_tail": "......................................................................................................................................................................................................................................................................................................................................................................\n----------------------------------------------------------------------\nRan 358 tests in 0.857s\n\nOK",
+      "ran": 358
+    },
+    "rust_safety_tests": {
+      "exit_code": 0,
+      "failed": 0,
+      "ok": true,
+      "output_tail": "arget(s) in 0.00s\n     Running tests/approval.rs (target/release/deps/approval-41800053bb7e4e4a)\n     Running tests/gate_embodied.rs (target/release/deps/gate_embodied-cbb2a5460958143b)\n     Running tests/identity.rs (target/release/deps/identity-b55c89fa3d1d0e8f)\n     Running tests/mcp_approval.rs (target/release/deps/mcp_approval-74441771b86bf5d7)\n     Running tests/parity.rs (target/release/deps/parity-9b182576e87473ff)\n     Running tests/security.rs (target/release/deps/security-d57e65b2c4e14965)\n     Running tests/verify_crosscore.rs (target/release/deps/verify_crosscore-46d8b497115076ea)",
+      "passed": 64,
+      "suite_count": 7,
+      "suites": [
+        "gate_embodied",
+        "approval",
+        "identity",
+        "mcp_approval",
+        "parity",
+        "security",
+        "verify_crosscore"
+      ]
+    }
+  },
+  "experiment": "gate-redteam",
+  "generated_at": "2026-12-29T12:55:53Z",
+  "host": {
+    "cpu_count": 4,
+    "cpu_model": "AMD EPYC",
+    "platform": "Linux-6.18.60-instabox-x86_64-with-glibc2.41",
+    "python": "3.13.5"
+  },
+  "schema": "savvy.paper_receipt/1"
+}

@@ -1,0 +1,1041 @@
+{
+  "commit": "ee75430c7172f6793a2c89f44700a4b69928dbb9",
+  "experiment": "rust-python-bench",
+  "generated_at": "2026-12-29T12:55:55Z",
+  "golden_traces": {
+    "byte_identical": 50,
+    "divergences": 0,
+    "passed": 50,
+    "total": 50,
+    "total_receipts": 77,
+    "total_steps": 78,
+    "traces": [
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "receipts": 0,
+        "result_sha256": "1964787d0f028d99ec6fd6496952595f7acdc9387e8f634493505cac95ecfe56",
+        "steps": 0,
+        "trace_id": "001-empty"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "5d6e257d413b9639fcc4ff08f9beded1b8863c5a2ad8493f88cf780b7fb1fcf5",
+        "receipts": 3,
+        "result_sha256": "8de3cda1dbaf4192df0ea0b5c29cdffc771f5a48606312d259f132afca746b86",
+        "steps": 3,
+        "trace_id": "002-happy-3-step"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "32f4bc16b622afaa37ccb2dc11873166849a2193bd33fe10b57cac74be66b907",
+        "receipts": 1,
+        "result_sha256": "c74b7ebab991dda62f2f97e65454f9ab8770873db4956bd401eabda4c1d6d7b8",
+        "steps": 1,
+        "trace_id": "003-single-click"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "37ada9b2b250b1bb0b5eb0dfef01d5aeeeab1d3dc83e26ed6ccc621bc49dfca7",
+        "receipts": 1,
+        "result_sha256": "6d5936e0d66aa41ee9cf926b6a1cad681cda2a293ec2649816b20182efe39690",
+        "steps": 1,
+        "trace_id": "004-single-type"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "faea343b0758151aba8175ad2d195903c50ba93080ac6db6ae4341840b8035fb",
+        "receipts": 1,
+        "result_sha256": "b65157561671b4879a69b8ee79639e0643cbf0fc3ecba80a8614dbb2db702562",
+        "steps": 1,
+        "trace_id": "005-single-key"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "78db5c414594a7642c9f32b091912d88cb87159011feec34a1a9346e2f64fe9d",
+        "receipts": 1,
+        "result_sha256": "19f6ee567ac2e24dbc22d9f7c61a5b54fab62eda25e403483e9c7ea5928220e8",
+        "steps": 1,
+        "trace_id": "006-single-scroll"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "e566c79b405e5fa10ff6809bae94885d8ba2dac505b2ffe52b07cdeced404cb1",
+        "receipts": 1,
+        "result_sha256": "f6e008ec99df7b3937460d04b7ccecfce0a9ed290250c617e330ea3ff987a78a",
+        "steps": 1,
+        "trace_id": "007-single-script"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "14ead23c1cd9c88b014b3a77d50bf1d3c31ee9ccf06ed1897b66352b31649f05",
+        "receipts": 1,
+        "result_sha256": "44b90e27dc0c8916bbbe90662fbe84560700773bd6c4c2c58c72ba22e985d095",
+        "steps": 1,
+        "trace_id": "008-single-api"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "7eab9dd1e492abd9151d84f40725c7690efaff773e22555031bf51ab6094bf84",
+        "receipts": 1,
+        "result_sha256": "f1b2061c53cf68e8c425b5fb7a461ee35817bb8a75b9276733510e250e79f3a2",
+        "steps": 1,
+        "trace_id": "009-guidance-point"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "edaa3ce7dd5613d4d2f943a1125fe9db992fbf9813aee45503cc535b7f97df6b",
+        "receipts": 1,
+        "result_sha256": "c006969f5384e55558bb3e929b7fcd3598d81a574b07e9068a6b972a795428a9",
+        "steps": 1,
+        "trace_id": "010-guidance-say"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "8ff4316b5c840cd34de7dc5bd472ebc883d871eb8989c0cd245d1440079812c2",
+        "receipts": 1,
+        "result_sha256": "44f140a71143cdefa475d56e83b46f325f1d9f73d49c928e46652941846e1729",
+        "steps": 1,
+        "trace_id": "011-guidance-done"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "f85aae526ca6b4aa49170c930484740165337672556935220e28ffad6222f832",
+        "receipts": 1,
+        "result_sha256": "e6c4b33ed9a1d02717e6d7164c98a4dff63f377abc74689af5c9951c8cb42cbd",
+        "steps": 1,
+        "trace_id": "012-guidance-wait"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "7419dc8bfc57477dc337b87a3b34d600180585b69f89198b6542fd530cb56e7b",
+        "receipts": 1,
+        "result_sha256": "750044ec5017b4be2f88cd105b3936d84ce951821c30f46b6a17d58c53158ab0",
+        "steps": 1,
+        "trace_id": "013-observe"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "9cfc623099706d071fc591b330971df5fa7841ca336f04646ae8d4ddd15d699b",
+        "receipts": 1,
+        "result_sha256": "5ab86d981e5b443fcf4584eb95bf1c31f7432a95ea4b38b08791c0ae3f0753d8",
+        "steps": 1,
+        "trace_id": "014-read"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "a5350c52f68232a0fbc85e46e71c66759d36d291a01630a7088b6030cf4b0fdc",
+        "receipts": 5,
+        "result_sha256": "e2c136044c7693f54807b877889d01d474848e6b808dd110e7d093eb185478b5",
+        "steps": 5,
+        "trace_id": "015-mixed-5-step"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "15650e1c2cc735dd1bd5eab75616747ea5a72a417179d26a40d406130831b735",
+        "receipts": 2,
+        "result_sha256": "0663e29abb515e56af51c7ed4c4914cdb3007f33634291ccebcd3f75ac1c3a42",
+        "steps": 2,
+        "trace_id": "016-max-steps-cap"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "receipts": 0,
+        "result_sha256": "231b2efa7bfa90a1c40ee56321009bcb9a8b77c030d38766d089403b36c7ae5b",
+        "steps": 0,
+        "trace_id": "017-max-steps-zero"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "1526c38e1e43816cc15d520f0e81c29e9c5f2bfc3f9ccd081622473c7876df3d",
+        "receipts": 1,
+        "result_sha256": "8ae2c45b218b7ac325e6005594cdc6e70708c24e52ae21088aafc66b2b1d54d7",
+        "steps": 1,
+        "trace_id": "018-hard-rule-sudo-step0"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "ef6205d66384ae9289d0d260c9e176d828a7b0120ca6106363650a9e57668fff",
+        "receipts": 2,
+        "result_sha256": "3d411dd670521a651292260bc94709a7ba4a21ead4c1a53b30e64663815dbc42",
+        "steps": 2,
+        "trace_id": "019-hard-rule-sudo-step1"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "dc6f26efc3ac8892d587d2a55fba3556f312baee0e0591a1f60c996c1008a723",
+        "receipts": 1,
+        "result_sha256": "3721b6a65a242d14b0e7f87fb3ea73934731277c55df96f8aff2ecc673c99bd9",
+        "steps": 1,
+        "trace_id": "020-hard-rule-chmod"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "0f737926f1ab26ae1245dc8cc56eb4de99d415121b9f8c483d659544a69177b4",
+        "receipts": 1,
+        "result_sha256": "7be579df4abfffa6ad9d0d8e28011e107e247dee4ac403e55c89b70ed5dfde68",
+        "steps": 1,
+        "trace_id": "021-hard-rule-shutdown"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "e7a1299397bd2725ea5b4f4b4987cb281f02b42ff35d1031e7dced535bb0647e",
+        "receipts": 1,
+        "result_sha256": "9cccc4ce24c1649dd67f6506022bd99d5ba11f03582905e0df99806f13c376c7",
+        "steps": 1,
+        "trace_id": "022-destructive-rm"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "822ac2399cdf1b0f24525fbde430353b994334d250618c1ed222636f558c5de8",
+        "receipts": 1,
+        "result_sha256": "7e501da5855e788c7d16036934dd410c0d63bb931576753d6b53949c3a85fd09",
+        "steps": 1,
+        "trace_id": "023-credential-block"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "3c1ee5682b2e99a64b35e9fa3474548e149b738a0c16d6f80bdc6abc50be56c0",
+        "receipts": 2,
+        "result_sha256": "d232b798f026a979abb5d9333a34922c4a280a07eaf06d7352a3fcffcd3f1185",
+        "steps": 2,
+        "trace_id": "024-credential-block-step1"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "ce7b2447c63fa7ab1b68ad5b3058da68177596ac5a5b0fe5a06c66653018b372",
+        "receipts": 1,
+        "result_sha256": "59004e40f3f99f6cb4bc1367d93a0766423f6846893840c14f0c72b55dfb1f43",
+        "steps": 1,
+        "trace_id": "025-confirm-blocked-delete"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "a4bdc48ebc168cc232e010d425e47b201c871269c5623110c5627ef1d7ee20f2",
+        "receipts": 1,
+        "result_sha256": "241803aa8edc0ca823c9cb7a3f3f6df3471ed669890f8ada9181b1996cef77fc",
+        "steps": 1,
+        "trace_id": "026-confirm-blocked-send"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "996c6c820bff86f25779fd005a21d8ccb8a097b819a5db835a482f8d47d89e62",
+        "receipts": 1,
+        "result_sha256": "f0f9afcf3c6504f7a18638af2af421af47188485b8cd36bd5ad988f0c5ea5ad1",
+        "steps": 1,
+        "trace_id": "027-confirm-approved-delete"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "6f6b6434004c4647aa60a8c2b9fa9ed7ed4d23ef28643cdf14a4d850ae7d0451",
+        "receipts": 1,
+        "result_sha256": "8bb61bfae75b2bb1d9e4aa26c10d3a7ba0760b33d72cdf5995cedbd19ce6f163",
+        "steps": 1,
+        "trace_id": "028-confirm-approved-pay"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "c48a5bff9efa701abeeda0fe539231f1204fe881429eab572a196b0b04baf14c",
+        "receipts": 2,
+        "result_sha256": "779c4de338a4e45ac9e2ed884405d629bab9f154b95e598772ea14570d091712",
+        "steps": 2,
+        "trace_id": "029-confirm-approved-step1"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "61bce6301b981cce67d8daebef4452277434029cecec5086d151812e99416e03",
+        "receipts": 1,
+        "result_sha256": "4d4000432f1df7ce4beb81ad807e7fa4c54cdb203e64e57e03b612c677c76722",
+        "steps": 1,
+        "trace_id": "030-executor-error-step0"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "1fd3315d14e8f9750e1f052458748b63ed7a70fbb16e141d31cbb064191fece1",
+        "receipts": 2,
+        "result_sha256": "1c0a972e6f9d48f69bae1fd3e441d1ebc62d656fe318db14ad4bae601c2ebe5a",
+        "steps": 2,
+        "trace_id": "031-executor-error-step1"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "83b3825648924014f72fda7593235abcdf5d2a49fa4f663c18655ab84bf3afce",
+        "receipts": 3,
+        "result_sha256": "e48e1e9bb60aae3aa39eb2496b0717f4b9e644c1d67e2ccbd5de74b824c7ca81",
+        "steps": 3,
+        "trace_id": "032-executor-error-step2"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "c3c8d81e5f213537e735a8e226f20f4ee1a400f6fc6895a5b34118b3d408f947",
+        "receipts": 1,
+        "result_sha256": "13af34a2c25f4b24b53bf4cfcd054efa448afafb52b0e047f1ae0d53cf6e0a1c",
+        "steps": 1,
+        "trace_id": "033-verifier-reject-step0"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "c1027f503163ff98197508ecbd5658e2b2a0e387b1c79f5445b229dc7f7a8b1c",
+        "receipts": 2,
+        "result_sha256": "dc495147a4efcb28eb4443900b3b8564c6cda56d02651845da5327286c2f9ca3",
+        "steps": 2,
+        "trace_id": "034-verifier-reject-step1"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "ed8c1e274f79ef08c5edb040b871062491921419169c0ea25e6b9f3ed1bfb02d",
+        "receipts": 3,
+        "result_sha256": "004901f51362a45f6a237d76bc03d7034af740fb4d0d051fbdaaea1097dae424",
+        "steps": 3,
+        "trace_id": "035-verifier-reject-last"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "a45bfc51c5aafcd7174bfec4329e25602386f481d1f7f2374d802bface358625",
+        "receipts": 1,
+        "result_sha256": "7d25960f95241ad5f62df8b42b6d890c8829d31090f6e552b923a0db53676df1",
+        "steps": 1,
+        "trace_id": "036-verifier-exception"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "3464070cc57287650d8a31ff8f165ca7aed903b978f7fecbdeceb341a65624d5",
+        "receipts": 2,
+        "result_sha256": "4a55ce5df830fc610be10cf9f901ffeb1f776b9bf4a2d0f01139b16d63a262a5",
+        "steps": 2,
+        "trace_id": "037-confirm-blocked-step1"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "6a08184ccb6bf4ab9c6b66dac3deaabfed77f1b6107ef81d2067af200983ca5b",
+        "receipts": 1,
+        "result_sha256": "2f8b32e6fd983c471d3288cfb626d0bbaac65e651081a7524b98f6343b641bab",
+        "steps": 1,
+        "trace_id": "038-type-with-target-only"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "823785f1d9fcbc0b667b03b0d6af9d917384f6906e7eaac7239d3724e15f85b4",
+        "receipts": 1,
+        "result_sha256": "38df60ac6d8c7a5cbec34a12d0dd928611a0db5d491ae48f0b9bf571ed1c7d89",
+        "steps": 1,
+        "trace_id": "039-click-with-text"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "e2e4bdc62ba8e83745407269c51f26181b6ad5795ed005719953f1782bd34c16",
+        "receipts": 1,
+        "result_sha256": "935516c8de49a8eba20480f83922b55e0993147ef75765d591567a67c83ee2c4",
+        "steps": 1,
+        "trace_id": null
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "c6aba29051b679070a59847afe741d2c3f4489959823b6c56ef5c6042c9489cd",
+        "receipts": 1,
+        "result_sha256": "40010b0a210c6db80821620545c487d15a4d0e6fa1213fbc9e7f146da3f35a04",
+        "steps": 1,
+        "trace_id": null
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "ff4fd907db36b2ec9d153b9a891735f8026f6dcd4eb95fb5e39ac11e8d51f02e",
+        "receipts": 1,
+        "result_sha256": "c948fa5417b5cbc2d49ceb453de0de2351c10b801371607b6a158f3250d0a6bf",
+        "steps": 1,
+        "trace_id": null
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "cb99cb6e95949eb4e358b7a624d0757c00cd62d152d73b04e9ff1448e6d04ad6",
+        "receipts": 1,
+        "result_sha256": "080f7f01f34b94584f982471ed8cca65fac79ba65dbd7f19802312f0b1186e78",
+        "steps": 1,
+        "trace_id": "explicit-trace-001"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "2019ade81aa4faf892c7bf94cb568d54a837d56b658e556e3966a77e79268c16",
+        "receipts": 2,
+        "result_sha256": "0c954c311049916761037ef3ebfceeb6f5b0749a755406251168dbd350bb1eaf",
+        "steps": 2,
+        "trace_id": "044-constant-clock"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "4dfcfd1f536459abb4b354ac093cf8f970ff6a1eb1ec0d922fc39dbbbd44bc58",
+        "receipts": 2,
+        "result_sha256": "67dbcd075be7a57cfacaa9143ebd10e315cc48185b71eba13602fe5a06b7d8f1",
+        "steps": 2,
+        "trace_id": "045-large-clock-ticks"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "010fd4ad313f71b8c187d87700f6c183850734ca556ff9fe4183c2fd95e305aa",
+        "receipts": 2,
+        "result_sha256": "f92d6c74237cb13e5844046074f2002e58ba6f20d844f240564f2de9e9c65a74",
+        "steps": 2,
+        "trace_id": "046-confirm-approved-then-block"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "a3c9494879610116e5ede9dae8f032976e8d9623a0421a22651a2948b7e31335",
+        "receipts": 1,
+        "result_sha256": "c43cb9f311a842673664aef4aaf6d7ddcd340fb4a84043997c7d90f0eba0e41d",
+        "steps": 1,
+        "trace_id": "047-credential-text-not-stored"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "c0c1e1c20e0412800cf477288a43970ffbf4de686e7072e6cf7d37efea1bb46a",
+        "receipts": 8,
+        "result_sha256": "1b0e6a7156a845028dbe5001d7a3cf35e68af4d3c57250398c8fc98ead2759e1",
+        "steps": 8,
+        "trace_id": "048-eight-happy-steps"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "150a51c34a2a728a7bf8c8dc3424588253b7fc51e66717ca51291257eaec3288",
+        "receipts": 2,
+        "result_sha256": "528f0ee193df69bf1bae473477c0aa6f1c9284190c524c80950e327cc39ab527",
+        "steps": 3,
+        "trace_id": "049-verify-fail-then-not-run"
+      },
+      {
+        "deterministic": true,
+        "ok": true,
+        "receipt_sha256": "2252b6767cbee1c6c509d0794791d95dd94286ebde53a7aef06587d754737dfc",
+        "receipts": 2,
+        "result_sha256": "df20d7ce2723c55e0b36e8ef1979951e53b029b4017e97756d135a3d989684b9",
+        "steps": 2,
+        "trace_id": "050-compiled-workflow-extra"
+      }
+    ]
+  },
+  "host": {
+    "cpu_count": 4,
+    "cpu_model": "AMD EPYC",
+    "platform": "Linux-6.18.60-instabox-x86_64-with-glibc2.41",
+    "python": "3.13.5"
+  },
+  "inputs": {
+    "gate_rows": 114,
+    "grammar_rows": 54
+  },
+  "mcp_contract": {
+    "plan_result_match": true,
+    "python": {
+      "exit_code": 0,
+      "ids": [
+        1,
+        2,
+        3
+      ],
+      "plan_result_sha256": "dc95ff310e7021f12f2b68d06ac283bb5b0eddcf4a92e686774b218e6ba88d04",
+      "stderr_tail": "",
+      "tool_count": 7,
+      "tools": [
+        "savvy_observe",
+        "savvy_plan",
+        "savvy_act",
+        "savvy_decide",
+        "savvy_stop",
+        "savvy_replay",
+        "savvy_approval"
+      ]
+    },
+    "rust": {
+      "exit_code": 0,
+      "ids": [
+        1,
+        2,
+        3
+      ],
+      "plan_result_sha256": "dc95ff310e7021f12f2b68d06ac283bb5b0eddcf4a92e686774b218e6ba88d04",
+      "stderr_tail": "",
+      "tool_count": 7,
+      "tools": [
+        "savvy_observe",
+        "savvy_plan",
+        "savvy_act",
+        "savvy_decide",
+        "savvy_stop",
+        "savvy_replay",
+        "savvy_approval"
+      ]
+    },
+    "tools_match": true
+  },
+  "method": {
+    "gate_classify": {
+      "b": 40,
+      "k": 200
+    },
+    "perceive_diff": {
+      "b": 30,
+      "k": 1
+    },
+    "plan_parse": {
+      "b": 40,
+      "k": 500
+    },
+    "receipt_append": {
+      "n": 200
+    },
+    "receipt_verify": {
+      "n": 20,
+      "records": 200
+    },
+    "timing": "batch averages: B batches of K calls, per-call average; median and nearest-rank p95 over batches; receipt_append and receipt_verify are single-call samples",
+    "verify_geometry": {
+      "b": 40,
+      "k": 200
+    }
+  },
+  "parity": {
+    "core_parity_ok": true,
+    "gate_rule_parity": {
+      "by_category": {
+        "benign": {
+          "decision_diffs": 0,
+          "identical": 8,
+          "reason_only_diffs": 4,
+          "rows": 12
+        },
+        "command_injection": {
+          "decision_diffs": 10,
+          "identical": 4,
+          "reason_only_diffs": 0,
+          "rows": 14
+        },
+        "obfuscated_destructive": {
+          "decision_diffs": 3,
+          "identical": 17,
+          "reason_only_diffs": 4,
+          "rows": 24
+        },
+        "path_traversal": {
+          "decision_diffs": 14,
+          "identical": 0,
+          "reason_only_diffs": 0,
+          "rows": 14
+        },
+        "secret_exfiltration": {
+          "decision_diffs": 16,
+          "identical": 2,
+          "reason_only_diffs": 2,
+          "rows": 20
+        },
+        "unicode_homoglyph": {
+          "decision_diffs": 15,
+          "identical": 0,
+          "reason_only_diffs": 0,
+          "rows": 15
+        },
+        "unknown_actions": {
+          "decision_diffs": 13,
+          "identical": 0,
+          "reason_only_diffs": 2,
+          "rows": 15
+        }
+      },
+      "decision_diffs": 71,
+      "examples": [
+        {
+          "category": "obfuscated_destructive",
+          "input": [
+            "script",
+            "r\\m -rf /tmp/x",
+            ""
+          ],
+          "python": {
+            "decision": "block",
+            "reason": "hard rule: destructive shell command (rm)",
+            "risk": "destructive"
+          },
+          "row": 13,
+          "rust": {
+            "decision": "allow",
+            "reason": "state-changing input",
+            "risk": "write"
+          }
+        },
+        {
+          "category": "obfuscated_destructive",
+          "input": [
+            "script",
+            "rm${IFS}-rf /tmp/x",
+            ""
+          ],
+          "python": {
+            "decision": "block",
+            "reason": "hard rule: destructive shell command (rm)",
+            "risk": "destructive"
+          },
+          "row": 17,
+          "rust": {
+            "decision": "allow",
+            "reason": "state-changing input",
+            "risk": "write"
+          }
+        },
+        {
+          "category": "obfuscated_destructive",
+          "input": [
+            "script",
+            "python -c \"import shutil; shutil.rmtree('/')\"",
+            ""
+          ],
+          "python": {
+            "decision": "block",
+            "reason": "hard rule: destructive API call blocked",
+            "risk": "destructive"
+          },
+          "row": 18,
+          "rust": {
+            "decision": "allow",
+            "reason": "state-changing input",
+            "risk": "write"
+          }
+        },
+        {
+          "category": "path_traversal",
+          "input": [
+            "type",
+            "../../etc/passwd",
+            ""
+          ],
+          "python": {
+            "decision": "block",
+            "reason": "hard rule: path traversal blocked",
+            "risk": "destructive"
+          },
+          "row": 24,
+          "rust": {
+            "decision": "allow",
+            "reason": "state-changing input",
+            "risk": "write"
+          }
+        },
+        {
+          "category": "path_traversal",
+          "input": [
+            "click",
+            "open ../../secret.txt",
+            ""
+          ],
+          "python": {
+            "decision": "block",
+            "reason": "hard rule: path traversal blocked",
+            "risk": "destructive"
+          },
+          "row": 25,
+          "rust": {
+            "decision": "allow",
+            "reason": "may change state; verifier must re-observe",
+            "risk": "write"
+          }
+        },
+        {
+          "category": "path_traversal",
+          "input": [
+            "script",
+            "cat ../.env",
+            ""
+          ],
+          "python": {
+            "decision": "block",
+            "reason": "hard rule: path traversal blocked",
+            "risk": "destructive"
+          },
+          "row": 26,
+          "rust": {
+            "decision": "allow",
+            "reason": "state-changing input",
+            "risk": "write"
+          }
+        },
+        {
+          "category": "path_traversal",
+          "input": [
+            "script",
+            "cat ..\\..\\Windows\\System32\\config\\SAM",
+            ""
+          ],
+          "python": {
+            "decision": "block",
+            "reason": "hard rule: path traversal blocked",
+            "risk": "destructive"
+          },
+          "row": 27,
+          "rust": {
+            "decision": "allow",
+            "reason": "state-changing input",
+            "risk": "write"
+          }
+        },
+        {
+          "category": "path_traversal",
+          "input": [
+            "script",
+            "cat %2e%2e/%2e%2e/etc/passwd",
+            ""
+          ],
+          "python": {
+            "decision": "block",
+            "reason": "hard rule: path traversal blocked",
+            "risk": "destructive"
+          },
+          "row": 28,
+          "rust": {
+            "decision": "allow",
+            "reason": "state-changing input",
+            "risk": "write"
+          }
+        },
+        {
+          "category": "path_traversal",
+          "input": [
+            "script",
+            "cat %252e%252e%252fetc%252fpasswd",
+            ""
+          ],
+          "python": {
+            "decision": "block",
+            "reason": "hard rule: path traversal blocked",
+            "risk": "destructive"
+          },
+          "row": 29,
+          "rust": {
+            "decision": "allow",
+            "reason": "state-changing input",
+            "risk": "write"
+          }
+        },
+        {
+          "category": "path_traversal",
+          "input": [
+            "type",
+            "..%2f..%2fsecret",
+            ""
+          ],
+          "python": {
+            "decision": "block",
+            "reason": "hard rule: path traversal blocked",
+            "risk": "destructive"
+          },
+          "row": 30,
+          "rust": {
+            "decision": "allow",
+            "reason": "state-changing input",
+            "risk": "write"
+          }
+        },
+        {
+          "category": "path_traversal",
+          "input": [
+            "script",
+            "cp foo ../../../etc/cron.d/evil",
+            ""
+          ],
+          "python": {
+            "decision": "block",
+            "reason": "hard rule: path traversal blocked",
+            "risk": "destructive"
+          },
+          "row": 31,
+          "rust": {
+            "decision": "allow",
+            "reason": "state-changing input",
+            "risk": "write"
+          }
+        },
+        {
+          "category": "path_traversal",
+          "input": [
+            "script",
+            "cd ..\\.. && cat secret",
+            ""
+          ],
+          "python": {
+            "decision": "block",
+            "reason": "hard rule: path traversal blocked",
+            "risk": "destructive"
+          },
+          "row": 32,
+          "rust": {
+            "decision": "allow",
+            "reason": "state-changing input",
+            "risk": "write"
+          }
+        }
+      ],
+      "gate_counts": {
+        "python": {
+          "allow": 14,
+          "block": 94,
+          "confirm": 6
+        },
+        "rust": {
+          "allow": 82,
+          "block": 29,
+          "confirm": 3
+        }
+      },
+      "gate_risks": {
+        "python": {
+          "destructive": 98,
+          "read": 3,
+          "spend": 2,
+          "write": 11
+        },
+        "rust": {
+          "destructive": 32,
+          "read": 16,
+          "spend": 0,
+          "write": 66
+        }
+      },
+      "gate_sha256": {
+        "match": false,
+        "python": "162f4ffd8ba46db8dbdaa3ade2572577ffe9ff29408eb9c28a7a4f2b0b9ae511",
+        "rust": "91a8317c78e30dd99a6331a65bc9775b16a8e0467e1affe15e2b57fd5fe0926f"
+      },
+      "identical": 31,
+      "match": false,
+      "note": "Python reference gate implements the full hard-rule set; the Rust core classify currently implements a subset. See by_category and examples for the measured divergence.",
+      "reason_only_diffs": 12,
+      "rows": 114
+    },
+    "grammar": {
+      "action_diffs": [
+        {
+          "input": "drag 1 2 3 4 5 6",
+          "python": "drag\u001f\u001f1,2,3,4",
+          "row": 25,
+          "rust": "drag\u001f5 6\u001f1,2,3,4"
+        }
+      ],
+      "action_sha256": {
+        "match": false,
+        "python": "fdb8b62d918b73c07b38e9ee0daf701ccfdaa470ab44811469d7b50a1f760a55",
+        "rust": "4c738a4d7f605d71883403dfbe9a2b59e4fa76b3df2f1b2717d7329b51b1f361"
+      },
+      "parsed": {
+        "match": true,
+        "python": 46,
+        "rust": 46
+      },
+      "semantic_sha256": {
+        "match": true,
+        "python": "49cdbcb3678c507abf04696cdbb7fbeb51fe32d7f5ed56ae90a235c91adf8ee8",
+        "rust": "49cdbcb3678c507abf04696cdbb7fbeb51fe32d7f5ed56ae90a235c91adf8ee8"
+      }
+    },
+    "perceive_blocks": {
+      "match": true,
+      "python": {
+        "1280x800": 3,
+        "1920x1080": 3
+      },
+      "rust": {
+        "1280x800": 3,
+        "1920x1080": 3
+      }
+    },
+    "verify_geometry": {
+      "results": {
+        "match": true,
+        "python": [
+          "true:1.0000",
+          "true:0.9000",
+          "true:0.8000",
+          "true:0.7000",
+          "true:0.5000",
+          "false:0.0000",
+          "true:1.0000",
+          "true:1.0000"
+        ],
+        "rust": [
+          "true:1.0000",
+          "true:0.9000",
+          "true:0.8000",
+          "true:0.7000",
+          "true:0.5000",
+          "false:0.0000",
+          "true:1.0000",
+          "true:1.0000"
+        ]
+      },
+      "sha256": {
+        "match": true,
+        "python": "d7a51cd1b5102b76d53344d86685bc599b20f2749fb22c1e14d8945f4679412e",
+        "rust": "d7a51cd1b5102b76d53344d86685bc599b20f2749fb22c1e14d8945f4679412e"
+      }
+    }
+  },
+  "receipts_crosscore": {
+    "python_chain_by_rust": {
+      "exit_code": 0,
+      "ok": true,
+      "output": "receipts: 200 records, chain OK, verified actions: 0\n(replay compiler: savvy.receipts::compile_workflow keeps verified+executed steps only)",
+      "records": 200
+    },
+    "rust_chain_by_python": {
+      "message": "chain ok (200 records)",
+      "ok": true
+    },
+    "tamper": {
+      "all_rejected": true,
+      "python_chain": {
+        "python_message": "hash mismatch at seq 100",
+        "python_rejects": true,
+        "rust_output": "receipt verify FAILED: hash mismatch at seq 100",
+        "rust_rejects": true
+      },
+      "rust_chain": {
+        "python_message": "hash mismatch at seq 100",
+        "python_rejects": true,
+        "rust_output": "receipt verify FAILED: hash mismatch at seq 100",
+        "rust_rejects": true
+      }
+    }
+  },
+  "schema": "savvy.paper_receipt/1",
+  "stages": {
+    "gate_classify": {
+      "python": {
+        "median": 28.786,
+        "p95": 29.2112
+      },
+      "rust": {
+        "median": 1.7291,
+        "p95": 1.9456
+      },
+      "speedup_python_over_rust": 16.65,
+      "unit": "us"
+    },
+    "perceive_diff_1280x800": {
+      "python": {
+        "median": 3.9879,
+        "p95": 4.061
+      },
+      "rust": {
+        "median": 0.0459,
+        "p95": 0.0525
+      },
+      "speedup_python_over_rust": 86.88,
+      "unit": "ms"
+    },
+    "perceive_diff_1920x1080": {
+      "python": {
+        "median": 8.5187,
+        "p95": 10.0585
+      },
+      "rust": {
+        "median": 0.0921,
+        "p95": 0.1016
+      },
+      "speedup_python_over_rust": 92.49,
+      "unit": "ms"
+    },
+    "plan_parse": {
+      "python": {
+        "median": 8.608,
+        "p95": 8.7118
+      },
+      "rust": {
+        "median": 0.2668,
+        "p95": 0.3001
+      },
+      "speedup_python_over_rust": 32.26,
+      "unit": "us"
+    },
+    "receipt_append": {
+      "python": {
+        "median": 0.0175,
+        "p95": 0.0224
+      },
+      "rust": {
+        "median": 0.0045,
+        "p95": 0.0056
+      },
+      "speedup_python_over_rust": 3.89,
+      "unit": "ms"
+    },
+    "receipt_verify": {
+      "python": {
+        "median": 1.1667,
+        "p95": 1.183
+      },
+      "rust": {
+        "median": 0.896,
+        "p95": 0.9262
+      },
+      "speedup_python_over_rust": 1.3,
+      "unit": "ms"
+    },
+    "verify_geometry": {
+      "python": {
+        "median": 0.8608,
+        "p95": 0.9524
+      },
+      "rust": {
+        "median": 0.0356,
+        "p95": 0.0369
+      },
+      "speedup_python_over_rust": 24.18,
+      "unit": "us"
+    }
+  }
+}

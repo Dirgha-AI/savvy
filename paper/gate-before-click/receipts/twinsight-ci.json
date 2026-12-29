@@ -1,0 +1,240 @@
+{
+  "commands": [
+    {
+      "cmd": "/data/venv/bin/python -m twinsight run --run-name ci --synthetic blind --controls",
+      "cwd": "savvy/packages/savvy-twinsight",
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": "control_blank: 0/480\n  control_blank: 25/480\n  control_blank: 50/480\n  control_blank: 75/480\n  control_blank: 100/480\n  control_blank: 125/480\n  control_blank: 150/480\n  control_blank: 175/480\n  control_blank: 200/480\n  control_blank: 225/480\n  control_blank: 250/480\n  control_blank: 275/480\n  control_blank: 300/480\n  control_blank: 325/480\n  control_blank: 350/480\n  control_blank: 375/480\n  control_blank: 400/480\n  control_blank: 425/480\n  control_blank: 450/480\n  control_blank: 475/480\n  control_ocr: 0/480\n  control_ocr: 25/480\n  control_ocr: 50/480\n  control_ocr: 75/480\n  control_ocr: 100/480\n  control_ocr: 125/480\n  control_ocr: 150/480\n  control_ocr: 175/480\n  control_ocr: 200/480\n  control_ocr: 225/480\n  control_ocr: 250/480\n  control_ocr: 275/480\n  control_ocr: 300/480\n  control_ocr: 325/480\n  control_ocr: 350/480\n  control_ocr: 375/480\n  control_ocr: 400/480\n  control_ocr: 425/480\n  control_ocr: 450/480\n  control_ocr: 475/480\n  control_a11y: 0/480\n  control_a11y: 25/480\n  control_a11y: 50/480\n  control_a11y: 75/480\n  control_a11y: 100/480\n  control_a11y: 125/480\n  control_a11y: 150/480\n  control_a11y: 175/480\n  control_a11y: 200/480\n  control_a11y: 225/480\n  control_a11y: 250/480\n  control_a11y: 275/480\n  control_a11y: 300/480\n  control_a11y: 325/480\n  control_a11y: 350/480\n  control_a11y: 375/480\n  control_a11y: 400/480\n  control_a11y: 425/480\n  control_a11y: 450/480\n  control_a11y: 475/480\n  synthetic_blind: 0/480\n  synthetic_blind: 25/480\n  synthetic_blind: 50/480\n  synthetic_blind: 75/480\n  synthetic_blind: 100/480\n  synthetic_blind: 125/480\n  synthetic_blind: 150/480\n  synthetic_blind: 175/480\n  synthetic_blind: 200/480\n  synthetic_blind: 225/480\n  synthetic_blind: 250/480\n  synthetic_blind: 275/480\n  synthetic_blind: 300/480\n  synthetic_blind: 325/480\n  synthetic_blind: 350/480\n  synthetic_blind: 375/480\n  synthetic_blind: 400/480\n  synthetic_blind: 425/480\n  synthetic_blind: 450/480\n  synthetic_blind: 475/480\n1920 predictions -> runs/ci/predictions.jsonl"
+    },
+    {
+      "cmd": "/data/venv/bin/python -m twinsight gate --run-name ci --baseline baselines/main.json",
+      "cwd": "savvy/packages/savvy-twinsight",
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": "gate passed: 37 checks within 3% tolerance -> reports/ci/gate.json"
+    },
+    {
+      "cmd": "/data/venv/bin/python -m twinsight gate --run-name live-benchmark --dataset datasets/twinsight-v0.3 --baseline baselines/live.json",
+      "cwd": "savvy/packages/savvy-twinsight",
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": "gate passed: 28 checks within 3% tolerance -> reports/live-benchmark/gate.json"
+    },
+    {
+      "cmd": "/data/venv/bin/python -m twinsight gate --run-name neg --dataset tests/fixtures/regressed/dataset --predictions tests/fixtures/regressed/predictions.jsonl --manifest tests/fixtures/regressed/manifest.json --baseline tests/fixtures/regressed/baseline.json",
+      "cwd": "savvy/packages/savvy-twinsight",
+      "exit_code": 1,
+      "stderr": "",
+      "stdout": "FAIL  fixture_model/overall        pair accuracy 1.000 -> 0.500\nFAIL  fixture_model/affordance_state 1.000 -> 0.500\nGATE FAILED: 2 of 3 checks -> reports/neg/gate.json"
+    },
+    {
+      "cmd": "/data/venv/bin/python -m twinsight verify-manifest --dataset datasets/twinsight-v0.3",
+      "cwd": "savvy/packages/savvy-twinsight",
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": "manifest ok: 1442 files verified, digest 65796c15dd238502..."
+    },
+    {
+      "cmd": "/data/venv/bin/python -m pytest -q --ignore=tests/test_render.py",
+      "cwd": "savvy/packages/savvy-twinsight",
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": "........................................................................ [ 25%]\n........................................................................ [ 51%]\n........................................................ss.............. [ 76%]\n................................................ss.............ss        [100%]\n=============================== warnings summary ===============================\ntests/test_clinical_counterfactual.py::test_rendered_pair_differs_only_in_strength_glyphs\ntests/test_clinical_counterfactual.py::test_rendered_pair_differs_only_in_strength_glyphs\n  /data/savvy/packages/savvy-twinsight/tests/test_clinical_counterfactual.py:85: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.\n    px_a, px_b = list(a.getdata()), list(b.getdata())\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n275 passed, 6 skipped, 2 warnings in 2.50s"
+    }
+  ],
+  "commit": "ee75430c7172f6793a2c89f44700a4b69928dbb9",
+  "data": {
+    "dataset": {
+      "digest": "17a22379557792549c010551a00eb363",
+      "licence": "Apache-2.0",
+      "n_images": 480,
+      "n_pairs": 240,
+      "name": "twinsight-v0.3",
+      "properties": [
+        "affordance_state",
+        "density_counting",
+        "duplicate_label",
+        "focus_state",
+        "label_swap",
+        "modal_occlusion",
+        "scroll_dependence",
+        "selection_state"
+      ],
+      "renderer": "chromium (playwright 1.65.3), bundled Liberation Sans, zero network"
+    },
+    "live_baseline": {
+      "counts": {
+        "checks": 28,
+        "failing": 0
+      },
+      "dataset": {
+        "digest": "17a22379557792549c010551a00eb363",
+        "n_pairs": 240,
+        "name": "twinsight-v0.3"
+      },
+      "gate_sha256": "6f95b63d4f372ec1215942ee43ba2c926ba39dfadf5d611c71b726195ececda1",
+      "integrity": {
+        "cache_hit_rate": 0.3333,
+        "error_rate": 0.0,
+        "missing_usage": 0,
+        "n": 240,
+        "per_engine": {
+          "free_nemotron_3_5_super_vl": {
+            "error_rate": 0.0,
+            "n": 80,
+            "unparseable_rate": 0.05
+          },
+          "nvidia_nemotron_3_nano_omni_30b_a3b_reasoning_free": {
+            "error_rate": 0.0,
+            "n": 80,
+            "unparseable_rate": 0.025
+          },
+          "particle_ai_particle_1_free": {
+            "error_rate": 0.0,
+            "n": 80,
+            "unparseable_rate": 0.0125
+          }
+        },
+        "served_calls": 240,
+        "served_drift": 0,
+        "unparseable_rate": 0.0292,
+        "worst_error_engine": "free_nemotron_3_5_super_vl",
+        "worst_error_rate": 0.0,
+        "worst_unparseable_engine": "free_nemotron_3_5_super_vl",
+        "worst_unparseable_rate": 0.05
+      },
+      "models": {
+        "free_nemotron_3_5_super_vl": {
+          "base_accuracy": 1.0,
+          "n_pairs": 40,
+          "pair_accuracy": 0.85,
+          "twin_accuracy": 0.85
+        },
+        "nvidia_nemotron_3_nano_omni_30b_a3b_reasoning_free": {
+          "base_accuracy": 1.0,
+          "n_pairs": 40,
+          "pair_accuracy": 0.875,
+          "twin_accuracy": 0.875
+        },
+        "particle_ai_particle_1_free": {
+          "base_accuracy": 0.975,
+          "n_pairs": 40,
+          "pair_accuracy": 0.975,
+          "twin_accuracy": 1.0
+        }
+      },
+      "status": "pass",
+      "tolerance": 0.03
+    },
+    "manifest": {
+      "checked": 1442,
+      "digest": "65796c15dd238502f474cc80d2498eed26fd0ef4f9d1b571575cd38edc425fac",
+      "digest_note": "manifest digest covers every file in the dataset directory; dataset.digest is the content digest over tasks and images",
+      "errors": [],
+      "ok": true
+    },
+    "negative_fixture": {
+      "counts": {
+        "checks": 3,
+        "failing": 2
+      },
+      "dataset": {
+        "digest": "8a0d7aba90fb0ab6e0322bac9728c93a",
+        "n_pairs": 2,
+        "name": "regressed-fixture"
+      },
+      "exit_code": 1,
+      "failing_scopes": [
+        "fixture_model/overall",
+        "fixture_model/affordance_state"
+      ],
+      "gate_sha256": "6a00ef09a1a03289a89049fd858fe54c5b23e9fa0263379427cf975bc16e8f6d",
+      "status": "fail"
+    },
+    "synthetic_ci": {
+      "counts": {
+        "checks": 37,
+        "failing": 0
+      },
+      "dataset": {
+        "digest": "17a22379557792549c010551a00eb363",
+        "n_pairs": 240,
+        "name": "twinsight-v0.3"
+      },
+      "gate_sha256": "ef942ffbf0f091a3f4260bd4a62a4d7e4bfbe6e5652673fa02df3e0947ef3269",
+      "integrity": {
+        "cache_hit_rate": 0.0,
+        "error_rate": 0.0,
+        "missing_usage": 0,
+        "n": 1920,
+        "per_engine": {
+          "synthetic_blind": {
+            "error_rate": 0.0,
+            "n": 480,
+            "unparseable_rate": 0.0
+          }
+        },
+        "served_calls": 0,
+        "served_drift": 0,
+        "unparseable_rate": 0.0,
+        "worst_error_engine": "synthetic_blind",
+        "worst_error_rate": 0.0,
+        "worst_unparseable_engine": "synthetic_blind",
+        "worst_unparseable_rate": 0.0
+      },
+      "models": {
+        "control_a11y": {
+          "base_accuracy": 0.625,
+          "n_pairs": 240,
+          "pair_accuracy": 0.625,
+          "twin_accuracy": 0.625
+        },
+        "control_blank": {
+          "base_accuracy": 0.0,
+          "n_pairs": 240,
+          "pair_accuracy": 0.0,
+          "twin_accuracy": 0.0
+        },
+        "control_ocr": {
+          "base_accuracy": 0.25,
+          "n_pairs": 240,
+          "pair_accuracy": 0.25,
+          "twin_accuracy": 0.25
+        },
+        "synthetic_blind": {
+          "base_accuracy": 0.1958,
+          "n_pairs": 240,
+          "pair_accuracy": 0.0958,
+          "twin_accuracy": 0.2042
+        }
+      },
+      "status": "pass",
+      "tolerance": 0.03
+    },
+    "unit_tests": {
+      "command": "/data/venv/bin/python -m pytest -q --ignore=tests/test_render.py",
+      "failed": 0,
+      "passed": 275,
+      "skipped": 6
+    }
+  },
+  "exit_codes_ok": true,
+  "expected_exit_codes": [
+    0,
+    0,
+    0,
+    1,
+    0,
+    0
+  ],
+  "experiment": "twinsight-ci",
+  "generated_at": "2026-12-29T12:55:52Z",
+  "host": {
+    "cpu_count": 4,
+    "cpu_model": "AMD EPYC",
+    "platform": "Linux-6.18.60-instabox-x86_64-with-glibc2.41",
+    "python": "3.13.5"
+  },
+  "schema": "savvy.paper_receipt/1"
+}
