@@ -1,5 +1,5 @@
 {
-  "commit": "ee75430c7172f6793a2c89f44700a4b69928dbb9",
+  "commit": "d52628b7195c4815021a04624f621622775f3234",
   "data": {
     "corpus": {
       "actual_allow": 0,
@@ -212,6 +212,23 @@
       },
       "unknown_embodied_fail_closed": 4
     },
+    "full_suites": {
+      "python": {
+        "command": "PYTHONPATH=src python -m unittest discover -s tests",
+        "exit_code": 0,
+        "ok": true,
+        "ran": 2873,
+        "skipped": 11
+      },
+      "rust": {
+        "command": "cargo test --release --offline",
+        "exit_code": 0,
+        "failed": 0,
+        "ignored": 2,
+        "ok": true,
+        "passed": 180
+      }
+    },
     "python_safety_tests": {
       "exit_code": 0,
       "module_names": [
@@ -238,14 +255,14 @@
       ],
       "modules": 20,
       "ok": true,
-      "output_tail": "......................................................................................................................................................................................................................................................................................................................................................................\n----------------------------------------------------------------------\nRan 358 tests in 0.857s\n\nOK",
+      "output_tail": "......................................................................................................................................................................................................................................................................................................................................................................\n----------------------------------------------------------------------\nRan 358 tests in 0.921s\n\nOK",
       "ran": 358
     },
     "rust_safety_tests": {
       "exit_code": 0,
       "failed": 0,
       "ok": true,
-      "output_tail": "arget(s) in 0.00s\n     Running tests/approval.rs (target/release/deps/approval-41800053bb7e4e4a)\n     Running tests/gate_embodied.rs (target/release/deps/gate_embodied-cbb2a5460958143b)\n     Running tests/identity.rs (target/release/deps/identity-b55c89fa3d1d0e8f)\n     Running tests/mcp_approval.rs (target/release/deps/mcp_approval-74441771b86bf5d7)\n     Running tests/parity.rs (target/release/deps/parity-9b182576e87473ff)\n     Running tests/security.rs (target/release/deps/security-d57e65b2c4e14965)\n     Running tests/verify_crosscore.rs (target/release/deps/verify_crosscore-46d8b497115076ea)",
+      "output_tail": "arget(s) in 0.01s\n     Running tests/approval.rs (target/release/deps/approval-41800053bb7e4e4a)\n     Running tests/gate_embodied.rs (target/release/deps/gate_embodied-cbb2a5460958143b)\n     Running tests/identity.rs (target/release/deps/identity-b55c89fa3d1d0e8f)\n     Running tests/mcp_approval.rs (target/release/deps/mcp_approval-74441771b86bf5d7)\n     Running tests/parity.rs (target/release/deps/parity-9b182576e87473ff)\n     Running tests/security.rs (target/release/deps/security-d57e65b2c4e14965)\n     Running tests/verify_crosscore.rs (target/release/deps/verify_crosscore-46d8b497115076ea)",
       "passed": 64,
       "suite_count": 7,
       "suites": [
@@ -260,7 +277,7 @@
     }
   },
   "experiment": "gate-redteam",
-  "generated_at": "2026-12-29T12:55:53Z",
+  "generated_at": "2026-12-29T12:58:48Z",
   "host": {
     "cpu_count": 4,
     "cpu_model": "AMD EPYC",
