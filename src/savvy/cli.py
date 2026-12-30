@@ -180,6 +180,10 @@ def main(argv: list[str] | None = None) -> int:
         from .recording_cli import main as recording_main
 
         return recording_main(args[1:])
+    if args[0] == "clipboard":
+        from .clipboard_cli import main as clipboard_main
+
+        return clipboard_main(args[1:])
     if args[0] == "evaluate-pair":
         return _cmd_evaluate_pair(args[1:])
     if args[0] in ("local", "code", "verify"):
@@ -215,9 +219,10 @@ def main(argv: list[str] | None = None) -> int:
         print("       savvy audit export --receipts FILE [--format bundle|jsonl|cef] [--out FILE]")
         print("       savvy audit verify BUNDLE [--public-key HEX] | metrics --receipts FILE")
         print("       savvy record verify DIR | video DIR --out FILE [--fps N] [--json]")
+        print("       savvy clipboard read|write|notify [--live] [--receipts FILE] [--json]")
         print("       savvy evaluate-pair --pair-id ID --base ANSWER --twin ANSWER [--json]")
         return 0
-    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, schedule, webhook, audit, record, osworld, run, models, parse, instabox, totp, preflight, live-gate, live-browser, desktop-seat, evaluate-pair)")
+    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, schedule, webhook, audit, clipboard, record, osworld, run, models, parse, instabox, totp, preflight, live-gate, live-browser, desktop-seat, evaluate-pair)")
     return 2
 
 
