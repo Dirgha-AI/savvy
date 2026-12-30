@@ -73,6 +73,7 @@ _SDK_STATUS = {
     "identity_failed": RunStatus.ERROR,
     "readback_failed": RunStatus.ERROR,
     "task_unverified": RunStatus.ERROR,
+    "stream_stale": RunStatus.BLOCKED,
 }
 
 
@@ -492,7 +493,11 @@ class NativeLoop:
                  task_verifier=None, memory=None, memory_limit: int = 3,
                  memory_write: bool = False, memory_task_id: str = "native",
                  preconditions: bool = True,
-                 precondition_checker: PreconditionChecker | None = None):
+                 precondition_checker: PreconditionChecker | None = None,
+                 perception_stream=None, audio_tokens=None,
+                 stream_max_wait: float = 1.0,
+                 staleness_budget: float = 2.0,
+                 overlay=None):
         if mode not in ("dry-run", "live"):
             raise ValueError("mode must be 'dry-run' or 'live'")
         if int(max_steps) < 1:
@@ -540,6 +545,13 @@ class NativeLoop:
         self.precondition_checker = (
             precondition_checker if precondition_checker is not None
             else PreconditionChecker(enabled=self.preconditions))
+        self.perception_stream = perception_stream
+        self.audio_tokens = audio_tokens
+        self.stream_max_wait = max(0.0, float(stream_max_wait))
+        self.staleness_budget = max(0.0, float(staleness_budget))
+        self.overlay = overlay
+        self._stream_iter = None
+        self._stream_started = False
         self.events: list[dict] = []
         self._has_executor = actuator is not None or executor is not None
         if self.actuator is not None and mode == "dry-run":
@@ -559,6 +571,69 @@ class NativeLoop:
     def reset_abort(self) -> None:
         """Clear a previous abort request so the loop can run again."""
         self._abort.clear()
+
+    def _stream_event(self):
+        stream = self.perception_stream
+        event = None
+        if hasattr(stream, "wait_next"):
+            event = stream.wait_next(timeout=self.stream_max_wait)
+        else:
+            if self._stream_iter is None:
+                self._stream_iter = iter(stream.events())
+            event = next(self._stream_iter, None)
+        latest = stream.latest() if hasattr(stream, "latest") else None
+        if latest is not None and (event is None or latest.seq >= event.seq):
+            return latest
+        return event
+
+    def _stream_age(self) -> float | None:
+        stream = self.perception_stream
+        if stream is None or not hasattr(stream, "latest"):
+            return None
+        latest = stream.latest()
+        if latest is None:
+            return None
+        return time.monotonic() - float(latest.timestamp)
+
+    def _observation_from_event(self, event) -> Observation:
+        width = int(event.width or getattr(self.observer, "width", 0) or 1280)
+        height = int(event.height or getattr(self.observer, "height", 0) or 800)
+        return Observation(
+            frame=event.frame, width=width, height=height,
+            changed=list(event.changed_regions),
+            elements=list(event.elements or ()), error=event.error,
+            seq=event.seq, frame_sha256=event.digest,
+            captured_at_ms=int(event.timestamp * 1000))
+
+    def _overlay_verdict(self, verdict: str, action=None) -> None:
+        overlay = self.overlay
+        if overlay is None:
+            return
+        set_verdict = getattr(overlay, "set_verdict", None)
+        if callable(set_verdict):
+            try:
+                set_verdict(verdict, action)
+                return
+            except Exception:
+                pass
+        set_status = getattr(overlay, "set_status", None)
+        if callable(set_status):
+            try:
+                set_status(verdict)
+            except Exception:
+                pass
+
+    def _stream_context_text(self) -> str:
+        stream = self.perception_stream
+        if stream is None or not hasattr(stream, "recent_frames"):
+            return ""
+        frames = stream.recent_frames(4)
+        if len(frames) < 2:
+            return ""
+        return "\n".join(
+            f"- frame {event.seq}: {event.digest[:12]} "
+            f"({len(event.changed_regions)} changed blocks)"
+            for event in frames)
 
     def _observe(self) -> Observation:
         observer = self.observer
@@ -667,22 +742,60 @@ class NativeLoop:
                   "memory_recalled": memory_recalled})
             if self.mode == "live" and not self._has_executor:
                 status, reason = "blocked", "live mode requires an executor"
+            if self.perception_stream is not None and status == "step_budget_exhausted":
+                try:
+                    self.perception_stream.start()
+                    self._stream_started = True
+                except Exception as exc:
+                    status = "observe_failed"
+                    reason = f"stream start error: {type(exc).__name__}"
+                    emit_error(1, "observe_failed", reason)
 
             for step_index in range(1, steps_limit + 1):
                 if status == "blocked" and reason == "live mode requires an executor":
+                    break
+                if self.perception_stream is not None and not self._stream_started:
                     break
                 if self._abort.is_set():
                     status, reason = "cancelled", "aborted"
                     break
                 step_started = time.monotonic()
                 emit({"type": "step_started", "step": step_index})
-                try:
-                    obs = self._observe()
-                except Exception as exc:
-                    status = "observe_failed"
-                    reason = f"observer error: {type(exc).__name__}"
-                    emit_error(step_index, "observe_failed", reason)
-                    break
+                stream_event = None
+                if self.perception_stream is not None:
+                    stream_event = self._stream_event()
+                    if stream_event is None:
+                        status, reason = "observe_failed", "no perception frame available"
+                        emit_error(step_index, "observe_failed", reason)
+                        break
+                    age = self._stream_age()
+                    if age is not None and age > self.staleness_budget:
+                        receipt = self.receipts.append("stream.stale", {
+                            "step": step_index,
+                            "age_ms": int(max(0.0, age) * 1000),
+                            "budget_ms": int(self.staleness_budget * 1000),
+                            "latest_seq": int(stream_event.seq),
+                        })
+                        self._overlay_verdict("STREAM_STALE", stream_event)
+                        emit({"type": "stream_stale", "step": step_index,
+                              "age_ms": int(max(0.0, age) * 1000),
+                              "receipt_hash": receipt["hash"]})
+                        reason = (f"perception stream stale "
+                                  f"({age:.2f}s > {self.staleness_budget:.2f}s)")
+                        emit_error(step_index, "stream_stale", reason)
+                        status = "stream_stale"
+                        break
+                    obs = self._observation_from_event(stream_event)
+                    self.receipts.append("stream.event", {
+                        "step": step_index, **stream_event.to_receipt_dict()})
+                else:
+                    try:
+                        obs = self._observe()
+                    except Exception as exc:
+                        status = "observe_failed"
+                        reason = f"observer error: {type(exc).__name__}"
+                        emit_error(step_index, "observe_failed", reason)
+                        break
                 frame = obs.frame
                 frame_sha = obs.frame_sha256 or (
                     hashlib.sha256(frame).hexdigest() if frame else "")
@@ -699,6 +812,17 @@ class NativeLoop:
                     messages[0]["content"] = (
                         str(messages[0].get("content", "")).rstrip()
                         + "\n\n## Relevant prior experience\n" + memory_text)
+                if self.audio_tokens is not None:
+                    audio_text = self.audio_tokens.context_text()
+                    if audio_text:
+                        messages[0]["content"] = (
+                            str(messages[0].get("content", "")).rstrip()
+                            + "\n\n## Spoken input\n" + audio_text)
+                motion_text = self._stream_context_text()
+                if motion_text:
+                    messages[0]["content"] = (
+                        str(messages[0].get("content", "")).rstrip()
+                        + "\n\n## Recent perception\n" + motion_text)
                 model_started = time.monotonic()
                 replies: list[str | None] = []
                 last_error = ""
@@ -771,6 +895,30 @@ class NativeLoop:
                     emit_action(record)
                     status, reason = "cancelled", "aborted"
                     break
+                if self.perception_stream is not None:
+                    age = self._stream_age()
+                    if age is not None and age > self.staleness_budget:
+                        reason = (f"perception stream stale before dispatch "
+                                  f"({age:.2f}s > {self.staleness_budget:.2f}s)")
+                        receipt = self.receipts.append("stream.stale", {
+                            "step": step_index,
+                            "age_ms": int(max(0.0, age) * 1000),
+                            "budget_ms": int(self.staleness_budget * 1000),
+                        })
+                        self._overlay_verdict("STREAM_STALE", native)
+                        emit({"type": "stream_stale", "step": step_index,
+                              "age_ms": int(max(0.0, age) * 1000),
+                              "receipt_hash": receipt["hash"]})
+                        record = StepRecord(
+                            index=step_index, thought=thought, action_raw=action_raw,
+                            status="stream_stale", reason=reason,
+                            receipt_hash=receipt["hash"],
+                            observation_sha256=frame_sha, frame=frame,
+                            elapsed_ms=elapsed_since(step_started))
+                        history.append(record)
+                        emit_action(record)
+                        status = "stream_stale"
+                        break
                 if native is None:
                     record = StepRecord(
                         index=step_index, thought=thought, action_raw=action_raw,
@@ -1029,6 +1177,13 @@ class NativeLoop:
                   "precondition_blocks": precondition_blocks})
             return result
         finally:
+            if self.perception_stream is not None and self._stream_started:
+                try:
+                    self.perception_stream.stop()
+                except Exception:
+                    pass
+            self._stream_started = False
+            self._stream_iter = None
             if events_file is not None:
                 events_file.close()
 

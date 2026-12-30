@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Continuous perception stream** (`savvy.perception_stream`): one background
+  `LoopbackFrameSource` polls the focused window (default 4 fps, 1 fps floor),
+  diffs frames with the perception block rule and emits only change-gated
+  events; bursts coalesce (newest pending wins), a bounded ring keeps the last
+  frames and step records, and `AudioTokens` merges bounded text-only voice
+  transcripts into the prompt (no raw audio retained). `NativeLoop` accepts
+  `perception_stream=` / `audio_tokens=` / `overlay=`, plans from the latest
+  event instead of screenshot-per-step, receipts each event by frame digest
+  (never pixels), and fails closed on a stale stream (`stream.stale` receipt,
+  `STREAM_STALE` overlay verdict). Screenshot observation remains the fallback
+  when no stream is configured. Tests: `tests/test_perception_stream.py`.
 - **InstaBox offload integration (`savvy.instabox`, `savvy instabox`, `sandbox/instabox` plug).** Clean-room client for the InstaBox REST API (`https://api.instabox.sh`, `X-API-Key` auth): list/get/create machines, run a command (`cmd` or `argv`), suspend/resume/stop/start, delete (`X-Confirm-Delete`), usage, operations. Injectable transport (`UrllibInstaboxTransport`, redirects refused so the key never leaves the origin, per-request read deadline for long execs), typed fail-closed errors, gate-first `InstaboxPlug` (dry-run default, approval for mutating operations, command classified by the gate, non-2xx never reported as executed, bounded `wait_ready`, hash-only receipts) and `savvy instabox machines|get|usage|create|exec|suspend|resume|stop|start|delete|offload` CLI (`offload` uses the create `machineId`, starts/resumes and waits for `running` before exec). Docs: `docs/instabox.md`. Tests: `tests/test_instabox.py`.
 - **Precondition and state checks in the native loop** (`savvy.preconditions`,
   `PreconditionChecker`): `empty_type`, `disabled_target`, `type_without_focus`,
