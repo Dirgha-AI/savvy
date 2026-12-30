@@ -155,8 +155,8 @@ class WindowsAcceptanceFilesTests(unittest.TestCase):
         for needle in ("name: Savvy acceptance (Windows UIA + Chrome)",
                        "workflow_dispatch:", "branches: [main]",
                        "runs-on: windows-latest", "timeout-minutes: 15",
-                       "python scripts/windows_uia_acceptance.py --out uia-out",
-                       "python scripts/windows_browser_acceptance.py --out browser-out",
+                       "python -m savvy.live_gate --live --out gate-out",
+                       "PYTHONPATH: src",
                        "if: always()"):
             self.assertIn(needle, self.workflow)
         self.assertIn("actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4",

@@ -354,7 +354,7 @@ class AcceptanceFileTests(unittest.TestCase):
         self.assertIn("- macos-15\n", self.workflow)
         self.assertIn("timeout-minutes: 15", self.workflow)
         self.assertIn("actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4", self.workflow)
-        self.assertIn('bash scripts/macos_ax_acceptance.sh "$RUNNER_TEMP/ax-out"',
+        self.assertIn('python3 -m savvy.live_gate --live --out "$RUNNER_TEMP/gate-out"',
                       self.workflow)
         self.assertIn("actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4", self.workflow)
         self.assertIn("if: always()", self.workflow)

@@ -125,5 +125,35 @@ print(f"PASS: live AX dump contains app {app!r}, window {window!r}, "
       f"the fixture text 'Hello from AX fixture', and {len(elements)} parsed element(s)")
 PY
 
-echo "step 5/6: PASS (dump saved at $OUT_DIR/ax-dump.json)"
-echo "step 6/6: cleanup will quit TextEdit via EXIT trap"
+echo "step 5/6: typing a sentinel into TextEdit through System Events (real OS input)"
+osascript -e 'with timeout of 15 seconds' \
+  -e 'tell application "TextEdit" to activate' \
+  -e 'end timeout' >/dev/null 2>&1 || true
+sleep 1
+osascript -e 'with timeout of 15 seconds' \
+  -e 'tell application "System Events" to keystroke "savvy-live-gate"' \
+  -e 'end timeout'
+sleep 1
+
+echo "step 6/6: re-reading AX and verifying the typed sentinel appeared"
+"$PYTHON" "$ROOT/scripts/ax_smoke.py" --live --app TextEdit \
+  --depth "${SAVVY_AX_DEPTH:-4}" --max-nodes "${SAVVY_AX_NODES:-200}" \
+  --save "$OUT_DIR/ax-after-input.json" --limit 5 > "$OUT_DIR/smoke-input.txt" 2>&1
+"$PYTHON" - "$OUT_DIR/ax-after-input.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+sentinel = "savvy-live-gate"
+try:
+    dump = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+except (OSError, json.JSONDecodeError) as exc:
+    print(f"FAIL: AX dump after input is unreadable: {exc}")
+    raise SystemExit(1)
+if sentinel not in json.dumps(dump, ensure_ascii=False):
+    print(f"FAIL: typed sentinel {sentinel!r} is not in the AX dump after the keystroke")
+    raise SystemExit(1)
+print(f"PASS: live AX dump shows the typed sentinel {sentinel!r}")
+PY
+
+echo "PASS (dumps saved at $OUT_DIR/ax-dump.json and $OUT_DIR/ax-after-input.json)"
