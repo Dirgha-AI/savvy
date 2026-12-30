@@ -1,0 +1,118 @@
+"""`savvy audit` CLI: signed audit bundle export, SIEM export and opt-in metrics."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+from .audit_export import (
+    AuditExportError, build_bundle, load_records, metrics_snapshot, prometheus_text,
+    siem_cef, siem_jsonl, signer_from_seed, verify_bundle, write_bundle,
+)
+
+DEFAULT_KEY_ENV = "SAVVY_AUDIT_SIGNING_KEY"
+DEFAULT_PUBKEY_ENV = "SAVVY_AUDIT_PUBLIC_KEY"
+
+
+def _seed(env_name: str) -> bytes | None:
+    raw = os.environ.get(env_name, "").strip()
+    if not raw:
+        return None
+    try:
+        seed = bytes.fromhex(raw)
+    except ValueError as exc:
+        raise AuditExportError(f"{env_name} is not hex", "audit_key_invalid") from exc
+    if len(seed) != 32:
+        raise AuditExportError(f"{env_name} must be a 32-byte hex seed", "audit_key_invalid")
+    return seed
+
+
+def _cmd_export(args) -> int:
+    records = load_records(args.receipts)
+    fmt = args.format
+    if fmt == "bundle":
+        seed = _seed(args.key_env)
+        signer = signer_from_seed(seed) if seed is not None else None
+        bundle = build_bundle(args.receipts, generated_at=args.generated_at, signer=signer)
+        if args.out:
+            write_bundle(bundle, args.out)
+            payload = {"ok": True, "written": str(args.out), "count": bundle["count"],
+                       "signed": "signature" in bundle, "head": bundle["head"]}
+        else:
+            payload = bundle
+    elif fmt == "jsonl":
+        payload = siem_jsonl(records, timestamp=args.generated_at)
+        if args.out:
+            Path(args.out).write_text(payload, encoding="utf-8")
+            payload = {"ok": True, "written": str(args.out), "count": len(records)}
+    elif fmt == "cef":
+        payload = siem_cef(records)
+        if args.out:
+            Path(args.out).write_text(payload, encoding="utf-8")
+            payload = {"ok": True, "written": str(args.out), "count": len(records)}
+    else:
+        raise AuditExportError(f"unknown export format {fmt!r}", "audit_format_invalid")
+    if isinstance(payload, str):
+        sys.stdout.write(payload)
+    else:
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    return 0
+
+
+def _cmd_verify(args) -> int:
+    try:
+        bundle = json.loads(Path(args.bundle).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise AuditExportError(f"cannot read bundle: {exc}", "audit_bundle_invalid") from exc
+    public_key = args.public_key or os.environ.get(args.pubkey_env, "").strip() or None
+    ok, message = verify_bundle(bundle, public_key)
+    print(json.dumps({"ok": ok, "message": message}, sort_keys=True))
+    return 0 if ok else 1
+
+
+def _cmd_metrics(args) -> int:
+    snapshot = metrics_snapshot(load_records(args.receipts))
+    if args.format == "prometheus":
+        print(prometheus_text(snapshot), end="")
+    else:
+        print(json.dumps(snapshot, indent=2, sort_keys=True))
+    return 0 if snapshot["chain_ok"] else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="savvy audit",
+                                     description="Export receipt logs as signed audit bundles, "
+                                                 "SIEM events or opt-in metrics.")
+    sub = parser.add_subparsers(dest="command", required=True)
+    exp = sub.add_parser("export", help="export a receipt log")
+    exp.add_argument("--receipts", required=True)
+    exp.add_argument("--out")
+    exp.add_argument("--format", default="bundle",
+                     choices=("bundle", "jsonl", "cef"))
+    exp.add_argument("--key-env", default=DEFAULT_KEY_ENV,
+                     help="environment variable holding the 32-byte hex signing seed")
+    exp.add_argument("--generated-at", default=None,
+                     help="fixed ISO-8601 timestamp (for reproducible output)")
+    exp.set_defaults(func=_cmd_export)
+    ver = sub.add_parser("verify", help="verify an audit bundle offline")
+    ver.add_argument("bundle")
+    ver.add_argument("--public-key", default=None)
+    ver.add_argument("--pubkey-env", default=DEFAULT_PUBKEY_ENV)
+    ver.set_defaults(func=_cmd_verify)
+    met = sub.add_parser("metrics", help="render opt-in metrics from a receipt log")
+    met.add_argument("--receipts", required=True)
+    met.add_argument("--format", default="prometheus", choices=("prometheus", "json"))
+    met.set_defaults(func=_cmd_metrics)
+    args = parser.parse_args(argv)
+    try:
+        return args.func(args)
+    except AuditExportError as exc:
+        print(json.dumps({"ok": False, "code": exc.code, "error": str(exc)},
+                         sort_keys=True), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
