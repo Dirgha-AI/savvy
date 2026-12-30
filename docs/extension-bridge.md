@@ -50,5 +50,4 @@ finally:
 extension `{id, error}` reply or a dropped socket becomes a `CdpError` naming
 the CDP method. Any failure raises — nothing is retried behind the caller.
 
-Tests: `tests/test_bridge_live.py` (in-process bridge double + one real
-loopback WebSocket roundtrip with a fake extension; no Chrome needed).
+Tests: `tests/test_bridge_live.py` (bridge double + loopback WebSocket).
