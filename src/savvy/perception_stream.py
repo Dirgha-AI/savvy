@@ -181,7 +181,7 @@ class LoopbackFrameSource:
         thread = self._thread
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout=0.45)
-        self._thread = thread if (thread is not None and thread.is_alive()) else None
+        self._thread = None
 
     @property
     def running(self) -> bool:
