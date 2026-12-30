@@ -12,6 +12,10 @@ from .audit_export import (
     siem_cef, siem_jsonl, signer_from_seed, verify_bundle, verify_records, write_bundle,
 )
 
+from .telemetry import (
+    DEFAULT_TIMEOUT_S, TelemetryError, export_otlp, otlp_json,
+)
+
 DEFAULT_KEY_ENV = "SAVVY_AUDIT_SIGNING_KEY"
 DEFAULT_PUBKEY_ENV = "SAVVY_AUDIT_PUBLIC_KEY"
 
@@ -88,11 +92,22 @@ def _cmd_verify(args) -> int:
 
 
 def _cmd_metrics(args) -> int:
+    if args.otlp_endpoint and args.format != "otlp":
+        raise TelemetryError("--otlp-endpoint requires --format otlp",
+                             "telemetry_config_invalid")
     snapshot = metrics_snapshot(load_records(args.receipts))
     if args.format == "prometheus":
         print(prometheus_text(snapshot), end="")
-    else:
+    elif args.format == "json":
         print(json.dumps(snapshot, indent=2, sort_keys=True))
+    elif args.otlp_endpoint:
+        result = export_otlp(
+            snapshot, args.otlp_endpoint, timeout_s=args.otlp_timeout,
+            service_name=args.service_name)
+        result["chain_ok"] = snapshot["chain_ok"]
+        print(json.dumps(result, indent=2, sort_keys=True))
+    else:
+        print(otlp_json(snapshot, service_name=args.service_name), end="")
     return 0 if snapshot["chain_ok"] else 1
 
 
@@ -116,14 +131,20 @@ def main(argv: list[str] | None = None) -> int:
     ver.add_argument("--public-key", default=None)
     ver.add_argument("--pubkey-env", default=DEFAULT_PUBKEY_ENV)
     ver.set_defaults(func=_cmd_verify)
-    met = sub.add_parser("metrics", help="render opt-in metrics from a receipt log")
+    met = sub.add_parser("metrics", help="render or export opt-in receipt metrics")
     met.add_argument("--receipts", required=True)
-    met.add_argument("--format", default="prometheus", choices=("prometheus", "json"))
+    met.add_argument("--format", default="prometheus", choices=("prometheus", "json", "otlp"))
+    met.add_argument("--otlp-endpoint",
+                     help="explicit collector base URL or full /v1/metrics URL; enables network I/O")
+    met.add_argument("--otlp-timeout", type=float, default=DEFAULT_TIMEOUT_S,
+                     help="collector timeout in seconds (0.1..60, default: 10)")
+    met.add_argument("--service-name", default="dirgha-savvy",
+                     help="bounded OTLP resource service.name (default: dirgha-savvy)")
     met.set_defaults(func=_cmd_metrics)
     args = parser.parse_args(argv)
     try:
         return args.func(args)
-    except AuditExportError as exc:
+    except (AuditExportError, TelemetryError) as exc:
         print(json.dumps({"ok": False, "code": exc.code, "error": str(exc)},
                          sort_keys=True), file=sys.stderr)
         return 2
