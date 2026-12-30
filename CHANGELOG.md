@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Durable recurring schedules (`savvy.scheduler`, `savvy schedule`).** Five-field UTC cron parser (lists, ranges, steps, month/weekday names, Vixie day-field OR), fail-closed validation, atomic `0600` schedule store, dry-run-by-default `tick` that only executes through a caller-supplied runner, hash-chained `schedule.fire` receipts (instruction hash + length, never text), and `savvy schedule add|list|remove|tick` CLI. Docs: `docs/schedule.md`. Tests: `tests/test_scheduler.py`.
 - **Perception and action wire schema behind the gate** (`savvy.protocol`):
   versioned `savvy.perception.v1` payloads (frame metadata only, element table
   with refs/bounds/source/interactable, channels, judge flags, secret
