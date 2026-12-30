@@ -24,6 +24,10 @@ try:
     import fcntl
 except ImportError:  # pragma: no cover - Windows
     fcntl = None
+try:
+    import msvcrt
+except ImportError:  # pragma: no cover - POSIX
+    msvcrt = None
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -65,11 +69,15 @@ def _lock(path: Path):
     with open(path.with_name(path.name + ".lock"), "a+b") as handle:
         if fcntl is not None:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        elif msvcrt is not None:  # pragma: no cover - Windows
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
         try:
             yield
         finally:
             if fcntl is not None:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            elif msvcrt is not None:  # pragma: no cover - Windows
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 @dataclass(frozen=True)
@@ -309,7 +317,7 @@ class PersistentMemory:
         new_tags = current.tags if tags is None else _clean_tags(tags)
         entry = self._append("update", note_id, new_text, new_tags)
         note = Note(id=note_id, text=new_text, tags=new_tags, task_id="user",
-                    created_at=entry.at)
+                    created_at=current.created_at)
         self._notes[note_id] = note
         return note
 
