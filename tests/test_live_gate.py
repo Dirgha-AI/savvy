@@ -249,6 +249,3 @@ class CliTests(unittest.TestCase):
                 code, _ = self._run(["--live", "--out", str(out_dir)])
             self.assertEqual(code, 1)
 
-
-if __name__ == "__main__":
-    unittest.main()

@@ -1,10 +1,9 @@
 """Live acceptance gate: real OS input + perception on a real desktop.
 
-Reads a real desktop's accessibility tree, injects real OS input, reads the
-state change back, receipts every check (hash-chained digests) and exits
-non-zero unless all passed. Linux: GTK fixture + AT-SPI + xdotool/ydotool;
-Windows/macOS: the UIA, Chrome CDP and AX acceptance scripts. Dry-run by
-default; ``savvy live-gate --live`` runs the checks.
+Reads the accessibility tree, injects real OS input, reads the state change
+back, receipts every check (hash-chained digests) and exits non-zero unless
+all passed. Linux: GTK fixture + AT-SPI + xdotool/ydotool; Windows/macOS: the
+UIA, Chrome CDP and AX acceptance scripts. Dry-run by default; ``--live`` runs.
 """
 from __future__ import annotations
 
@@ -82,8 +81,7 @@ def _named(name: str, step: Callable[[], Check]) -> Callable[[], Check]:
 
 
 def _digest(value: object) -> str:
-    payload = json.dumps(value, sort_keys=True, separators=(",", ":"),
-                         ensure_ascii=True, default=list)
+    payload = json.dumps(value, sort_keys=True, separators=(",", ":"), default=list)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -168,8 +166,6 @@ def _tree_digest(elements) -> str:
 
 
 class LinuxDesktop:
-    """Real desktop probes on Linux: GTK fixture, AT-SPI tree, xdotool input."""
-
     def __init__(self, *, timeout: float = DEFAULT_TIMEOUT_S, fixture_seconds: int = 60,
                  spawn=None, elements=None, adapter=None, preflight=None,
                  sleep=time.sleep, clock=time.monotonic):
@@ -359,8 +355,7 @@ def main(argv: list[str] | None = None) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     receipts_path = Path(args.receipts) if args.receipts else out_dir / "receipts.jsonl"
     report = run_gate(platform, steps, receipts_path=receipts_path)
-    (out_dir / "report.json").write_text(
-        json.dumps(report.to_dict(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    (out_dir / "report.json").write_text(json.dumps(report.to_dict()) + "\n", encoding="utf-8")
     verdict = "PASSED" if report.passed else "FAILED"
     if args.json:
         print(json.dumps(report.to_dict(), indent=2, sort_keys=True))

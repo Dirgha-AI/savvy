@@ -1,34 +1,28 @@
 # Live acceptance gate
 
 `savvy.live_gate` (`savvy live-gate`) proves the **live path** on a real
-desktop: Savvy reads the OS accessibility tree and injects real input that
-changes application state, read back through the same perception channel.
-Every check is written to a hash-chained receipt log (evidence digests only)
-and the command exits non-zero unless every check passed.
+desktop: it reads the OS accessibility tree, injects real input, and requires
+the state change to read back through the same channel. Every check lands in
+a hash-chained receipt log (evidence digests only); the command exits non-zero
+unless all checks pass.
 
 ```bash
 savvy live-gate                                    # dry run: list the checks
-savvy live-gate --live --out /tmp/savvy-live-gate  # run them, write report.json + receipts.jsonl
-savvy live-gate --live --out /tmp/savvy-live-gate --json
+savvy live-gate --live --out /tmp/savvy-live-gate  # run; writes report.json + receipts.jsonl
 ```
-
-## Checks
 
 | Check | Verifies |
 |---|---|
-| `preflight` | OS permission preflight is ready; screen-capture blockers are advisory (perception here is the accessibility tree, not pixels). |
-| `perceive_atspi` | Linux: a GTK fixture window's controls are visible in the live AT-SPI tree. |
-| `input_click` / `input_type` | Linux: a real `xdotool`/`ydotool` click changes the fixture label to `Button clicked` and typing renders `Entry: <text>` in the tree. |
+| `preflight` | OS permission preflight; screen-capture blockers are advisory. |
+| `perceive_atspi` | Linux: GTK fixture controls visible in the live AT-SPI tree. |
+| `input_click` / `input_type` | Linux: real `xdotool`/`ydotool` click and typing read back as `Button clicked` / `Entry: <text>`. |
 | `fixture_cleanup` | Linux: the fixture process is terminated. |
-| `windows_uia` / `windows_browser` | Windows: `scripts/windows_uia_acceptance.py` (UIA + SendInput click + UIA readback) and `scripts/windows_browser_acceptance.py` (Chrome CDP + `DomDriver`); each must leave its evidence dump. |
-| `macos_ax_input` | macOS: `scripts/macos_ax_acceptance.sh` (live AX dump of TextEdit, then a System Events keystroke re-read through AX). |
+| `windows_uia` / `windows_browser` | Windows: UIA + SendInput + readback, and Chrome CDP + `DomDriver`. |
+| `macos_ax_input` | macOS: AX dump of TextEdit, then a System Events keystroke re-read. |
 | `receipts` | The hash chain verifies. |
 
-## Linux runner and CI
+A raising probe, missing tool, missing readback or missing evidence dump fails the check.
 
-`bash scripts/linux_live_gate.sh <out-dir>` starts a private Xvfb + D-Bus +
-AT-SPI bus and runs the gate (needs `xvfb`, `dbus`, `at-spi2-core`,
-`python3-gi`, `gir1.2-gtk-3.0`, `gir1.2-atspi-2.0`, `xdotool`). All three
-`acceptance-*.yml` workflows run the gate on `main` and as pull-request
-checks for the paths they cover, and upload `report.json`, `receipts.jsonl`
-and the raw dumps.
+`bash scripts/linux_live_gate.sh <out-dir>` runs the Linux gate under a private
+Xvfb + D-Bus + AT-SPI bus. All three `acceptance-*.yml` workflows run the gate
+and upload `report.json`, `receipts.jsonl` and the raw dumps.
