@@ -22,7 +22,7 @@ from .os_input import OsInputError, create_os_adapter
 from .preflight import run_preflight
 from .receipts import ReceiptLog, verify
 
-PASS, FAIL = "pass", "fail"
+PASS, FAIL, SKIP = "pass", "fail", "skip"
 DEFAULT_TIMEOUT_S = 25.0
 POLL_INTERVAL_S = 0.25
 
@@ -316,12 +316,20 @@ def run_gate(platform: str, steps: list[Callable[[], Check]], *,
              receipts_path: Path | None = None) -> GateReport:
     log = ReceiptLog(receipts_path) if receipts_path is not None else None
     checks: list[Check] = []
+    short_circuited = False
     for step in steps:
         name = getattr(step, "__name__", "step")
-        try:
-            check = step()
-        except Exception as exc:  # a raising probe is never a pass
-            check = Check(name, FAIL, "probe_error", f"{type(exc).__name__}: {exc}"[:240])
+        if short_circuited and not name.endswith("cleanup"):
+            check = Check(name, SKIP, "skipped_after_failure",
+                          "skipped after an earlier failed check")
+        else:
+            try:
+                check = step()
+            except Exception as exc:  # a raising probe is never a pass
+                check = Check(name, FAIL, "probe_error",
+                              f"{type(exc).__name__}: {exc}"[:240])
+            if check.status == FAIL and check.name == "preflight":
+                short_circuited = True
         checks.append(check)
         if log is not None:
             log.append("live_gate.check", {"name": check.name, "status": check.status,

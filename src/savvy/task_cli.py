@@ -470,9 +470,13 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(parser, suppress=False)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    def add(name: str, func, help_text: str) -> argparse.ArgumentParser:
+    def add(name: str, func, help_text: str, *,
+            json_output: bool = True) -> argparse.ArgumentParser:
         child = sub.add_parser(name, help=help_text)
         _add_common(child, suppress=True)
+        if json_output:
+            child.add_argument("--json", action="store_true", dest="json_output",
+                               help="print the result as JSON (the default for task verbs)")
         child.set_defaults(func=func)
         return child
 
@@ -518,7 +522,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="capture a screenshot through the configured adapter")
     p.add_argument("--name", default="screenshot")
 
-    p = add("action", _cmd_action, "submit one gated action to a running task")
+    p = add("action", _cmd_action, "submit one gated action to a running task",
+            json_output=False)
     p.add_argument("--task-id", default=None)
     p.add_argument("--json", default=None, help='action JSON, e.g. {"kind":"observe"}')
     p.add_argument("--action-file", default=None)
@@ -527,7 +532,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="action adapter (default: dry-run; actuator dispatches "
                         "through the live ladder and needs an approval id for writes)")
 
-    p = add("approve", _cmd_approve, "issue a host approval id for one action")
+    p = add("approve", _cmd_approve, "issue a host approval id for one action",
+            json_output=False)
     p.add_argument("--task-id", default=None)
     p.add_argument("--json", default=None)
     p.add_argument("--action-file", default=None)

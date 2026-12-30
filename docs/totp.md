@@ -30,6 +30,24 @@ plan = resolve_placeholders("type {{totp:work-sso}} and press Enter", provider)
 - **No persistence:** the provider keeps no secret or code state; it resolves,
   computes and releases per call. Receipts carry neither value.
 
+## CLI
+
+`savvy totp` exposes the same provider from the terminal without printing the
+shared secret. The secret store is a `0600` JSON object mapping handles to
+base32 secrets, read from `--secrets-file` or `$SAVVY_TOTP_SECRETS_FILE` and
+defaulting to `$SAVVY_HOME/totp.json`:
+
+```sh
+savvy totp code work-sso --secrets-file ~/.savvy/totp.json
+# 482913
+savvy totp verify work-sso 482913 --secrets-file ~/.savvy/totp.json --json
+# {"handle": "work-sso", "valid": true}
+```
+
+A missing, group/world-readable or malformed store fails closed with a typed
+code (`totp_secrets_file_missing`, `totp_secrets_file_insecure`,
+`totp_secrets_file_invalid`), and `verify` exits 1 for an invalid code.
+
 ## Integration note
 
 This module is the credential provider only. Wiring `{{totp:handle}}` into the

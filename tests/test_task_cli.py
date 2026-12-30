@@ -102,6 +102,23 @@ class InProcessCliTests(CliTestBase):
         payload = json.loads(err)
         self.assertEqual(payload["code"], "invalid_transition")
 
+    def test_json_flag_is_accepted_on_task_verbs(self):
+        code, out, err = self.run_cli("start", "--goal", "g", "--task-id", "j-1", "--json")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["task_id"], "j-1")
+        for argv in (
+            ("status", "--task-id", "j-1", "--json"),
+            ("inject", "--task-id", "j-1", "hi", "--json"),
+            ("pause", "--task-id", "j-1", "--json"),
+            ("resume", "--task-id", "j-1", "--json"),
+            ("events", "--task-id", "j-1", "--json"),
+            ("screenshots", "--task-id", "j-1", "--json"),
+            ("stop", "--task-id", "j-1", "--json"),
+        ):
+            code, out, err = self.run_cli(*argv)
+            self.assertEqual(code, 0, f"{argv}: {err}")
+            self.assertIsInstance(json.loads(out), dict)
+
     def test_screenshots_list_and_unsupported_capture_fail_closed(self):
         self.run_cli("start", "--goal", "g", "--task-id", "s-cli")
         code, out, _ = self.run_cli("screenshots", "--task-id", "s-cli")
