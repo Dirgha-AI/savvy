@@ -165,7 +165,7 @@ bounds; OS-level window capture exclusion is still a host responsibility.
 ## Tests
 
 ```bash
-python3 -m pytest tests/test_overlay.py tests/test_native_loop.py -q
+python3 -m pytest tests/test_overlay.py tests/test_observe.py tests/test_approval.py tests/test_native_loop.py -q
 ```
 
 The suite covers overlay masking/exclusion metadata, DOM roles/tabindex/ARIA
