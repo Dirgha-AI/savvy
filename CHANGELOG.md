@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Durable recurring schedules (`savvy.scheduler`, `savvy schedule`).** Five-field UTC cron parser (lists, ranges, steps, month/weekday names, Vixie day-field OR), fail-closed validation, atomic `0600` schedule store, dry-run-by-default `tick` that only executes through a caller-supplied runner, hash-chained `schedule.fire` receipts (instruction hash + length, never text), and `savvy schedule add|list|remove|tick` CLI. Docs: `docs/schedule.md`. Tests: `tests/test_scheduler.py`.
+- **Perception and action wire schema behind the gate** (`savvy.protocol`):
+  versioned `savvy.perception.v1` payloads (frame metadata only, element table
+  with refs/bounds/source/interactable, channels, judge flags, secret
+  redaction) and `savvy.action.v1` actions (element-ref or normalized-point
+  targets, per-kind text/keys/direction/amount, observation-id staleness
+  check). `bind_action` maps each action to the gate, classifies it and applies
+  the actuation-mode allowlist; malformed, unknown or stale payloads fail
+  closed to `BLOCK`. `bind_batch` validates a whole batch before any step runs.
+  Docs: `docs/computer-use/PROTOCOL.md`. Tests: `tests/test_protocol.py`.
 - **InstaBox offload integration (`savvy.instabox`, `savvy instabox`, `sandbox/instabox` plug).** Clean-room client for the InstaBox REST API (`https://api.instabox.sh`, `X-API-Key` auth): list/get/create machines, run a command (`cmd` or `argv`), suspend/resume/stop/start, delete (`X-Confirm-Delete`), usage, operations. Injectable transport (`UrllibInstaboxTransport`, redirects refused so the key never leaves the origin, per-request read deadline for long execs), typed fail-closed errors, gate-first `InstaboxPlug` (dry-run default, approval for mutating operations, command classified by the gate, non-2xx never reported as executed, bounded `wait_ready`, hash-only receipts) and `savvy instabox machines|get|usage|create|exec|suspend|resume|stop|start|delete|offload` CLI (`offload` uses the create `machineId`, starts/resumes and waits for `running` before exec). Docs: `docs/instabox.md`. Tests: `tests/test_instabox.py`.
 - **Precondition and state checks in the native loop** (`savvy.preconditions`,
   `PreconditionChecker`): `empty_type`, `disabled_target`, `type_without_focus`,
