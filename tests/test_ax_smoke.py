@@ -345,7 +345,9 @@ class AcceptanceFileTests(unittest.TestCase):
         self.assertIn("name: Savvy acceptance (macOS AX)", self.workflow)
         self.assertIn("workflow_dispatch:", self.workflow)
         self.assertIn("branches: [main]", self.workflow)
-        self.assertIn("runs-on: macos-latest", self.workflow)
+        self.assertIn("runs-on: ${{ github.event.inputs.runner || 'macos-15-intel' }}",
+                      self.workflow)
+        self.assertIn("default: 'macos-15-intel'", self.workflow)
         self.assertIn("timeout-minutes: 15", self.workflow)
         self.assertIn("actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4", self.workflow)
         self.assertIn('bash scripts/macos_ax_acceptance.sh "$RUNNER_TEMP/ax-out"',

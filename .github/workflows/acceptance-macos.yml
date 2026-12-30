@@ -1,14 +1,27 @@
 # Savvy acceptance (macOS AX): live Accessibility tree walk against TextEdit.
 #
-# Hosted GitHub macOS images (macos-latest) pre-grant Accessibility and Screen
-# Recording (TCC) to the shell/osascript, so System Events can read UI elements
-# without a manual GUI grant. If a runner does deny System Events (TCC reset /
-# image change), add a TCC grant step before the acceptance run, e.g.
-# xa11y/setup-a11y (https://xa11y.dev/guides/ci/).
+# Hosted GitHub macOS images pre-grant Accessibility and Screen Recording (TCC)
+# to the shell/osascript, so System Events can read UI elements without a manual
+# GUI grant. If a runner does deny System Events (TCC reset / image change), add
+# a TCC grant step before the acceptance run, e.g. xa11y/setup-a11y
+# (https://xa11y.dev/guides/ci/).
+#
+# Runner: the arm64 macOS pool (`macos-latest` / `macos-15`) timed out acquiring
+# a runner on 28 Dec 19:57, 22:38 and 23:54 UTC (runs 52373853544, 52400870996,
+# 52412262579: "job was not acquired by Runner of type hosted even after
+# multiple attempts") after the same workflow passed at 19:20 UTC (run
+# 52367378574). The Intel pool (`macos-15-intel`) is a separate capacity bucket,
+# so it is the default; dispatch with `runner: macos-15` to use the arm64 pool.
 name: Savvy acceptance (macOS AX)
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'macOS runner label (macos-15-intel by default; macos-15 for arm64)'
+        required: false
+        default: 'macos-15-intel'
+        type: string
   push:
     branches: [main]
   pull_request:
@@ -28,7 +41,7 @@ concurrency:
 jobs:
   macos-ax:
     name: macOS AX live acceptance (TextEdit + System Events)
-    runs-on: macos-latest
+    runs-on: ${{ github.event.inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
