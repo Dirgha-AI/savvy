@@ -1,23 +1,14 @@
 """Cross-platform live screen capture driver, gated behind ``SAVVY_LIVE=1``.
 
 Windows delegates to the PowerShell BGRA driver in ``screen_win.py``. Linux
-and macOS run real OS capture tools, tried in a fixed order:
-
-- linux: ImageMagick ``import`` (raw 8-bit gray on stdout at the exact
-  requested size), ``grim`` (Wayland; PNG on stdout), ``scrot`` and
-  ``gnome-screenshot`` (PNG to a temp file).
-- macos: ``screencapture -x -t bmp`` to a temp file, decoded by a pure-Python
-  BMP reader.
-- windows: ``screen_win.capture_raw``.
-
-A candidate whose tool is not installed is skipped; a candidate that runs and
-fails raises ``CaptureError`` naming the tool. The first candidate that yields
-a frame is box-sampled to ``width`` x ``height`` single-channel gray bytes so
-the result matches ``perception.changed_regions``. Nothing runs unless
-``SAVVY_LIVE=1`` (callers already behind ``--live`` may pass ``gate=False``).
-Every command is an argv list with ``shell=False`` and a bounded timeout; the
-runner, the tool lookup and the platform are injectable so the tests stay
-hermetic.
+tries ImageMagick ``import`` (raw gray on stdout at the exact size), ``grim``
+(Wayland, PNG on stdout), ``scrot`` and ``gnome-screenshot`` (PNG to a temp
+file); macOS runs ``screencapture -x -t bmp`` and decodes the BMP in Python.
+The first candidate that yields a frame is sampled to ``width`` x ``height``
+gray bytes for ``perception.changed_regions``. Nothing runs unless
+``SAVVY_LIVE=1`` (callers behind ``--live`` pass ``gate=False``); commands are
+argv lists with ``shell=False`` and a bounded timeout, and the runner, tool
+lookup and platform are injectable so tests stay hermetic.
 """
 from __future__ import annotations
 

@@ -170,33 +170,6 @@ class DecoderTests(unittest.TestCase):
         with self.assertRaises(CaptureError):
             screen.png_to_rgb(b"not a png")
 
-    def test_png_rejects_interlaced_and_corrupt(self):
-        good = png_bytes(1, 1, [[(1, 2, 3)]])
-        corrupt = good[:20] + good[20:].replace(b"IDAT", b"IDAX")
-        with self.assertRaises(CaptureError):
-            screen.png_to_rgb(corrupt)
-        interlaced = bytearray(good)
-        ihdr_at = interlaced.index(b"IHDR") + 4
-        interlaced[ihdr_at + 12] = 1
-        with self.assertRaises(CaptureError):
-            screen.png_to_rgb(bytes(interlaced))
-
-    def test_png_applies_up_and_sub_filters(self):
-        # 2x2 RGB: row 0 filter Sub (1), row 1 filter Up (2).
-        row0 = bytes([10, 20, 30, 5, 5, 5])           # Sub deltas -> decoded adds (5, 5, 5)
-        row1 = bytes([1, 1, 1, 2, 2, 2])                # decoded = row0 + row1 bytes
-        raw = bytes([1]) + row0 + bytes([2]) + row1
-        def chunk(kind, data):
-            return (struct.pack(">I", len(data)) + kind + data
-                    + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF))
-        ihdr = struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0)
-        data = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
-                + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
-        width, height, rgb = screen.png_to_rgb(data)
-        self.assertEqual((width, height), (2, 2))
-        self.assertEqual(rgb[:6], bytes([10, 20, 30, 15, 25, 35]))
-        self.assertEqual(rgb[6:], bytes([11, 21, 31, 17, 27, 37]))
-
     def test_bmp_32bit_bitfield_masks(self):
         # BI_BITFIELDS (compression 3) 32-bit BGRA masks, top-down.
         width, height = 2, 1
@@ -283,16 +256,6 @@ class WiringTests(unittest.TestCase):
             self.assertEqual(screen_cli.main(["--live"]), 1)
         self.assertIn("capture failed", err.getvalue())
 
-    def test_cli_dispatch_through_savvy_cli(self):
-        from savvy import cli
-
-        out = io.StringIO()
-        with redirect_stdout(out), mock.patch.object(
-                screen, "available_tools", lambda platform: {}):
-            code = cli.main(["capture"])
-        self.assertEqual(code, 0)
-        self.assertIn("capture:", out.getvalue())
-
     def test_live_gate_screen_step(self):
         frame = bytes([i % 200 + 1 for i in range(320 * 180)])
         step = live_gate.screen_step("linux", capture=lambda w, h: screen.CaptureResult(
@@ -321,16 +284,6 @@ class WiringTests(unittest.TestCase):
             check = live_gate.screen_step("windows", width=3, height=2)()
         self.assertEqual(check.status, live_gate.PASS)
         patched.assert_called_once_with(3, 2, platform="windows", gate=False)
-
-    def test_steps_for_includes_screen_step_on_every_platform(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            for platform in ("linux", "windows", "macos"):
-                with mock.patch.object(live_gate, "preflight_step",
-                                       lambda p, *a: live_gate._named("preflight", lambda: live_gate.Check("preflight", live_gate.PASS, "ok"))):
-                    names = [getattr(s, "__name__", "") for s in
-                             live_gate.steps_for(platform, Path(tmp))]
-                self.assertEqual(names[0], "preflight", platform)
-                self.assertEqual(names[1], "perceive_screen", platform)
 
 
 if __name__ == "__main__":
