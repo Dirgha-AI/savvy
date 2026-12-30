@@ -1,0 +1,56 @@
+# Savvy acceptance (Windows): a live UI Automation walk against a WinForms
+# fixture (observe + real SendInput click), then a real Chrome page worked
+# through Savvy's CDP transport and DomDriver (snapshot -> fill -> click).
+#
+# Hosted windows-latest runners have an interactive desktop session with
+# PowerShell 5.1 (System.Windows.Automation) and Chrome preinstalled, so no
+# extra setup or GUI permission grant is needed. The fixture windows exist only
+# for the life of each step and are closed by the scripts.
+name: Savvy acceptance (Windows UIA + Chrome)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'scripts/uia_smoke.py'
+      - 'scripts/windows_uia_acceptance.py'
+      - 'scripts/windows_uia_fixture.ps1'
+      - 'scripts/windows_browser_acceptance.py'
+      - 'src/savvy/drivers/uia.py'
+      - 'src/savvy/os_input_win.py'
+      - 'src/savvy/browser_cdp.py'
+      - 'src/savvy/browser_dom.py'
+      - '.github/workflows/acceptance-windows.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: acceptance-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-live:
+    name: Windows live acceptance (UIA fixture + Chrome)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Live UIA acceptance against the WinForms fixture
+        run: python scripts/windows_uia_acceptance.py --out uia-out
+      - name: Live Chrome acceptance through the CDP transport
+        run: python scripts/windows_browser_acceptance.py --out browser-out
+      - name: Upload Windows acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-live-dump
+          path: |
+            uia-out/
+            browser-out/
+          if-no-files-found: warn

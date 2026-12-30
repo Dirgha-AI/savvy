@@ -209,10 +209,10 @@ def find(tree: list[dict], name: str, role: str | None = None) -> dict | None:
     return None
 
 
-def dump_tree(max_depth: int = 4, timeout_s: int = 30) -> list[dict]:
-    """Snapshot the UIA tree on this Windows host; [] on any failure."""
+def dump_text(max_depth: int = 4, timeout_s: int = 30) -> str:
+    """Raw PowerShell UIA dump on this Windows host; "" off Windows or on failure."""
     if platform.system() != "Windows":
-        return []
+        return ""
     env = dict(os.environ)
     env["SAVVY_UIA_MAX_DEPTH"] = str(max(0, _as_int(max_depth, 4)))
     try:
@@ -223,8 +223,13 @@ def dump_tree(max_depth: int = 4, timeout_s: int = 30) -> list[dict]:
             timeout=timeout_s, env=env,
         )
     except (OSError, subprocess.SubprocessError):
-        return []
-    return parse_dump(proc.stdout or "")
+        return ""
+    return proc.stdout or ""
+
+
+def dump_tree(max_depth: int = 4, timeout_s: int = 30) -> list[dict]:
+    """Snapshot the UIA tree on this Windows host; [] on any failure."""
+    return parse_dump(dump_text(max_depth=max_depth, timeout_s=timeout_s))
 
 
 class UiaDriver:

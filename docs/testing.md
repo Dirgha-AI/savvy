@@ -126,8 +126,20 @@ alone before treating a failure as a regression.
 | `.github/workflows/ci-fast.yml` | Blocking pull-request gate: `cargo clippy -D warnings`, Python compile check, `cargo test --locked`, Python unittest on Ubuntu, licence audit, benchmark regression gate, version truth, `scripts/license_scan.py`, the diff secret scan and the review guard |
 | `.github/workflows/ci-heavy.yml` | Post-merge heavy suite on `main`, nightly and dispatch: Python unittest on Ubuntu/Windows/macOS, TwinSight 3.11/3.12, the counterfactual gate, the release dry-run artifact and the P0 post-merge regression issue |
 | `.github/workflows/acceptance-linux.yml` | Headless Linux AT-SPI acceptance with Xvfb, D-Bus and a GTK fixture; uploads the dump and smoke log as the `atspi-live-dump` artifact |
-| `.github/workflows/acceptance-macos.yml` | Live macOS AX acceptance against TextEdit; uploads the dump and smoke log as the `ax-live-dump` artifact |
+| `.github/workflows/acceptance-macos.yml` | Live macOS AX acceptance against TextEdit on the Intel runner pool (`macos-15-intel`); uploads the dump and smoke log as the `ax-live-dump` artifact |
+| `.github/workflows/acceptance-windows.yml` | Live Windows UIA acceptance against a WinForms fixture (observe + real SendInput click) and a real Chrome page worked through the CDP transport + `DomDriver`; uploads both dumps and smoke logs as the `windows-live-dump` artifact |
 | `.github/workflows/publish-pypi.yml` | Build sdist + wheel, `twine check`, and publish to PyPI through trusted publishing on a GitHub release |
+
+## Test matrix
+
+| Platform | Live acceptance (real OS work) | Real work covered | Synthetic / hermetic coverage |
+|---|---|---|---|
+| Linux | `acceptance-linux.yml`: Xvfb + D-Bus + AT-SPI bus + `scripts/gtk_fixture.py` (real GTK window); `scripts/linux_atspi_acceptance.sh` -> `scripts/atspi_smoke.py --live` -> `savvy.drivers.atspi` | Live AT-SPI perception of a real desktop app: root tree, roles, names, bounds and states of a label, text entry, button and check box | `tests/test_drivers_atspi.py`, `tests/test_atspi_smoke.py`, `tests/test_gtk_fixture.py`, `tests/fixtures/a11y/atspi.json` (injected D-Bus payloads, no display) |
+| macOS | `acceptance-macos.yml`: TextEdit fixture + System Events (JXA) walk; `scripts/macos_ax_acceptance.sh` -> `scripts/ax_smoke.py --live --app TextEdit` -> `savvy.drivers.ax` | Live AX perception of a real macOS app: app/window, fixture text, element count and parsed AX snapshot | `tests/test_drivers_ax.py`, `tests/test_ax_smoke.py`, `tests/fixtures/a11y/ax.json` (fake AX transports, no Accessibility grant) |
+| Windows | `acceptance-windows.yml`: WinForms fixture + live UI Automation walk (observe, then click "Press Me" through `WindowsSendInput` and read the changed label); Chrome fixture page through `CdpTransport` + `DomDriver` (snapshot -> fill -> click) | Live UIA perception and a real SendInput click with UIA re-read on a Windows desktop; real Chrome page working through the DOM driver | `tests/test_uia.py`, `tests/test_windows_acceptance.py`, `tests/test_browser_cdp.py`, `tests/test_browser_dom.py`, `tests/test_screen_win.py`, `tests/fixtures/a11y/uia.json` (injected dumps, fake CDP servers) |
+| All platforms | — | — | `tests/` unittest suite (unittest on Ubuntu in `ci-fast`; Ubuntu/Windows/macOS in `ci-heavy`), benchmark regression gate, gate/red-team corpora, golden traces, licence and SBOM checks |
+
+**Real vs synthetic:** every test under `tests/` is hermetic (no real screen, input, browser, microphone or device); only the three `acceptance-*.yml` workflows and their `scripts/*_acceptance.*` drivers touch a real OS, and they run on disposable GitHub-hosted runners. The fixture windows and pages are synthetic inputs to the live drivers; the perception, parsing, clicking and verification paths are the shipping code.
 
 ## Acceptance scripts and evidence
 
@@ -154,10 +166,34 @@ They are not part of the default test suite.
 - Writes `ax-dump.json` and `smoke.txt` to the out directory (default
   `/tmp/savvy-ax-acceptance`). The CI job uploads it as the `ax-live-dump` artifact.
 
+**Windows UIA** (`scripts/windows_uia_acceptance.py [--out DIR] [--no-click]`):
+
+- Requires Windows with an interactive desktop, `powershell.exe`
+  (`System.Windows.Automation`) and `python`. Run it only on a throwaway runner or host: it
+  moves the real mouse cursor over the fixture window (which is TopMost) to click it.
+- Starts `scripts/windows_uia_fixture.ps1` (a WinForms window with deterministic labels),
+  polls the live UIA tree through `savvy.drivers.uia.dump_text`, saves the raw dump, verifies
+  the controls through `parse_dump`/`find`, then clicks "Press Me" through
+  `savvy.os_input_win.WindowsSendInput` and waits for the "Button clicked" label. `--no-click`
+  stops after the observation step.
+- Offline smoke for a saved dump (any OS): `python scripts/uia_smoke.py --dump-file
+  uia-dump.json`.
+- Writes `uia-dump.json`, `uia-after-click.json` and `smoke.txt` to the out directory.
+
+**Windows browser** (`scripts/windows_browser_acceptance.py [--out DIR] [--chrome PATH]
+[--headed]`):
+
+- Requires Chrome/Chromium (`SAVVY_CHROMIUM`, `--chrome` or a standard install path).
+- Serves a deterministic local fixture page on loopback, launches Chrome with remote
+  debugging, then uses `savvy.browser_cdp.CdpTransport` + `savvy.browser_dom.DomDriver` to
+  snapshot, fill the labelled text box with `ada`, click `Press Me` and wait for the status
+  element to read `clicked:ada`.
+- Writes `dom-snapshot.json` and `smoke.txt` to the out directory.
+
 **Evidence locations:**
 
 - Acceptance dumps and smoke logs live in the workflow run artifacts (`atspi-live-dump`,
-  `ax-live-dump`), not in the repository.
+  `ax-live-dump`, `windows-live-dump`), not in the repository.
 - Model and evaluation receipts live in `modal/receipts/`; reported numbers with sources
   and caveats live in [benchmarks.md](benchmarks.md).
 - Release `doctor` logs and checksums live in the build output under `dist/` and are
