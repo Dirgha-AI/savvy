@@ -224,6 +224,7 @@ def main(argv: list[str] | None = None) -> int:
         print("       savvy live-browser [--live] [--profile DIR] [--out DIR] [--json]")
         print("       savvy desktop-seat [up|down] [--live] [--id ID] [--out DIR]")
         print("       savvy osworld list --tasks PATH | classify --results DIR [--json]")
+        print("       savvy osworld live --target NAME --tasks PATH [--live] [--json]")
         print("       savvy audit export --receipts FILE [--format bundle|jsonl|cef] [--out FILE]")
         print("       savvy audit verify BUNDLE [--public-key HEX] | metrics --receipts FILE")
         print("       savvy pool plan --jobs FILE [--workers N] [--json]")
