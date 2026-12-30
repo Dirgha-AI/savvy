@@ -73,18 +73,15 @@ class PerceptionPayloadTests(unittest.TestCase):
         self.assertFalse(payload["elements"][2]["interactable"])  # no bounds
         self.assertTrue(payload["flags"]["prompt_injection"])
         self.assertTrue(payload["flags"]["flagged"])
-
     def test_payload_never_carries_raw_frame_and_redacts_secrets(self):
         obs = observation(elements=[element(1, "textbox", "token sk-SECRET123")])
         payload = perception_payload(obs, secrets=("sk-SECRET123",))
         text = json.dumps(payload)
         self.assertNotIn("SECRET123", text)
         self.assertNotIn("\u0001", text)
-
     def test_observation_id_is_deterministic_and_tracks_frame(self):
         self.assertEqual(obs_id(observation()), obs_id(observation()))
         self.assertNotEqual(obs_id(observation()), obs_id(observation(frame=b"\x02" * 16)))
-
     def test_perception_text_lists_elements(self):
         payload = perception_payload(observation())
         text = perception_text(payload)
@@ -96,21 +93,18 @@ class PerceptionPayloadTests(unittest.TestCase):
 class ParseActionTests(unittest.TestCase):
     def setUp(self):
         self.obs = observation()
-
     def test_click_element_and_point_parse(self):
         parsed = parse_action(action("click", self.obs, target={"type": "element", "ref": 1}), self.obs)
         self.assertEqual(parsed.kind, "click")
         self.assertEqual(parsed.element["ref"], 1)
         parsed = parse_action(action("move", self.obs, target={"type": "point", "x": 0.5, "y": 0.25}), self.obs)
         self.assertEqual(parsed.target["x"], 0.5)
-
     def test_parse_accepts_dict_observation(self):
         payload = perception_payload(self.obs)
         parsed = parse_action(
             {"schema_version": ACTION_SCHEMA, "observation_id": payload["observation_id"],
              "kind": "click", "target": {"type": "element", "ref": 2}}, payload)
         self.assertEqual(parsed.element["name"], "Delete")
-
     def test_drag_type_scroll_key_shapes(self):
         drag = parse_action(action("drag", self.obs, target={"type": "point", "x": 0.1, "y": 0.1},
                                    to={"type": "point", "x": 0.9, "y": 0.9}), self.obs)
@@ -121,10 +115,8 @@ class ParseActionTests(unittest.TestCase):
         self.assertEqual((scroll.direction, scroll.amount), ("down", 3))
         hotkey = parse_action(action("hotkey", self.obs, keys=["CTRL", "S"]), self.obs)
         self.assertEqual(hotkey.keys, ("CTRL", "S"))
-
     def test_done_and_wait_need_no_observation(self):
         self.assertEqual(parse_action({"schema_version": ACTION_SCHEMA, "kind": "done"}).kind, "done")
-
     def test_bad_payloads_fail_closed(self):
         cases = [
             ("not an object", "not_an_object"),
@@ -144,6 +136,7 @@ class ParseActionTests(unittest.TestCase):
             (action("click", self.obs, target={"type": "element", "ref": True}), "bad_target"),
             (action("click", self.obs, target={"type": "point", "x": 1.5, "y": 0.2}), "bad_target"),
             (action("click", self.obs, target={"type": "point", "x": -0.1, "y": 0.2}), "bad_target"),
+            (action("click", self.obs, target={"type": "point", "x": float("nan"), "y": 0.2}), "bad_target"),
             (action("click", self.obs, target={"type": "point", "x": 0.2, "y": 0.2}, to={"type": "point", "x": 0.3, "y": 0.3}), "unexpected_field"),
             (action("drag", self.obs, target={"type": "point", "x": 0.2, "y": 0.2}), "missing_target"),
             (action("type", self.obs, text="  "), "empty_text"),
@@ -166,7 +159,6 @@ class ParseActionTests(unittest.TestCase):
 class BindActionTests(unittest.TestCase):
     def setUp(self):
         self.obs = observation()
-
     def test_click_on_safe_element_is_allowed_write(self):
         bound = bind_action(action("click", self.obs, target={"type": "element", "ref": 1}), self.obs)
         self.assertEqual(bound.decision, GateDecision.ALLOW)
@@ -174,7 +166,6 @@ class BindActionTests(unittest.TestCase):
         self.assertTrue(bound.allowed)
         self.assertEqual(bound.action.kind, "click")
         self.assertEqual(bound.action.target, "140,112")  # element centre in pixels
-
     def test_click_on_destructive_label_requires_confirmation(self):
         bound = bind_action(action("click", self.obs, target={"type": "element", "ref": 2}), self.obs)
         self.assertEqual(bound.decision, GateDecision.CONFIRM)
@@ -206,6 +197,23 @@ class BindActionTests(unittest.TestCase):
         bound = bind_action(payload, moved)
         self.assertEqual(bound.decision, GateDecision.BLOCK)
         self.assertIn("stale_observation", bound.reason)
+
+    def test_mapping_observation_pixels_and_clamped_point(self):
+        payload = perception_payload(self.obs)
+        bound = bind_action({"schema_version": ACTION_SCHEMA, "observation_id": payload["observation_id"],
+                             "kind": "click", "target": {"type": "element", "ref": 1}}, payload)
+        self.assertEqual(bound.action.target, "140,112")
+        edge = bind_action(action("move", self.obs, target={"type": "point", "x": 1.0, "y": 1.0}), self.obs)
+        self.assertEqual(edge.action.target, f"{W - 1},{H - 1}")
+
+    def test_malformed_bounds_and_target_on_text_fail_closed(self):
+        payload = perception_payload(self.obs)
+        payload["elements"][0]["bounds"] = ["a", "b", "c", "d"]
+        bad = {"schema_version": ACTION_SCHEMA, "observation_id": payload["observation_id"],
+               "kind": "click", "target": {"type": "element", "ref": 1}}
+        self.assertEqual(bind_action(bad, payload).decision, GateDecision.BLOCK)
+        typed = action("type", self.obs, text="hi", target={"type": "point", "x": 0.1, "y": 0.1})
+        self.assertEqual(bind_action(typed, self.obs).decision, GateDecision.BLOCK)
 
     def test_modes_filter_action_kinds(self):
         element_click = action("click", self.obs, target={"type": "element", "ref": 1})

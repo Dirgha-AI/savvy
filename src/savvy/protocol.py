@@ -32,23 +32,14 @@ PERCEPTION_SCHEMA = "savvy.perception.v1"
 ACTION_SCHEMA = "savvy.action.v1"
 MAX_BATCH = 16
 
-_GATE_KINDS: dict[str, str] = {
-    "click": "click",
-    "double_click": "double",
-    "right_click": "right_click",
-    "drag": "drag",
-    "scroll": "scroll",
-    "type": "type",
-    "key": "key",
-    "hotkey": "press",
-    "hold": "hold",
-    "release": "release",
-    "move": "move",
-    "wait": "wait",
-    "done": "done",
-    "call_user": "call_user",
+_GATE_KINDS = {
+    "click": "click", "double_click": "double", "right_click": "right_click",
+    "drag": "drag", "scroll": "scroll", "type": "type", "key": "key",
+    "hotkey": "press", "hold": "hold", "release": "release", "move": "move",
+    "wait": "wait", "done": "done", "call_user": "call_user",
 }
 _GROUNDED_KINDS = frozenset({"click", "double_click", "right_click", "move"})
+_OPTIONAL_TARGET_KINDS = frozenset({"scroll", "drag"})
 _TEXT_KINDS = frozenset({"type"})
 _KEY_KINDS = frozenset({"key", "hotkey", "hold", "release"})
 _DIRECTIONS = frozenset({"up", "down", "left", "right"})
@@ -116,23 +107,34 @@ def _element_rows(observation: object) -> list[Mapping[str, Any]]:
         bounds = getattr(element, "bounds", None)
         enabled = bool(getattr(element, "enabled", True))
         rows.append({
-            "ref": getattr(element, "ref", None),
-            "role": getattr(element, "role", ""),
-            "name": getattr(element, "name", ""),
+            "ref": getattr(element, "ref", None), "role": getattr(element, "role", ""),
+            "name": getattr(element, "name", ""), "source": getattr(element, "source", ""),
             "bounds": list(bounds) if bounds is not None else None,
-            "source": getattr(element, "source", ""),
-            "enabled": enabled,
-            "interactable": enabled and bounds is not None,
+            "enabled": enabled, "interactable": enabled and bounds is not None,
         })
     return rows
+
+
+def _dims(observation: object | None) -> tuple[int, int]:
+    """Frame dimensions from a perception payload dict or an Observation."""
+    if isinstance(observation, Mapping):
+        frame = observation.get("frame")
+        frame = frame if isinstance(frame, Mapping) else {}
+        width, height = frame.get("width", 0), frame.get("height", 0)
+    else:
+        width = getattr(observation, "width", 0)
+        height = getattr(observation, "height", 0)
+    try:
+        return max(0, int(width or 0)), max(0, int(height or 0))
+    except (TypeError, ValueError):
+        return 0, 0
 
 
 def _payload_observation_id(observation: object) -> str:
     if isinstance(observation, Mapping):
         value = observation.get("observation_id", "")
         return value if isinstance(value, str) else ""
-    width = int(getattr(observation, "width", 0) or 0)
-    height = int(getattr(observation, "height", 0) or 0)
+    width, height = _dims(observation)
     frame = getattr(observation, "frame", None)
     frame_sha = hashlib.sha256(frame).hexdigest() if frame else ""
     seq = int(getattr(observation, "seq", 0) or 0)
@@ -162,20 +164,13 @@ def perception_payload(observation: object, *, max_elements: int = 200,
         "schema_version": PERCEPTION_SCHEMA,
         "observation_id": _observation_id(width, height, frame_sha, seq),
         "seq": seq,
-        "frame": {
-            "width": width,
-            "height": height,
-            "sha256": frame_sha,
-            "changed_count": len(changed),
-            "channels": channels,
-        },
+        "frame": {"width": width, "height": height, "sha256": frame_sha,
+                  "changed_count": len(changed), "channels": channels},
         "elements": [
             {
-                "ref": row.get("ref"),
-                "role": str(row.get("role", "")),
-                "name": str(row.get("name", "")),
+                "ref": row.get("ref"), "role": str(row.get("role", "")),
+                "name": str(row.get("name", "")), "source": str(row.get("source", "")),
                 "bounds": list(row["bounds"]) if row.get("bounds") is not None else None,
-                "source": str(row.get("source", "")),
                 "enabled": bool(row.get("enabled", True)),
                 "interactable": bool(row.get("interactable",
                                              row.get("enabled", True)
@@ -246,10 +241,14 @@ def _element(observation: object | None, raw: object) -> Mapping[str, Any]:
         raise ActionError("bad_target", "element ref must be an integer")
     for row in _element_rows(observation):
         if row.get("ref") == ref:
-            if row.get("enabled") is False:
+            if not row.get("enabled", True):
                 raise ActionError("disabled_target", f"element #{ref} is disabled")
-            if row.get("bounds") is None:
+            bounds = row.get("bounds")
+            if not isinstance(bounds, Sequence) or isinstance(bounds, (str, bytes)) or len(bounds) != 4:
                 raise ActionError("no_bounds", f"element #{ref} has no bounds")
+            if any(isinstance(v, bool) or not isinstance(v, (int, float))
+                   or not math.isfinite(float(v)) for v in bounds):
+                raise ActionError("bad_bounds", f"element #{ref} has invalid bounds")
             return row
     raise ActionError("unknown_ref", f"element #{ref} is not in the observation")
 
@@ -262,8 +261,7 @@ def parse_action(payload: object, observation: object | None = None) -> ParsedAc
     if extra:
         raise ActionError("unknown_field", f"unknown action fields: {sorted(extra)}")
     if payload.get("schema_version") != ACTION_SCHEMA:
-        raise ActionError(
-            "bad_schema", f"schema_version must be {ACTION_SCHEMA!r}")
+        raise ActionError("bad_schema", f"schema_version must be {ACTION_SCHEMA!r}")
     kind = payload.get("kind")
     if not isinstance(kind, str) or kind not in _GATE_KINDS:
         raise ActionError("unknown_kind", f"unsupported action kind {kind!r}")
@@ -273,6 +271,8 @@ def parse_action(payload: object, observation: object | None = None) -> ParsedAc
 
     target = payload.get("target")
     to = payload.get("to")
+    if target is not None and kind not in _GROUNDED_KINDS and kind not in _OPTIONAL_TARGET_KINDS:
+        raise ActionError("unexpected_target", f"kind {kind!r} accepts no target")
     element: Mapping[str, Any] | None = None
     observed_id = ""
     if target is not None:
@@ -342,22 +342,15 @@ def parse_action(payload: object, observation: object | None = None) -> ParsedAc
             raise ActionError("unexpected_field", "amount is only valid on scroll")
         amount = 0
 
-    return ParsedAction(
-        kind=kind,
-        observation_id=str(payload.get("observation_id", "") or ""),
-        action_id=action_id,
-        target=target,
-        to=to,
-        text=text,
-        keys=keys,
-        direction=direction,
-        amount=amount,
-        element=element,
-    )
+    return ParsedAction(kind=kind, observation_id=str(payload.get("observation_id", "") or ""),
+                        action_id=action_id, target=target, to=to, text=text, keys=keys,
+                        direction=direction, amount=amount, element=element)
 
 
 def _pixel(point: tuple[float, float], width: int, height: int) -> str:
-    return f"{round(point[0] * width)},{round(point[1] * height)}"
+    x = min(round(point[0] * width), width - 1)
+    y = min(round(point[1] * height), height - 1)
+    return f"{max(x, 0)},{max(y, 0)}"
 
 
 def to_gate_action(parsed: ParsedAction, width: int, height: int,
@@ -409,8 +402,7 @@ def bind_action(payload: object, observation: object | None = None, *,
         parsed = parse_action(payload, observation)
     except ActionError as exc:
         return _blocked(f"fail-closed: {exc.code}: {exc}", mode)
-    width = int(getattr(observation, "width", 0) or 0)
-    height = int(getattr(observation, "height", 0) or 0)
+    width, height = _dims(observation)
     gate_action = to_gate_action(parsed, width, height, observation)
     risk, decision, reason = classify(gate_action, guard=guard)
     allowed_mode = decision is GateDecision.BLOCK or mode_allows(mode, gate_action)
@@ -424,7 +416,8 @@ def bind_action(payload: object, observation: object | None = None, *,
                            mode_allowed=False, mode=mode)
     return BoundAction(parsed=parsed, action=gate_action, risk=risk,
                        decision=decision, reason=reason,
-                       mode_allowed=allowed_mode, mode=mode)
+                       mode_allowed=allowed_mode and decision is not GateDecision.BLOCK,
+                       mode=mode)
 
 
 def bind_batch(payloads: Sequence[object], observation: object | None = None, *,

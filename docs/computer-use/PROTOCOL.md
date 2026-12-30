@@ -28,12 +28,11 @@ or stale payloads fail closed to `BLOCK`.
 - The frame is metadata only (dimensions, SHA-256, changed blocks); raw pixels
   never enter the payload, and strings are scrubbed against known secrets.
 - `observation_id` is deterministic from schema version, sequence, dimensions
-  and frame hash. It is the staleness token every grounded action must echo.
+  and frame hash; it is the staleness token every grounded action echoes.
 - Elements keep the integer `ref` the planner was shown, with `bounds`,
-  `source` and `interactable` (`enabled` with bounds). `channels` lists which
-  perception channels contributed.
-- `perception_text(payload)` renders the same document as a compact
-  accessibility-first table (`#ref role name [source] at (x,y) w x h`).
+  `source` and `interactable` (`enabled` with bounds); `channels` lists which
+  perception channels contributed. `perception_text(payload)` renders the same
+  document as a compact accessibility-first table.
 
 ## 2. Action — `savvy.action.v1`
 
@@ -54,11 +53,11 @@ or stale payloads fail closed to `BLOCK`.
 |---|---|---|
 | `click`, `double_click`, `right_click`, `move` | same names (`double_click` to `double`) | target required |
 | `drag` | `drag` | point target + point `to` |
-| `scroll` | `scroll` | optional point target, `direction` (`up`/`down`/`left`/`right`), `amount` 1..50 |
+| `scroll` | `scroll` | optional element or point target, `direction` (`up`/`down`/`left`/`right`), `amount` 1..50 |
 | `type` | `type` | non-empty `text` (10,000 chars max) |
 | `key`, `hold`, `release` | same | `keys` list with exactly one key |
 | `hotkey` | `press` | `keys` list with one or more keys |
-| `wait`, `done`, `call_user` | same | none |
+| `wait`, `done`, `call_user` | same | no target, no fields |
 
 The parser is strict: unknown fields, unknown kinds, wrong schema version,
 missing or mismatched `observation_id`, misplaced parameters and invalid
@@ -84,5 +83,6 @@ mode allows the action. A parse failure yields `BLOCK` with a `fail-closed:`
 reason and no gate action.
 
 `bind_batch(payloads, observation, ...)` validates the whole batch before any
-step could run: one invalid step blocks every step with the failing index in
-the reason. Batches are capped at 16 steps.
+step could run: one schema-invalid step blocks every step with the failing
+index in the reason. Gate-blocked steps keep their own verdict, so callers
+check `all(b.allowed)`. Batches are capped at 16 steps.
