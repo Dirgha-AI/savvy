@@ -2,7 +2,7 @@
   "commands": [
     "python paper/gate-before-click/scripts/export_failure_taxonomy.py --osworld-sanc339 <SANC-339>/full/results --osworld-rerun-tgz <SANC-422>/new_results.tgz --out paper/gate-before-click/receipts/failure-taxonomy.json"
   ],
-  "commit": "d041ced8dba6cf06d7f3b072d53f4d9aaec92c1e",
+  "commit": "fb6f16e6c7c2f6c7fbf409e479707d05179a852f",
   "data": {
     "classifier": {
       "module": "savvy.failure_classifier",
@@ -7949,7 +7949,7 @@
     }
   },
   "experiment": "failure-taxonomy",
-  "generated_at": "2026-12-30T01:18:12Z",
+  "generated_at": "2026-12-30T01:30:15Z",
   "host": {
     "cpu_count": 4,
     "cpu_model": "AMD EPYC",

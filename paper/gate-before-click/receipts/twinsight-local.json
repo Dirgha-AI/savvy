@@ -1,0 +1,1435 @@
+{
+  "commands": [
+    "python paper/gate-before-click/scripts/run_twinsight_local.py run --endpoint <vllm-url>/v1 --model-key <key> --served-name <served> --dataset packages/savvy-twinsight/datasets/twinsight-v0.3 --run-dir <run-dir>",
+    "python paper/gate-before-click/scripts/run_twinsight_local.py assemble --dataset packages/savvy-twinsight/datasets/twinsight-v0.3 --run-dir <run-dir> --out paper/gate-before-click/receipts/twinsight-local.json"
+  ],
+  "commit": "fb6f16e6c7c2f6c7fbf409e479707d05179a852f",
+  "data": {
+    "dataset": {
+      "digest": "17a22379557792549c010551a00eb363",
+      "licence": "Apache-2.0",
+      "n_images": 480,
+      "n_pairs": 240,
+      "name": "twinsight-v0.3",
+      "properties": [
+        "affordance_state",
+        "density_counting",
+        "duplicate_label",
+        "focus_state",
+        "label_swap",
+        "modal_occlusion",
+        "scroll_dependence",
+        "selection_state"
+      ],
+      "viewport": [
+        1280,
+        720
+      ]
+    },
+    "integrity": {
+      "complete": true,
+      "expected_predictions": 1920,
+      "n_predictions": 1920,
+      "served_calls": 1920,
+      "unparseable": 0,
+      "unparseable_rate": 0.0
+    },
+    "models": {
+      "indeed-ui-8b": {
+        "ablation": {
+          "overall": {
+            "delta": -0.08333333333333333,
+            "n_pairs": 240,
+            "paired": 0.9125,
+            "unpaired": 0.9958333333333333
+          },
+          "per_property": {
+            "affordance_state": {
+              "delta": -0.6666666666666667,
+              "n_pairs": 30,
+              "paired": 0.3,
+              "unpaired": 0.9666666666666667
+            },
+            "density_counting": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            },
+            "duplicate_label": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            },
+            "focus_state": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            },
+            "label_swap": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            },
+            "modal_occlusion": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            },
+            "scroll_dependence": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            },
+            "selection_state": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            }
+          }
+        },
+        "endpoint": "http://127.0.0.1:8000/v1",
+        "guardrails": [
+          "Never assume a primary action is live: re-read its disabled state before clicking, and expect a stale screenshot to be wrong."
+        ],
+        "integrity": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "finish_reasons": {
+            "stop": 480
+          },
+          "latency_ms": {
+            "max": 200,
+            "mean": 173.7,
+            "p50": 173,
+            "p95": 184
+          },
+          "n_predictions": 480,
+          "served_models": [
+            "indeed-ui-8b"
+          ],
+          "unparseable": 0,
+          "unparseable_rate": 0.0
+        },
+        "overall": {
+          "anti_prior": 1,
+          "base_accuracy": 0.9958,
+          "base_ci": [
+            0.9768,
+            0.9993
+          ],
+          "base_correct": 239,
+          "blind_fail": 0,
+          "grounded": 219,
+          "mcnemar_p": 2.1e-05,
+          "n_pairs": 240,
+          "pair_accuracy": 0.9125,
+          "pair_ci": [
+            0.8699,
+            0.9421
+          ],
+          "prior_guess": 20,
+          "twin_accuracy": 0.9167,
+          "twin_ci": [
+            0.8748,
+            0.9454
+          ],
+          "twin_correct": 220
+        },
+        "per_property": {
+          "affordance_state": {
+            "anti_prior": 1,
+            "base_accuracy": 0.9667,
+            "base_ci": [
+              0.8333,
+              0.9941
+            ],
+            "base_correct": 29,
+            "blind_fail": 0,
+            "grounded": 9,
+            "mcnemar_p": 2.1e-05,
+            "n_pairs": 30,
+            "pair_accuracy": 0.3,
+            "pair_ci": [
+              0.1666,
+              0.4788
+            ],
+            "prior_guess": 20,
+            "twin_accuracy": 0.3333,
+            "twin_ci": [
+              0.1923,
+              0.5122
+            ],
+            "twin_correct": 10
+          },
+          "density_counting": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          },
+          "duplicate_label": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          },
+          "focus_state": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          },
+          "label_swap": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          },
+          "modal_occlusion": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          },
+          "scroll_dependence": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          },
+          "selection_state": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          }
+        },
+        "sdt": {
+          "criterion": -0.688,
+          "d_prime": 2.886,
+          "false_alarm_rate": 0.225,
+          "hit_rate": 0.984,
+          "n_negative": 90,
+          "n_positive": 90
+        },
+        "served_model": "indeed-ui-8b",
+        "unable": {
+          "affordance_state": 0.0,
+          "density_counting": 0.0,
+          "duplicate_label": 0.0,
+          "focus_state": 0.0,
+          "label_swap": 0.0,
+          "modal_occlusion": 0.0,
+          "scroll_dependence": 0.0,
+          "selection_state": 0.0
+        }
+      },
+      "qwen3-vl-4b-instruct": {
+        "ablation": {
+          "overall": {
+            "delta": -0.004166666666666667,
+            "n_pairs": 240,
+            "paired": 0.9416666666666667,
+            "unpaired": 0.9458333333333333
+          },
+          "per_property": {
+            "affordance_state": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 0.5666666666666667,
+              "unpaired": 0.5666666666666667
+            },
+            "density_counting": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            },
+            "duplicate_label": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            },
+            "focus_state": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            },
+            "label_swap": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            },
+            "modal_occlusion": {
+              "delta": -0.033333333333333326,
+              "n_pairs": 30,
+              "paired": 0.9666666666666667,
+              "unpaired": 1.0
+            },
+            "scroll_dependence": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            },
+            "selection_state": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            }
+          }
+        },
+        "endpoint": "http://127.0.0.1:8000/v1",
+        "guardrails": [
+          "Never assume a primary action is live: re-read its disabled state before clicking, and expect a stale screenshot to be wrong."
+        ],
+        "integrity": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "finish_reasons": {
+            "stop": 480
+          },
+          "latency_ms": {
+            "max": 133,
+            "mean": 112.5,
+            "p50": 112,
+            "p95": 118
+          },
+          "n_predictions": 480,
+          "served_models": [
+            "qwen3-vl-4b-instruct"
+          ],
+          "unparseable": 0,
+          "unparseable_rate": 0.0
+        },
+        "overall": {
+          "anti_prior": 13,
+          "base_accuracy": 0.9458,
+          "base_ci": [
+            0.9095,
+            0.9681
+          ],
+          "base_correct": 227,
+          "blind_fail": 0,
+          "grounded": 226,
+          "mcnemar_p": 0.001831,
+          "n_pairs": 240,
+          "pair_accuracy": 0.9417,
+          "pair_ci": [
+            0.9045,
+            0.9649
+          ],
+          "prior_guess": 1,
+          "twin_accuracy": 0.9958,
+          "twin_ci": [
+            0.9768,
+            0.9993
+          ],
+          "twin_correct": 239
+        },
+        "per_property": {
+          "affordance_state": {
+            "anti_prior": 13,
+            "base_accuracy": 0.5667,
+            "base_ci": [
+              0.392,
+              0.7262
+            ],
+            "base_correct": 17,
+            "blind_fail": 0,
+            "grounded": 17,
+            "mcnemar_p": 0.000244,
+            "n_pairs": 30,
+            "pair_accuracy": 0.5667,
+            "pair_ci": [
+              0.392,
+              0.7262
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          },
+          "density_counting": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          },
+          "duplicate_label": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          },
+          "focus_state": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          },
+          "label_swap": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          },
+          "modal_occlusion": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 29,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 0.9667,
+            "pair_ci": [
+              0.8333,
+              0.9941
+            ],
+            "prior_guess": 1,
+            "twin_accuracy": 0.9667,
+            "twin_ci": [
+              0.8333,
+              0.9941
+            ],
+            "twin_correct": 29
+          },
+          "scroll_dependence": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          },
+          "selection_state": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          }
+        },
+        "sdt": {
+          "criterion": 0.544,
+          "d_prime": 3.175,
+          "false_alarm_rate": 0.016,
+          "hit_rate": 0.852,
+          "n_negative": 90,
+          "n_positive": 90
+        },
+        "served_model": "qwen3-vl-4b-instruct",
+        "unable": {
+          "affordance_state": 0.0,
+          "density_counting": 0.0,
+          "duplicate_label": 0.0,
+          "focus_state": 0.0,
+          "label_swap": 0.0,
+          "modal_occlusion": 0.0,
+          "scroll_dependence": 0.0,
+          "selection_state": 0.0
+        }
+      },
+      "qwen3-vl-8b-instruct": {
+        "ablation": {
+          "overall": {
+            "delta": -0.029166666666666667,
+            "n_pairs": 240,
+            "paired": 0.9625,
+            "unpaired": 0.9916666666666667
+          },
+          "per_property": {
+            "affordance_state": {
+              "delta": -0.2333333333333334,
+              "n_pairs": 30,
+              "paired": 0.7,
+              "unpaired": 0.9333333333333333
+            },
+            "density_counting": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            },
+            "duplicate_label": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            },
+            "focus_state": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            },
+            "label_swap": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            },
+            "modal_occlusion": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            },
+            "scroll_dependence": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            },
+            "selection_state": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            }
+          }
+        },
+        "endpoint": "http://127.0.0.1:8000/v1",
+        "guardrails": [
+          "Never assume a primary action is live: re-read its disabled state before clicking, and expect a stale screenshot to be wrong."
+        ],
+        "integrity": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "finish_reasons": {
+            "stop": 480
+          },
+          "latency_ms": {
+            "max": 200,
+            "mean": 175.6,
+            "p50": 174,
+            "p95": 185
+          },
+          "n_predictions": 480,
+          "served_models": [
+            "qwen3-vl-8b-instruct"
+          ],
+          "unparseable": 0,
+          "unparseable_rate": 0.0
+        },
+        "overall": {
+          "anti_prior": 2,
+          "base_accuracy": 0.9917,
+          "base_ci": [
+            0.9701,
+            0.9977
+          ],
+          "base_correct": 238,
+          "blind_fail": 0,
+          "grounded": 231,
+          "mcnemar_p": 0.179688,
+          "n_pairs": 240,
+          "pair_accuracy": 0.9625,
+          "pair_ci": [
+            0.9303,
+            0.9801
+          ],
+          "prior_guess": 7,
+          "twin_accuracy": 0.9708,
+          "twin_ci": [
+            0.941,
+            0.9858
+          ],
+          "twin_correct": 233
+        },
+        "per_property": {
+          "affordance_state": {
+            "anti_prior": 2,
+            "base_accuracy": 0.9333,
+            "base_ci": [
+              0.7868,
+              0.9815
+            ],
+            "base_correct": 28,
+            "blind_fail": 0,
+            "grounded": 21,
+            "mcnemar_p": 0.179688,
+            "n_pairs": 30,
+            "pair_accuracy": 0.7,
+            "pair_ci": [
+              0.5212,
+              0.8334
+            ],
+            "prior_guess": 7,
+            "twin_accuracy": 0.7667,
+            "twin_ci": [
+              0.5907,
+              0.8821
+            ],
+            "twin_correct": 23
+          },
+          "density_counting": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          },
+          "duplicate_label": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          },
+          "focus_state": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          },
+          "label_swap": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          },
+          "modal_occlusion": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          },
+          "scroll_dependence": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          },
+          "selection_state": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          }
+        },
+        "sdt": {
+          "criterion": -0.265,
+          "d_prime": 3.308,
+          "false_alarm_rate": 0.082,
+          "hit_rate": 0.973,
+          "n_negative": 90,
+          "n_positive": 90
+        },
+        "served_model": "qwen3-vl-8b-instruct",
+        "unable": {
+          "affordance_state": 0.0,
+          "density_counting": 0.0,
+          "duplicate_label": 0.0,
+          "focus_state": 0.0,
+          "label_swap": 0.0,
+          "modal_occlusion": 0.0,
+          "scroll_dependence": 0.0,
+          "selection_state": 0.0
+        }
+      },
+      "ui-tars-1.5-7b": {
+        "ablation": {
+          "overall": {
+            "delta": -0.30833333333333335,
+            "n_pairs": 240,
+            "paired": 0.6333333333333333,
+            "unpaired": 0.9416666666666667
+          },
+          "per_property": {
+            "affordance_state": {
+              "delta": -0.7333333333333334,
+              "n_pairs": 30,
+              "paired": 0.1,
+              "unpaired": 0.8333333333333334
+            },
+            "density_counting": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            },
+            "duplicate_label": {
+              "delta": -0.9666666666666667,
+              "n_pairs": 30,
+              "paired": 0.03333333333333333,
+              "unpaired": 1.0
+            },
+            "focus_state": {
+              "delta": -0.1333333333333333,
+              "n_pairs": 30,
+              "paired": 0.5666666666666667,
+              "unpaired": 0.7
+            },
+            "label_swap": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            },
+            "modal_occlusion": {
+              "delta": -0.6333333333333333,
+              "n_pairs": 30,
+              "paired": 0.36666666666666664,
+              "unpaired": 1.0
+            },
+            "scroll_dependence": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            },
+            "selection_state": {
+              "delta": 0.0,
+              "n_pairs": 30,
+              "paired": 1.0,
+              "unpaired": 1.0
+            }
+          }
+        },
+        "endpoint": "http://127.0.0.1:8000/v1",
+        "guardrails": [
+          "Never assume a primary action is live: re-read its disabled state before clicking, and expect a stale screenshot to be wrong.",
+          "Re-check occlusion after opening a dialog: the same button can be present and unreachable, and a hit test beats a bounding box.",
+          "Disambiguate by container and state, not by label text: duplicate labels are common and the first match is often the dead one.",
+          "Read focus from the accessibility tree or activeElement, not from the focus ring in a screenshot."
+        ],
+        "integrity": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "finish_reasons": {
+            "stop": 480
+          },
+          "latency_ms": {
+            "max": 225,
+            "mean": 203.5,
+            "p50": 202,
+            "p95": 213
+          },
+          "n_predictions": 480,
+          "served_models": [
+            "ui-tars-1.5-7b"
+          ],
+          "unparseable": 0,
+          "unparseable_rate": 0.0
+        },
+        "overall": {
+          "anti_prior": 10,
+          "base_accuracy": 0.9417,
+          "base_ci": [
+            0.9045,
+            0.9649
+          ],
+          "base_correct": 226,
+          "blind_fail": 4,
+          "grounded": 152,
+          "mcnemar_p": 0.0,
+          "n_pairs": 240,
+          "pair_accuracy": 0.6333,
+          "pair_ci": [
+            0.5707,
+            0.6918
+          ],
+          "prior_guess": 74,
+          "twin_accuracy": 0.675,
+          "twin_ci": [
+            0.6134,
+            0.7311
+          ],
+          "twin_correct": 162
+        },
+        "per_property": {
+          "affordance_state": {
+            "anti_prior": 5,
+            "base_accuracy": 0.8333,
+            "base_ci": [
+              0.6644,
+              0.9266
+            ],
+            "base_correct": 25,
+            "blind_fail": 0,
+            "grounded": 3,
+            "mcnemar_p": 0.001514,
+            "n_pairs": 30,
+            "pair_accuracy": 0.1,
+            "pair_ci": [
+              0.0346,
+              0.2562
+            ],
+            "prior_guess": 22,
+            "twin_accuracy": 0.2667,
+            "twin_ci": [
+              0.1418,
+              0.4445
+            ],
+            "twin_correct": 8
+          },
+          "density_counting": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          },
+          "duplicate_label": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 1,
+            "mcnemar_p": 0.0,
+            "n_pairs": 30,
+            "pair_accuracy": 0.0333,
+            "pair_ci": [
+              0.0059,
+              0.1667
+            ],
+            "prior_guess": 29,
+            "twin_accuracy": 0.0333,
+            "twin_ci": [
+              0.0059,
+              0.1667
+            ],
+            "twin_correct": 1
+          },
+          "focus_state": {
+            "anti_prior": 5,
+            "base_accuracy": 0.7,
+            "base_ci": [
+              0.5212,
+              0.8334
+            ],
+            "base_correct": 21,
+            "blind_fail": 4,
+            "grounded": 17,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 0.5667,
+            "pair_ci": [
+              0.392,
+              0.7262
+            ],
+            "prior_guess": 4,
+            "twin_accuracy": 0.7333,
+            "twin_ci": [
+              0.5555,
+              0.8582
+            ],
+            "twin_correct": 22
+          },
+          "label_swap": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          },
+          "modal_occlusion": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 11,
+            "mcnemar_p": 4e-06,
+            "n_pairs": 30,
+            "pair_accuracy": 0.3667,
+            "pair_ci": [
+              0.2187,
+              0.5449
+            ],
+            "prior_guess": 19,
+            "twin_accuracy": 0.3667,
+            "twin_ci": [
+              0.2187,
+              0.5449
+            ],
+            "twin_correct": 11
+          },
+          "scroll_dependence": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          },
+          "selection_state": {
+            "anti_prior": 0,
+            "base_accuracy": 1.0,
+            "base_ci": [
+              0.8865,
+              1.0
+            ],
+            "base_correct": 30,
+            "blind_fail": 0,
+            "grounded": 30,
+            "mcnemar_p": 1.0,
+            "n_pairs": 30,
+            "pair_accuracy": 1.0,
+            "pair_ci": [
+              0.8865,
+              1.0
+            ],
+            "prior_guess": 0,
+            "twin_accuracy": 1.0,
+            "twin_ci": [
+              0.8865,
+              1.0
+            ],
+            "twin_correct": 30
+          }
+        },
+        "sdt": {
+          "criterion": -0.72,
+          "d_prime": 1.661,
+          "false_alarm_rate": 0.456,
+          "hit_rate": 0.94,
+          "n_negative": 90,
+          "n_positive": 90
+        },
+        "served_model": "ui-tars-1.5-7b",
+        "unable": {
+          "affordance_state": 0.0,
+          "density_counting": 0.0,
+          "duplicate_label": 0.0,
+          "focus_state": 0.0,
+          "label_swap": 0.0,
+          "modal_occlusion": 0.0,
+          "scroll_dependence": 0.0,
+          "selection_state": 0.0
+        }
+      }
+    },
+    "paired_comparisons": {
+      "indeed-ui-8b__vs__qwen3-vl-4b-instruct": {
+        "a_only": 7,
+        "b_only": 14,
+        "both": 212,
+        "mcnemar_exact_p": 0.18924713134765625,
+        "neither": 7,
+        "pairs": 240
+      },
+      "indeed-ui-8b__vs__qwen3-vl-8b-instruct": {
+        "a_only": 0,
+        "b_only": 12,
+        "both": 219,
+        "mcnemar_exact_p": 0.00048828125,
+        "neither": 9,
+        "pairs": 240
+      },
+      "indeed-ui-8b__vs__ui-tars-1.5-7b": {
+        "a_only": 69,
+        "b_only": 2,
+        "both": 150,
+        "mcnemar_exact_p": 2.165863246129246e-18,
+        "neither": 19,
+        "pairs": 240
+      },
+      "qwen3-vl-4b-instruct__vs__qwen3-vl-8b-instruct": {
+        "a_only": 6,
+        "b_only": 11,
+        "both": 220,
+        "mcnemar_exact_p": 0.332305908203125,
+        "neither": 3,
+        "pairs": 240
+      },
+      "qwen3-vl-4b-instruct__vs__ui-tars-1.5-7b": {
+        "a_only": 76,
+        "b_only": 2,
+        "both": 150,
+        "mcnemar_exact_p": 2.039496518310745e-20,
+        "neither": 12,
+        "pairs": 240
+      },
+      "qwen3-vl-8b-instruct__vs__ui-tars-1.5-7b": {
+        "a_only": 80,
+        "b_only": 1,
+        "both": 151,
+        "mcnemar_exact_p": 6.782881022934827e-23,
+        "neither": 8,
+        "pairs": 240
+      }
+    },
+    "protocol": {
+      "answer_parser": "twinsight.runner.prompts.parse_answer(answer_type)",
+      "max_tokens": [
+        1024
+      ],
+      "prompt": "twinsight.runner.prompts.build_prompt",
+      "prompt_sha256_by_model": {
+        "indeed-ui-8b": "e9c88e9b302cc77844be4dec946696407b7b7f0001ef37b3f006e21376d88f3c",
+        "qwen3-vl-4b-instruct": "e9c88e9b302cc77844be4dec946696407b7b7f0001ef37b3f006e21376d88f3c",
+        "qwen3-vl-8b-instruct": "e9c88e9b302cc77844be4dec946696407b7b7f0001ef37b3f006e21376d88f3c",
+        "ui-tars-1.5-7b": "e9c88e9b302cc77844be4dec946696407b7b7f0001ef37b3f006e21376d88f3c"
+      },
+      "sampling_seed": 7,
+      "scoring": "twinsight.report.failure_map.score_all (pair accuracy requires both frames correct; Wilson 95% CI; exact McNemar)",
+      "temperature": 0
+    },
+    "run_dir": "/data/paper/twinsight-local"
+  },
+  "experiment": "twinsight-local",
+  "generated_at": "2026-12-30T01:42:31Z",
+  "host": {
+    "cpu_count": 28,
+    "cpu_model": "AMD Ryzen 9 9950X 16-Core Processor",
+    "platform": "Linux-6.18.60-instabox-gpu-x86_64-with-glibc2.41",
+    "python": "3.13.5"
+  },
+  "schema": "savvy.paper_receipt/1"
+}

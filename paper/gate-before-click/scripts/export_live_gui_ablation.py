@@ -201,6 +201,8 @@ def run_summary(repo: Path, run_dir: Path, model_key: str, arm: str) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--results-root", required=True)
+    ap.add_argument("--controls-root", default=None,
+                    help="optional dir of <model>__<arm> protocol-failure controls")
     ap.add_argument("--out", required=True)
     ap.add_argument("--commit", default=None)
     args = ap.parse_args()
@@ -222,6 +224,14 @@ def main() -> int:
         if arm not in runner.ARM_PRESETS:
             raise SystemExit(f"unknown arm {arm!r} in {d.name}")
         runs.setdefault(model_key, {})[arm] = run_summary(repo, d, model_key, arm)
+
+    controls: dict[str, dict] = {}
+    if args.controls_root:
+        croot = Path(args.controls_root).resolve()
+        for d in sorted(p for p in croot.iterdir()
+                        if p.is_dir() and (p / "results.jsonl").exists()):
+            model_key, arm = d.name.split("__", 1)
+            controls.setdefault(model_key, {})[arm] = run_summary(repo, d, model_key, arm)
 
     arms = list(runner.ARM_PRESETS)
     models = sorted(runs)
@@ -285,6 +295,7 @@ def main() -> int:
         "arm_definitions": {k: dict(v) for k, v in runner.ARM_PRESETS.items()},
         "runs": runs,
         "paired": paired,
+        "protocol_controls": controls,
         "checks": checks,
     }
     receipt = {

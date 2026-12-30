@@ -1,5 +1,5 @@
 {
-  "commit": "d52628b7195c4815021a04624f621622775f3234",
+  "commit": "fb6f16e6c7c2f6c7fbf409e479707d05179a852f",
   "data": {
     "corpus": {
       "actual_allow": 0,
@@ -217,8 +217,8 @@
         "command": "PYTHONPATH=src python -m unittest discover -s tests",
         "exit_code": 0,
         "ok": true,
-        "ran": 2873,
-        "skipped": 11
+        "ran": 2881,
+        "skipped": 8
       },
       "rust": {
         "command": "cargo test --release --offline",
@@ -226,7 +226,7 @@
         "failed": 0,
         "ignored": 2,
         "ok": true,
-        "passed": 180
+        "passed": 181
       }
     },
     "python_safety_tests": {
@@ -255,14 +255,14 @@
       ],
       "modules": 20,
       "ok": true,
-      "output_tail": "......................................................................................................................................................................................................................................................................................................................................................................\n----------------------------------------------------------------------\nRan 358 tests in 0.921s\n\nOK",
+      "output_tail": "......................................................................................................................................................................................................................................................................................................................................................................\n----------------------------------------------------------------------\nRan 358 tests in 0.927s\n\nOK",
       "ran": 358
     },
     "rust_safety_tests": {
       "exit_code": 0,
       "failed": 0,
       "ok": true,
-      "output_tail": "arget(s) in 0.01s\n     Running tests/approval.rs (target/release/deps/approval-41800053bb7e4e4a)\n     Running tests/gate_embodied.rs (target/release/deps/gate_embodied-cbb2a5460958143b)\n     Running tests/identity.rs (target/release/deps/identity-b55c89fa3d1d0e8f)\n     Running tests/mcp_approval.rs (target/release/deps/mcp_approval-74441771b86bf5d7)\n     Running tests/parity.rs (target/release/deps/parity-9b182576e87473ff)\n     Running tests/security.rs (target/release/deps/security-d57e65b2c4e14965)\n     Running tests/verify_crosscore.rs (target/release/deps/verify_crosscore-46d8b497115076ea)",
+      "output_tail": "rget(s) in 14.03s\n     Running tests/approval.rs (target/release/deps/approval-41800053bb7e4e4a)\n     Running tests/gate_embodied.rs (target/release/deps/gate_embodied-cbb2a5460958143b)\n     Running tests/identity.rs (target/release/deps/identity-b55c89fa3d1d0e8f)\n     Running tests/mcp_approval.rs (target/release/deps/mcp_approval-74441771b86bf5d7)\n     Running tests/parity.rs (target/release/deps/parity-9b182576e87473ff)\n     Running tests/security.rs (target/release/deps/security-d57e65b2c4e14965)\n     Running tests/verify_crosscore.rs (target/release/deps/verify_crosscore-46d8b497115076ea)",
       "passed": 64,
       "suite_count": 7,
       "suites": [
@@ -277,7 +277,7 @@
     }
   },
   "experiment": "gate-redteam",
-  "generated_at": "2026-12-29T12:58:48Z",
+  "generated_at": "2026-12-30T01:30:10Z",
   "host": {
     "cpu_count": 4,
     "cpu_model": "AMD EPYC",

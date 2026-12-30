@@ -5,7 +5,7 @@
     "cargo build --release --manifest-path rust/Cargo.toml",
     "python paper/gate-before-click/scripts/export_footprint.py --out paper/gate-before-click/receipts/footprint.json"
   ],
-  "commit": "d041ced8dba6cf06d7f3b072d53f4d9aaec92c1e",
+  "commit": "fb6f16e6c7c2f6c7fbf409e479707d05179a852f",
   "data": {
     "installed_target": {
       "bytes": 4571475,
@@ -26,14 +26,14 @@
     "runtime": {
       "method": "peak child RSS from resource.getrusage(RUSAGE_CHILDREN).ru_maxrss in a fresh wrapper process per command; KiB (1024 bytes)",
       "python_task": {
-        "children_peak_rss_kib": 22776,
+        "children_peak_rss_kib": 22680,
         "cmd": "/data/venv/bin/python -c import savvy, savvy.gate, savvy.action_receipts; from savvy.gate import Action, classify; r = classify(Action(kind='click', text='ok')); print(r[1].value)",
         "exit_code": 0,
         "stderr_tail": "",
         "stdout_tail": "allow"
       },
       "rust_doctor": {
-        "children_peak_rss_kib": 11824,
+        "children_peak_rss_kib": 11756,
         "cmd": "/data/savvy/rust/target/release/savvy doctor --format json",
         "exit_code": 0,
         "stderr_tail": "",
@@ -53,11 +53,11 @@
       "bytes": 575475,
       "mib": 0.549,
       "name": "dirgha_savvy-0.2.1-py3-none-any.whl",
-      "sha256": "7ca393535f2ce1b2c6c7284001154e81e885aabd69e3521c4bcf5d2d4302e119"
+      "sha256": "f96d46ef6f38c6f447301734901950d416a7a881c44de69000ae5c8153c76b6f"
     }
   },
   "experiment": "footprint",
-  "generated_at": "2026-12-30T01:21:40Z",
+  "generated_at": "2026-12-30T01:30:17Z",
   "host": {
     "cpu_count": 4,
     "cpu_model": "AMD EPYC",

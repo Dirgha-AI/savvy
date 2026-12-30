@@ -478,6 +478,89 @@ class LoopbackServerTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             render_overlay_html(["not", "a", "dict"])
 
+class VerdictAndTimedConfirmTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = Path(self._tmp.name) / "receipts.jsonl"
+        self.log = ReceiptLog(self.path)
+        self.clock = Clock(1000.0)
+        self.hud = OverlayHud(receipts=self.log, now=self.clock)
+
+    def test_verdict_renders_on_hud(self):
+        self.hud.set_verdict("deny", "rm -rf /tmp/x")
+        state = self.hud.state_dict()
+        self.assertEqual(state["verdict"]["verdict"], "DENY")
+        self.assertEqual(state["verdict"]["action"], "rm -rf /tmp/x")
+        page = self.hud.render_html()
+        self.assertIn('id="policy-verdict"', page)
+        self.assertIn("DENY: rm -rf /tmp/x", page)
+        with self.assertRaises(ValueError):
+            self.hud.set_verdict("maybe")
+
+    def test_timed_approval_sets_expiry_and_renders_it(self):
+        pending = self.hud.request_approval(
+            2, "Send the message?", approval_id="ap-t", timeout_s=15,
+            verdict="REQUIRE_APPROVAL")
+        self.assertEqual(pending.expires_at, 1015.0)
+        self.assertEqual(pending.verdict, "REQUIRE_APPROVAL")
+        state = self.hud.state_dict()
+        self.assertEqual(state["approval"]["expires_at"], 1015.0)
+        self.assertEqual(state["verdict"]["verdict"], "REQUIRE_APPROVAL")
+        self.assertIn("expires at 1015", self.hud.render_html())
+
+    def test_timeout_validation(self):
+        for bad in (0, -1, 601, "15"):
+            with self.assertRaises(ValueError):
+                self.hud.request_approval(1, "x", timeout_s=bad)
+
+    def test_approve_after_expiry_is_denied_and_receipted(self):
+        self.hud.request_approval(2, "Delete file?", approval_id="ap-exp", timeout_s=10)
+        self.clock.t = 1010.0
+        decision = self.hud.approve("ap-exp")
+        self.assertFalse(decision.granted)
+        self.assertEqual(decision.decision, "deny")
+        self.assertEqual(decision.source, "timeout")
+        self.assertEqual(decision.reason, "approval window expired")
+        records = [json.loads(l) for l in self.path.read_text(encoding="utf-8").splitlines() if l.strip()]
+        last = records[-1]
+        self.assertEqual(last["kind"], OVERLAY_RECEIPT_KIND)
+        self.assertFalse(last["payload"]["granted"])
+        self.assertEqual(last["payload"]["source"], "timeout")
+
+    def test_approve_within_window_is_granted(self):
+        self.hud.request_approval(2, "Send?", approval_id="ap-ok", timeout_s=10)
+        self.clock.t = 1009.9
+        decision = self.hud.approve("ap-ok")
+        self.assertTrue(decision.granted)
+        self.assertEqual(decision.source, "human")
+
+    def test_expire_pending_denies_only_expired(self):
+        self.hud.request_approval(1, "A", approval_id="ap-a", timeout_s=5)
+        self.clock.t = 1004.0
+        self.hud.request_approval(2, "B", approval_id="ap-b", timeout_s=60)
+        self.clock.t = 1010.0
+        expired = self.hud.expire_pending()
+        self.assertEqual([d.approval_id for d in expired], ["ap-a"])
+        self.assertEqual(self.hud.state_dict()["pending_count"], 1)
+        self.assertEqual(self.hud.current_approval().approval_id, "ap-b")
+
+
+class PolicyAppScopeTests(unittest.TestCase):
+    def test_scope_check_tightens_and_never_loosens(self):
+        from savvy.app_scope import ScopeRegistry, check_action
+        from savvy.gate import Action, GateDecision, classify
+        clock = Clock(1000.0)
+        reg = ScopeRegistry(now=clock)
+        reg.grant("mail", 300, require_approval=True)
+        action = Action(kind="type", text="hello")
+        _, decision, _ = check_action(action, "mail", reg, classify=classify)
+        self.assertEqual(decision, GateDecision.CONFIRM)
+        clock.t = 2000.0
+        _, decision, reason = check_action(action, "mail", reg, classify=classify)
+        self.assertEqual(decision, GateDecision.BLOCK)
+        self.assertIn("expired", reason)
+
 
 if __name__ == "__main__":
     unittest.main()
