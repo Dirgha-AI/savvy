@@ -26,7 +26,7 @@ import json
 import secrets
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Protocol
 from urllib.parse import urlsplit
@@ -39,6 +39,8 @@ LOOPBACK_HOST = "127.0.0.1"
 MAX_REQUEST_BYTES = 64 * 1024
 APPROVAL_CHOICES = ("approve", "deny")
 OVERLAY_RECEIPT_KIND = "overlay.approval"
+VERDICTS = ("ALLOW", "REQUIRE_APPROVAL", "DENY")
+MAX_APPROVAL_TIMEOUT_S = 600.0
 
 
 def as_rect(value) -> Rect:
@@ -102,6 +104,8 @@ class PendingApproval:
     action_hash: str = ""
     risk: str = ""
     created_at: float = 0.0
+    verdict: str = ""
+    expires_at: float = 0.0
 
     def to_dict(self) -> dict:
         return {
@@ -111,6 +115,8 @@ class PendingApproval:
             "action_hash": self.action_hash,
             "risk": self.risk,
             "created_at": self.created_at,
+            "verdict": self.verdict,
+            "expires_at": self.expires_at,
         }
 
 
@@ -127,6 +133,7 @@ class ApprovalDecision:
     reason: str = ""
     label: str = ""
     action_hash: str = ""
+    receipt_hash: str = ""
 
     def to_dict(self) -> dict:
         return {
@@ -139,6 +146,7 @@ class ApprovalDecision:
             "reason": self.reason,
             "label": self.label,
             "action_hash": self.action_hash,
+            "receipt_hash": self.receipt_hash,
         }
 
 
@@ -255,9 +263,11 @@ class OverlayHud:
         window_id: str = "savvy-overlay",
         window_bounds: Rect | tuple[int, int, int, int] = (0, 0, 360, 120),
         reduced_motion: bool = False,
+        sleep: Callable[[float], None] | None = None,
     ) -> None:
         self.receipts = receipts
         self._now = now or time.time
+        self._sleep = sleep or time.sleep
         self.store: ApprovalStore = store if store is not None else InMemoryApprovalStore(now=self._now)
         self.window = window if window is not None else OverlayWindow(
             window_id=window_id, bounds=as_rect(window_bounds)
@@ -271,6 +281,7 @@ class OverlayHud:
         self._highlight: Rect | None = None
         self._highlight_label = ""
         self._last_decision: ApprovalDecision | None = None
+        self._verdict: dict | None = None
         self._reduced_motion = bool(reduced_motion)
 
     # -- capture exclusion --------------------------------------------------
@@ -309,6 +320,18 @@ class OverlayHud:
         with self._lock:
             self._reduced_motion = bool(enabled)
 
+    def set_verdict(self, verdict: str, action: str = "") -> None:
+        """Render a policy verdict (ALLOW / REQUIRE_APPROVAL / DENY) on the HUD."""
+        name = str(verdict or "").strip().upper()
+        if name not in VERDICTS:
+            raise ValueError(f"verdict must be one of {VERDICTS}, got {verdict!r}")
+        with self._lock:
+            self._verdict = {
+                "verdict": name,
+                "action": str(action or ""),
+                "set_at": float(self._now()),
+            }
+
     # -- approvals ----------------------------------------------------------
 
     def request_approval(
@@ -319,17 +342,46 @@ class OverlayHud:
         approval_id: str | None = None,
         action_hash: str = "",
         risk: str = "",
+        verdict: str = "REQUIRE_APPROVAL",
+        timeout_s: float | None = None,
+        now: float | None = None,
     ) -> PendingApproval:
+        name = str(verdict or "").strip().upper()
+        if name not in VERDICTS:
+            raise ValueError(f"verdict must be one of {VERDICTS}, got {verdict!r}")
+        ts = float(self._now()) if now is None else float(now)
+        expires_at = 0.0
+        if timeout_s is not None:
+            if not isinstance(timeout_s, (int, float)) or not 0 < timeout_s <= MAX_APPROVAL_TIMEOUT_S:
+                raise ValueError(
+                    f"approval timeout must be in (0, {int(MAX_APPROVAL_TIMEOUT_S)}] seconds"
+                )
+            expires_at = ts + float(timeout_s)
         pending = PendingApproval(
             approval_id=approval_id or secrets.token_hex(8),
             step=step,
             label=str(label or ""),
             action_hash=str(action_hash or ""),
             risk=str(risk or ""),
-            created_at=float(self._now()),
+            created_at=ts,
+            verdict=name,
+            expires_at=expires_at,
         )
         self.store.put(pending)
+        with self._lock:
+            self._verdict = {"verdict": name, "action": str(label or ""), "set_at": ts}
         return pending
+
+    def expire_pending(self, now: float | None = None) -> tuple[ApprovalDecision, ...]:
+        """Resolve every approval whose window has elapsed as a timeout deny."""
+        ts = float(self._now()) if now is None else float(now)
+        expired = []
+        for pending in self.store.pending():
+            if pending.expires_at > 0 and ts >= pending.expires_at:
+                resolved = self.decide(pending.approval_id, "deny", source="timeout", timestamp=ts)
+                if resolved is not None:
+                    expired.append(resolved)
+        return tuple(expired)
 
     def pending_approvals(self) -> tuple[PendingApproval, ...]:
         return self.store.pending()
@@ -347,13 +399,23 @@ class OverlayHud:
     ) -> ApprovalDecision | None:
         """Resolve a pending approval and append an ``overlay.approval`` receipt."""
         ts = float(self._now()) if timestamp is None else float(timestamp)
+        pending = self.store.get(approval_id)
+        if pending is not None and pending.expires_at > 0 and ts >= pending.expires_at:
+            decision, source = "deny", "timeout"
         resolved = self.store.resolve(
             approval_id, decision, source=source, timestamp=ts
         )
+        if resolved is not None and pending is not None and pending.expires_at > 0 \
+                and ts >= pending.expires_at and resolved.reason != "approval window expired":
+            resolved = ApprovalDecision(
+                approval_id=resolved.approval_id, step=resolved.step,
+                decision="deny", granted=False, source="timeout",
+                timestamp=resolved.timestamp, reason="approval window expired",
+                label=resolved.label, action_hash=resolved.action_hash,
+            )
         if resolved is None:
             return None
         with self._lock:
-            self._last_decision = resolved
             if self.receipts is not None:
                 payload = {
                     "approval_id": resolved.approval_id,
@@ -366,8 +428,60 @@ class OverlayHud:
                 }
                 if resolved.action_hash:
                     payload["action_hash"] = resolved.action_hash
-                self.receipts.append(OVERLAY_RECEIPT_KIND, payload)
+                record = self.receipts.append(OVERLAY_RECEIPT_KIND, payload)
+                if isinstance(record, dict) and record.get("hash"):
+                    resolved = replace(resolved, receipt_hash=str(record["hash"]))
+            self._last_decision = resolved
+            action = (pending.label if pending is not None else "") or resolved.label
+            self._verdict = {
+                "verdict": "ALLOW" if resolved.granted else "DENY",
+                "action": action,
+                "set_at": ts,
+            }
         return resolved
+
+    def _decision_for(self, approval_id: str) -> ApprovalDecision | None:
+        with self._lock:
+            last = self._last_decision
+        if last is not None and last.approval_id == approval_id:
+            return last
+        for decision in reversed(self.store.decisions()):
+            if decision.approval_id == approval_id:
+                return decision
+        return None
+
+    def wait_for_decision(
+        self,
+        approval_id: str,
+        *,
+        timeout_s: float | None = None,
+        poll_s: float = 0.02,
+    ) -> ApprovalDecision | None:
+        """Block until an approval is answered or its window elapses.
+
+        A window that runs out resolves as a fail-closed timeout deny (never a
+        grant) and appends the same ``overlay.approval`` receipt a human answer
+        would. Returns ``None`` only for an unknown approval id.
+        """
+        pending = self.store.get(approval_id)
+        if pending is None:
+            return self._decision_for(approval_id)
+        start = float(self._now())
+        limit = None if timeout_s is None else float(timeout_s)
+        while True:
+            decision = self._decision_for(approval_id)
+            if decision is not None:
+                return decision
+            now = float(self._now())
+            wait_left = None
+            if limit is not None:
+                wait_left = limit - (now - start)
+            if pending.expires_at > 0:
+                window_left = pending.expires_at - now
+                wait_left = window_left if wait_left is None else min(wait_left, window_left)
+            if wait_left is not None and wait_left <= 0:
+                return self.decide(approval_id, "deny", source="timeout", timestamp=now)
+            self._sleep(poll_s if wait_left is None else min(poll_s, wait_left))
 
     def approve(self, approval_id: str, source: str = "human",
                 timestamp: float | None = None) -> ApprovalDecision | None:
@@ -391,6 +505,7 @@ class OverlayHud:
                     if self._highlight is not None else None
                 ),
                 "approval": pending.to_dict() if pending is not None else None,
+                "verdict": self._verdict,
                 "pending_count": len(self.pending_approvals()),
                 "last_decision": (
                     self._last_decision.to_dict()
@@ -425,14 +540,25 @@ def _highlight_text(state: dict) -> str:
     return f"{text}: {label}" if label else text
 
 
+def _verdict_text(state: dict) -> str:
+    verdict = state.get("verdict")
+    if not isinstance(verdict, dict) or not verdict.get("verdict"):
+        return "No verdict"
+    action = str(verdict.get("action") or "").strip()
+    name = str(verdict.get("verdict"))
+    return f"{name}: {action}" if action else name
+
+
 def _approval_detail(state: dict) -> str:
     approval = state.get("approval")
     if not isinstance(approval, dict):
         return "No pending approval"
     label = str(approval.get("label") or "").strip()
-    if label:
-        return label
-    return f"Step {approval.get('step', '')} requires approval"
+    text = label or f"Step {approval.get('step', '')} requires approval"
+    expires_at = approval.get("expires_at")
+    if isinstance(expires_at, (int, float)) and expires_at > 0:
+        text = f"{text} (expires at {float(expires_at):.0f})"
+    return text
 
 
 _HTML_TEMPLATE = """<!doctype html>
@@ -556,6 +682,7 @@ _HTML_TEMPLATE = """<!doctype html>
     <p id="session-status">__SESSION_STATUS__</p>
     <p id="current-step">__STEP_TEXT__</p>
   </section>
+  <p id="policy-verdict" role="status">__VERDICT_TEXT__</p>
   <span id="highlight-description" class="sr-only">__HIGHLIGHT_TEXT__</span>
   <div id="approval-prompt" role="dialog" aria-modal="true"
        aria-labelledby="approval-title" aria-describedby="approval-detail"
@@ -582,6 +709,7 @@ _HTML_TEMPLATE = """<!doctype html>
   var ctx = canvas.getContext ? canvas.getContext('2d') : null;
   var sessionStatus = document.getElementById('session-status');
   var stepEl = document.getElementById('current-step');
+  var verdictEl = document.getElementById('policy-verdict');
   var highlightDescription = document.getElementById('highlight-description');
   var prompt = document.getElementById('approval-prompt');
   var detail = document.getElementById('approval-detail');
@@ -610,6 +738,22 @@ _HTML_TEMPLATE = """<!doctype html>
     if (!h || typeof h !== 'object') return 'No action highlight';
     var text = 'Target bounds ' + h.x + ',' + h.y + ' ' + h.w + 'x' + h.h;
     return h.label ? (text + ': ' + h.label) : text;
+  }
+
+  function verdictText(state) {
+    var v = state.verdict;
+    if (!v || typeof v !== 'object' || !v.verdict) return 'No verdict';
+    var action = String(v.action || '').trim();
+    return action ? (String(v.verdict) + ': ' + action) : String(v.verdict);
+  }
+
+  function approvalDetail(state) {
+    var a = state.approval;
+    if (!a || typeof a !== 'object') return 'No pending approval';
+    var label = String(a.label || '').trim();
+    var text = label || ('Step ' + a.step + ' requires approval');
+    var expiresAt = Number(a.expires_at || 0);
+    return expiresAt > 0 ? (text + ' (expires at ' + Math.round(expiresAt) + ')') : text;
   }
 
   function drawHighlight(rect, phase) {
@@ -676,14 +820,13 @@ _HTML_TEMPLATE = """<!doctype html>
       'data-reduced-motion', prefersReducedMotion() ? 'true' : 'false');
     if (sessionStatus) sessionStatus.textContent = String(next.session_status || 'idle');
     if (stepEl) stepEl.textContent = stepText(next);
+    if (verdictEl) verdictEl.textContent = verdictText(next);
     if (highlightDescription) highlightDescription.textContent = highlightText(next);
 
     var pending = !!(next.approval && typeof next.approval === 'object');
     if (prompt) prompt.hidden = !pending;
     if (pending) {
-      var label = String(next.approval.label || '').trim();
-      if (detail) detail.textContent = label || (
-        'Step ' + next.approval.step + ' requires approval');
+      if (detail) detail.textContent = approvalDetail(next);
       var id = String(next.approval.approval_id || '');
       if (id !== lastApprovalId) {
         lastApprovalId = id;
@@ -794,6 +937,7 @@ def render_overlay_html(state: dict) -> str:
         .replace("__STEP_TEXT__", html.escape(_step_text(state)))
         .replace("__HIGHLIGHT_TEXT__", html.escape(_highlight_text(state)))
         .replace("__APPROVAL_DETAIL__", html.escape(_approval_detail(state)))
+        .replace("__VERDICT_TEXT__", html.escape(_verdict_text(state)))
         .replace("__APPROVAL_HIDDEN__", "" if pending else " hidden")
         .replace("__REDUCED_ATTR__", "true" if reduced else "false")
         .replace("__STATE_JSON__", state_json)

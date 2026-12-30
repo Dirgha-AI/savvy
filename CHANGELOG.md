@@ -8,6 +8,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Policy-rendered overlay and timed confirm** (`savvy.overlay`):
+  `OverlayHud.set_verdict` renders the exact pending action
+  with its gate verdict (`ALLOW` / `REQUIRE_APPROVAL` / `DENY`,
+  `#policy-verdict`), and `request_approval(..., verdict=, timeout_s=)` opens a
+  bounded human window (max 600 s) shown on the HUD. A no-answer or late answer
+  resolves as a fail-closed timeout deny with an `overlay.approval` receipt
+  (`source=timeout`, `granted=false`, reason `approval window expired`);
+  `wait_for_decision` blocks for the answer and `expire_pending` sweeps elapsed
+  prompts. `NativeLoop` renders the verdict beside the stream path and runs the
+  timed confirm for every `CONFIRM` action when an overlay is configured (grant
+  applies to that step only; overlay errors fall back to the gate's
+  `needs_approval` stop). Tests: `tests/test_overlay.py`,
+  `tests/test_native_loop.py`.
 - **Continuous perception stream** (`savvy.perception_stream`): one background
   `LoopbackFrameSource` polls the focused window (default 4 fps, 1 fps floor),
   diffs frames with the perception block rule and emits only change-gated
