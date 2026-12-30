@@ -188,6 +188,10 @@ def main(argv: list[str] | None = None) -> int:
         from .clipboard_cli import main as clipboard_main
 
         return clipboard_main(args[1:])
+    if args[0] == "memory":
+        from .memory_cli import main as memory_main
+
+        return memory_main(args[1:])
     if args[0] == "evaluate-pair":
         return _cmd_evaluate_pair(args[1:])
     if args[0] in ("local", "code", "verify"):
