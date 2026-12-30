@@ -9,7 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **TOTP one-time code provider (`savvy.totp`).** RFC 6238 / RFC 4226 codes from base32 secrets (SHA-1/256/512, 6-8 digits, 30 s period), constant-time `verify` with +/- skew, redacted `OneTimeCode` repr, and `{{totp:handle}}` placeholder resolution at the dispatch boundary mirroring the static vault syntax. Docs: `docs/totp.md`. Tests: `tests/test_totp.py`.
+<<<<<<< HEAD
+- **Per-OS permission preflight (`savvy.preflight`, `savvy preflight`).** Injectable-probe readiness checks for Windows, macOS and Linux: Accessibility trust and Screen Recording on macOS, display session + AT-SPI/DBus bus + `xdotool`/`ydotool` on Linux, interactive session + profile + PowerShell capture path on Windows. Typed `pass`/`warn`/`fail` checks with fixes, `ready` true only when nothing failed, JSON output. Docs: `docs/preflight.md`. Tests: `tests/test_preflight.py`.
+=======
 - **Durable recurring schedules (`savvy.scheduler`, `savvy schedule`).** Five-field UTC cron parser (lists, ranges, steps, month/weekday names, Vixie day-field OR), fail-closed validation, atomic `0600` schedule store, dry-run-by-default `tick` that only executes through a caller-supplied runner, hash-chained `schedule.fire` receipts (instruction hash + length, never text), and `savvy schedule add|list|remove|tick` CLI. Docs: `docs/schedule.md`. Tests: `tests/test_scheduler.py`.
+>>>>>>> origin/main
 - **Perception and action wire schema behind the gate** (`savvy.protocol`):
   versioned `savvy.perception.v1` payloads (frame metadata only, element table
   with refs/bounds/source/interactable, channels, judge flags, secret
