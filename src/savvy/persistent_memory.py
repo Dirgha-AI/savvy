@@ -14,10 +14,16 @@ forged text digest, tombstone for an unknown note) raises
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
 import time
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -51,6 +57,19 @@ def record_hash(record: dict) -> str:
     """SHA-256 over the record's canonical JSON without its ``hash`` field."""
     body = {key: value for key, value in record.items() if key != "hash"}
     return hashlib.sha256(_canonical(body)).hexdigest()
+
+
+@contextlib.contextmanager
+def _lock(path: Path):
+    """Advisory exclusive lock so concurrent writers chain onto the real tail."""
+    with open(path.with_name(path.name + ".lock"), "a+b") as handle:
+        if fcntl is not None:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if fcntl is not None:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 @dataclass(frozen=True)
@@ -170,6 +189,7 @@ class PersistentMemory:
         self._notes: dict[str, Note] = {}
         self._tombstones: dict[str, MemoryEntry] = {}
         self._next_id = 1
+        self._disk_size = 0
         self._load()
 
     # -- loading ------------------------------------------------------------
@@ -218,22 +238,28 @@ class PersistentMemory:
     def _append(self, kind: str, note_id: str, text: str,
                 tags: tuple[str, ...] = (), reason: str = "") -> MemoryEntry:
         at = float(self._clock())
-        prev = self._entries[-1].hash if self._entries else GENESIS
-        record = {"v": STORE_VERSION, "kind": kind, "note_id": note_id,
-                  "text": text if kind != "tombstone" else "",
-                  "tags": list(tags), "at": at, "reason": reason,
-                  "text_sha256": _digest(text), "prev": prev}
-        record["hash"] = record_hash(record)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with open(self.path, "a", encoding="utf-8") as handle:
-            handle.write(json.dumps(record, sort_keys=True, separators=(",", ":"),
-                                    ensure_ascii=False) + "\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-        try:
-            os.chmod(self.path, 0o600)
-        except OSError:
-            pass
+        with _lock(self.path):
+            if self.path.exists() and self.path.stat().st_size != self._disk_size:
+                self._entries.clear()
+                self._next_id = 1
+                self._load()
+            prev = self._entries[-1].hash if self._entries else GENESIS
+            record = {"v": STORE_VERSION, "kind": kind, "note_id": note_id,
+                      "text": text if kind != "tombstone" else "",
+                      "tags": list(tags), "at": at, "reason": reason,
+                      "text_sha256": _digest(text), "prev": prev}
+            record["hash"] = record_hash(record)
+            with open(self.path, "a", encoding="utf-8") as handle:
+                handle.write(json.dumps(record, sort_keys=True, separators=(",", ":"),
+                                        ensure_ascii=False) + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            try:
+                os.chmod(self.path, 0o600)
+            except OSError:
+                pass
+            self._disk_size = self.path.stat().st_size
         entry = _entry(record, len(self._entries) + 1)
         self._entries.append(entry)
         return entry

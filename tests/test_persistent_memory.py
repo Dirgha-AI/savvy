@@ -71,6 +71,9 @@ class StoreTests(unittest.TestCase):
         ok, message = reloaded.verify()
         self.assertTrue(ok, message)
         self.assertIn("5 records", message)
+        stale = PersistentMemory(self.path, clock=self.tick)
+        stale.remember("Second handle appends after reload")
+        self.assertTrue(verify_store(self.path)[0])
 
     def test_sensitive_and_empty_text_are_refused(self):
         store = self.store()
