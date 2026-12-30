@@ -319,6 +319,7 @@ class AcceptanceFileTests(unittest.TestCase):
 
     def test_shell_script_runs_live_smoke_and_cleans_up(self):
         self.assertIn("scripts/ax_smoke.py\" --live --app TextEdit", self.script)
+        self.assertIn("--depth 4 --max-nodes 200", self.script)
         self.assertIn('--save "$OUT_DIR/ax-dump.json"', self.script)
         self.assertIn("--limit 20", self.script)
         self.assertIn('tell application "TextEdit" to quit saving no',
