@@ -1,0 +1,17 @@
+[
+  {
+    "instruction": "click save",
+    "image_size": [1920, 1080],
+    "bbox": [100, 100, 200, 150],
+    "platform": "gnome",
+    "response": "{\"x\": 150, \"y\": 125}"
+  },
+  {
+    "text": "click open",
+    "width": 1920,
+    "height": 1080,
+    "bbox_abs": [700, 300, 800, 400],
+    "app": "vscode",
+    "raw": "{\"x\": 0.2, \"y\": 0.3}"
+  }
+]

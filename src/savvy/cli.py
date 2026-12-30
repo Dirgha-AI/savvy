@@ -194,6 +194,10 @@ def main(argv: list[str] | None = None) -> int:
         return capture_main(args[1:])
     if args[0] == "evaluate-pair":
         return _cmd_evaluate_pair(args[1:])
+    if args[0] == "grounding-eval":
+        from .grounding_eval import main as grounding_eval_main
+
+        return grounding_eval_main(args[1:])
     if args[0] in ("local", "code", "verify"):
         from . import surface_cli
 
@@ -231,8 +235,9 @@ def main(argv: list[str] | None = None) -> int:
         print("       savvy record verify DIR | video DIR --out FILE [--fps N] [--json]")
         print("       savvy clipboard read|write|notify [--live] [--receipts FILE] [--json]")
         print("       savvy evaluate-pair --pair-id ID --base ANSWER --twin ANSWER [--json]")
+        print("       savvy grounding-eval --dataset FILE [--threshold 0.55] [--json]")
         return 0
-    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, schedule, webhook, audit, clipboard, pool, record, osworld, run, models, parse, instabox, totp, preflight, live-gate, live-browser, desktop-seat, evaluate-pair)")
+    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, schedule, webhook, audit, clipboard, pool, record, osworld, run, models, parse, instabox, totp, preflight, live-gate, live-browser, desktop-seat, evaluate-pair, grounding-eval)")
     return 2
 
 
