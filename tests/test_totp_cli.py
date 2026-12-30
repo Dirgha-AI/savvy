@@ -1,4 +1,5 @@
 """`savvy totp` CLI tests: code generation, verification and fail-closed store checks."""
+import base64
 import contextlib
 import io
 import json
@@ -13,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from savvy import cli, totp_cli  # noqa: E402
 
-SECRET = "JBSWY3DPEHPK3PXP"
+SECRET = base64.b32encode(bytes(range(10))).decode("ascii")
 
 
 class TotpCliTests(unittest.TestCase):
