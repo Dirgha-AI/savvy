@@ -168,6 +168,10 @@ def main(argv: list[str] | None = None) -> int:
         from .osworld_cli import main as osworld_main
 
         return osworld_main(args[1:])
+    if args[0] == "audit":
+        from .audit_cli import main as audit_main
+
+        return audit_main(args[1:])
     if args[0] == "evaluate-pair":
         return _cmd_evaluate_pair(args[1:])
     if args[0] in ("local", "code", "verify"):
@@ -199,9 +203,11 @@ def main(argv: list[str] | None = None) -> int:
         print("       savvy live-browser [--live] [--profile DIR] [--out DIR] [--json]")
         print("       savvy desktop-seat [up|down] [--live] [--id ID] [--out DIR]")
         print("       savvy osworld list --tasks PATH | classify --results DIR [--json]")
+        print("       savvy audit export --receipts FILE [--format bundle|jsonl|cef] [--out FILE]")
+        print("       savvy audit verify BUNDLE [--public-key HEX] | metrics --receipts FILE")
         print("       savvy evaluate-pair --pair-id ID --base ANSWER --twin ANSWER [--json]")
         return 0
-    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, schedule, webhook, osworld, run, models, parse, instabox, preflight, live-gate, live-browser, desktop-seat, evaluate-pair)")
+    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, schedule, webhook, audit, osworld, run, models, parse, instabox, preflight, live-gate, live-browser, desktop-seat, evaluate-pair)")
     return 2
 
 
