@@ -1,15 +1,12 @@
 """Continuous perception stream: event-driven frames and audio tokens.
 
-One background watcher owns capture and feeds the native loop. It polls the
-focused window at a target rate, diffs each capture against the last emitted
-frame with the perception block rule, and emits only when the change exceeds
-``screen_diff_threshold``. Bursts coalesce: at most one pending frame waits for
-the consumer and the newest frame wins. A bounded ring keeps the most recent
-frames and step records so the model sees motion, not a slideshow.
-
-Audio arrives as bounded transcript text (`AudioTokens`) with monotonic
-timestamps and is merged into the prompt context as text; raw audio is never
-stored. A stale stream fails closed in the loop (``stream.stale``).
+A background watcher polls the focused window, diffs each capture against the
+last emitted frame with the perception block rule, and emits only when the
+change exceeds ``screen_diff_threshold``. Bursts coalesce (newest pending frame
+wins). A bounded ring keeps recent frames and step records so the model sees
+motion, not a slideshow. Audio tokens are bounded transcript text with
+monotonic timestamps and no raw audio retention. A stale stream fails closed in
+the loop (``stream.stale``).
 """
 from __future__ import annotations
 
@@ -54,18 +51,12 @@ class FrameEvent:
         }
 
 
-Frame = FrameEvent
-
-
 class FrameSource(Protocol):
     """A perception source the native loop can start, stop and consume."""
 
     def start(self) -> None: ...
-
     def stop(self) -> None: ...
-
     def latest(self) -> FrameEvent | None: ...
-
     def events(self) -> Iterator[FrameEvent]: ...
 
 
@@ -78,28 +69,22 @@ def _observe_once(observer) -> object:
 class LoopbackFrameSource:
     """Poll the focused window, diff frames, emit change-gated events.
 
-    ``observer`` is the existing observation layer (anything with
-    ``observe()`` returning an ``Observation``, or a capture callable). The
-    poll rate is clamped to a floor of 1 fps. A frame is emitted on the first
-    capture and whenever the block diff against the last emitted frame exceeds
-    ``screen_diff_threshold`` blocks (default 0: any change).
+    ``observer`` is the existing observation layer (anything with ``observe()``
+    returning an ``Observation``, or a capture callable). Poll rate is clamped
+    to a 1 fps floor. A frame is emitted on the first capture and whenever the
+    block diff against the last emitted frame exceeds ``screen_diff_threshold``.
     """
 
     def __init__(self, observer=None, *, fps: float = DEFAULT_FPS,
                  screen_diff_threshold: int = 0,
                  ring_size: int = DEFAULT_RING_SIZE,
                  history_size: int = DEFAULT_HISTORY_SIZE,
-                 block: int = DEFAULT_BLOCK,
-                 exclude: tuple = (),
+                 block: int = DEFAULT_BLOCK, exclude: tuple = (),
                  clock: Callable[[], float] | None = None):
-        if int(screen_diff_threshold) < 0:
-            raise ValueError("screen_diff_threshold must be >= 0")
-        if int(ring_size) < 1:
-            raise ValueError("ring_size must be >= 1")
-        if int(history_size) < 1:
-            raise ValueError("history_size must be >= 1")
-        if int(block) < 1:
-            raise ValueError("block must be >= 1")
+        if int(screen_diff_threshold) < 0 or int(ring_size) < 1:
+            raise ValueError("screen_diff_threshold must be >= 0 and ring_size >= 1")
+        if int(history_size) < 1 or int(block) < 1:
+            raise ValueError("history_size and block must be >= 1")
         if observer is None:
             from .observe import Observer
 
@@ -157,16 +142,10 @@ class LoopbackFrameSource:
                     return None
             self._seq += 1
             event = FrameEvent(
-                seq=self._seq,
-                timestamp=float(self._clock()),
-                frame=frame,
-                changed_regions=changed,
-                digest=digest,
-                width=width,
-                height=height,
+                seq=self._seq, timestamp=float(self._clock()), frame=frame,
+                changed_regions=changed, digest=digest, width=width, height=height,
                 elements=tuple(getattr(obs, "elements", ()) or ()),
-                error=getattr(obs, "error", None),
-            )
+                error=getattr(obs, "error", None))
             self._baseline = frame
             self._latest = event
             self._frames.append(event)
@@ -181,8 +160,7 @@ class LoopbackFrameSource:
                 self.poll_once()
             except Exception as exc:
                 self.last_error = type(exc).__name__
-            elapsed = self._clock() - started
-            wait = self.interval - elapsed
+            wait = self.interval - (self._clock() - started)
             if wait > 0:
                 self._stop.wait(wait)
 
@@ -261,24 +239,18 @@ class AudioSegment:
     timestamp: float
     text: str
 
-    def to_dict(self) -> dict:
-        return {"timestamp": self.timestamp, "text": self.text}
-
 
 class AudioTokens:
-    """Bounded transcript segments from the voice lane, merged as prompt text.
+    """Bounded text-only transcript segments from the voice lane.
 
-    Segments are text-only: raw audio buffers passed alongside an event are
-    ignored, and nothing larger than ``max_chars`` total text is kept. The
-    timestamp is monotonic (an earlier timestamp is clamped forward).
+    Raw audio fields or bytes are ignored, total text is capped, and the
+    timestamp is monotonic (an earlier value is clamped forward).
     """
 
     def __init__(self, *, max_segments: int = 8, max_chars: int = 2000,
                  clock: Callable[[], float] | None = None):
-        if int(max_segments) < 1:
-            raise ValueError("max_segments must be >= 1")
-        if int(max_chars) < 1:
-            raise ValueError("max_chars must be >= 1")
+        if int(max_segments) < 1 or int(max_chars) < 1:
+            raise ValueError("max_segments and max_chars must be >= 1")
         self.max_segments = int(max_segments)
         self.max_chars = int(max_chars)
         self._clock = clock if clock is not None else time.monotonic
@@ -287,11 +259,7 @@ class AudioTokens:
         self._lock = threading.Lock()
 
     def add(self, segment, timestamp: float | None = None) -> AudioSegment | None:
-        """Accept a string, ``{"text": ...}`` event or segment object.
-
-        Only the transcript text is kept; an ``audio`` / ``audio_bytes`` /
-        ``pcm`` field on an event is discarded, and raw bytes are refused.
-        """
+        """Accept a string, ``{"text": ...}`` event or segment object."""
         if segment is None or isinstance(segment, (bytes, bytearray, memoryview)):
             return None
         if isinstance(segment, dict):
@@ -304,12 +272,9 @@ class AudioTokens:
             text = segment
         else:
             text = getattr(segment, "text", "")
-        if not isinstance(text, str):
+        if not isinstance(text, str) or not text.strip():
             return None
-        text = text.strip()
-        if not text:
-            return None
-        text = text[: self.max_chars]
+        text = text.strip()[: self.max_chars]
         ts = float(self._clock() if timestamp is None else timestamp)
         with self._lock:
             if ts < self._last_timestamp:
@@ -334,8 +299,7 @@ class AudioTokens:
         segments = self.recent()
         if not segments:
             return ""
-        lines = [f"- [{segment.timestamp:.2f}] {segment.text}" for segment in segments]
-        return "\n".join(lines)
+        return "\n".join(f"- [{s.timestamp:.2f}] {s.text}" for s in segments)
 
     def __len__(self) -> int:
         with self._lock:
