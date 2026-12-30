@@ -156,6 +156,10 @@ def main(argv: list[str] | None = None) -> int:
         from .live_browser import main as live_browser_main
 
         return live_browser_main(args[1:])
+    if args[0] == "live-ci":
+        from .live_ci import main as live_ci_main
+
+        return live_ci_main(args[1:])
     if args[0] == "desktop-seat":
         from .desktop_seat import main as desktop_seat_main
 
@@ -188,10 +192,26 @@ def main(argv: list[str] | None = None) -> int:
         from .clipboard_cli import main as clipboard_main
 
         return clipboard_main(args[1:])
+    if args[0] == "memory":
+        from .memory_cli import main as memory_main
+
+        return memory_main(args[1:])
+    if args[0] == "parse-screen":
+        from .screen_parse import main as parse_screen_main
+
+        return parse_screen_main(args[1:])
+    if args[0] == "bridge":
+        from .bridge_cli import main as bridge_main
+
+        return bridge_main(args[1:])
     if args[0] == "cdp":
         from .cdp_cli import main as cdp_main
 
         return cdp_main(args[1:])
+    if args[0] == "a11y":
+        from .a11y_cli import main as a11y_main
+
+        return a11y_main(args[1:])
     if args[0] == "capture":
         from .screen_cli import main as capture_main
 
@@ -230,6 +250,7 @@ def main(argv: list[str] | None = None) -> int:
         print("       savvy preflight [--json]")
         print("       savvy live-gate [--live] [--out DIR] [--json]")
         print("       savvy live-browser [--live] [--profile DIR] [--out DIR] [--json]")
+        print("       savvy live-ci report --dir DIR [--out FILE] [--json]")
         print("       savvy desktop-seat [up|down] [--live] [--id ID] [--out DIR]")
         print("       savvy osworld list --tasks PATH | classify --results DIR [--json]")
         print("       savvy osworld live --target NAME --tasks PATH [--live] [--json]")
@@ -241,7 +262,7 @@ def main(argv: list[str] | None = None) -> int:
         print("       savvy evaluate-pair --pair-id ID --base ANSWER --twin ANSWER [--json]")
         print("       savvy grounding-eval --dataset FILE [--threshold 0.55] [--json]")
         return 0
-    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, schedule, webhook, audit, clipboard, pool, record, osworld, run, models, parse, instabox, totp, preflight, live-gate, live-browser, desktop-seat, evaluate-pair, grounding-eval)")
+    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, schedule, webhook, audit, clipboard, pool, record, osworld, run, models, parse, instabox, totp, preflight, live-gate, live-browser, live-ci, desktop-seat, evaluate-pair, grounding-eval)")
     return 2
 
 
