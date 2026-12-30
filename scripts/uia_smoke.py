@@ -84,11 +84,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"cannot read dump {args.dump_file}: {exc}", file=sys.stderr)
             return 1
         try:
-            json.loads(raw)
+            parsed = json.loads(raw)
         except json.JSONDecodeError:
-            if not isinstance(_extract_json(raw), (list, dict)):  # banner tolerated
-                print(f"malformed UIA dump {args.dump_file}", file=sys.stderr)
-                return 1
+            parsed = _extract_json(raw)  # tolerate a leading PowerShell banner
+        if not isinstance(parsed, (list, dict)):
+            print(f"malformed UIA dump {args.dump_file}", file=sys.stderr)
+            return 1
 
     elements = parse_dump(raw)
     print(format_report(elements, min(args.limit, MAX_ELEMENTS)))

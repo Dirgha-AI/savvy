@@ -166,28 +166,24 @@ They are not part of the default test suite.
 - Writes `ax-dump.json` and `smoke.txt` to the out directory (default
   `/tmp/savvy-ax-acceptance`). The CI job uploads it as the `ax-live-dump` artifact.
 
-**Windows UIA** (`scripts/windows_uia_acceptance.py [--out DIR] [--no-click] [--timeout N]
-[--depth N] [--seconds N]`):
+**Windows UIA** (`scripts/windows_uia_acceptance.py [--out DIR] [--no-click] [--timeout N] [--depth N] [--seconds N]`):
 
-- Requires Windows with an interactive desktop, `powershell.exe`
-  (`System.Windows.Automation`) and `python`. Run it only on a throwaway runner or host: it
-  moves the real mouse cursor over the fixture window (which is TopMost) to click it.
+- Requires Windows with an interactive desktop, `powershell.exe` (`System.Windows.Automation`)
+  and `python`. Run it only on a throwaway runner: it moves the real cursor over the TopMost fixture window.
 - Starts `scripts/windows_uia_fixture.ps1` (a WinForms window with deterministic labels),
   polls the live UIA tree through `savvy.drivers.uia.dump_text`, verifies the controls wholly
   inside the fixture window's bounds via `parse_dump`/`find`, then clicks "Press Me" through
   `savvy.os_input_win.WindowsSendInput` and waits for the "Button clicked" label.
   `--no-click` stops after observation.
-- Offline smoke for a saved dump (any OS): `python scripts/uia_smoke.py --dump-file
-  uia-dump.json`.
 - Writes `uia-dump.json`, `smoke.txt` and (when clicked) `uia-after-click.json` to the out dir.
+  Offline smoke (any OS): `python scripts/uia_smoke.py --dump-file uia-dump.json`.
 
 **Windows browser** (`scripts/windows_browser_acceptance.py [--out DIR] [--chrome PATH]
 [--headed] [--timeout 20]`):
 
-- Requires Chrome/Chromium (`SAVVY_CHROMIUM`, `--chrome` or a standard install path).
-- Serves a deterministic loopback fixture page, launches Chrome with remote debugging, then
-  uses `CdpTransport` + `savvy.browser_dom.DomDriver` to snapshot, fill the labelled text box
-  with `ada`, click `Press Me` and wait for the status element to read `clicked:ada`.
+- Requires Chrome/Chromium (`SAVVY_CHROMIUM`, `--chrome`, or a standard install path).
+- Serves a deterministic loopback fixture page, launches Chrome with remote debugging, then uses
+  `CdpTransport` + `DomDriver` to snapshot, fill "Savvy name" with `ada`, click and verify `clicked:ada`.
 - Writes `dom-snapshot.json` (after the click wait) and `smoke.txt` to the out directory.
 
 **Evidence locations:**

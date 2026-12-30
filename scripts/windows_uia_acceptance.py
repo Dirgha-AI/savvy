@@ -54,7 +54,7 @@ def _stop_fixture(proc: subprocess.Popen | None) -> None:
 
 def _fixture_elements(elements: list[dict]) -> list[dict]:
     """Elements inside the fixture window's bounds; [] when the window is absent."""
-    window = find(elements, WINDOW_TITLE, role="Window") or find(elements, WINDOW_TITLE)
+    window = find(elements, WINDOW_TITLE, role="Window")
     if window is None:
         return []
     wx, wy, ww, wh = window["bounds"]

@@ -42,6 +42,9 @@ class UiaSmokeTests(unittest.TestCase):
     def test_missing_dump_file_returns_1(self):
         self.assertEqual(uia_smoke.main(["--dump-file", "/nonexistent/d.json"]), 1)
 
+    def test_scalar_json_is_rejected(self):
+        self.assertEqual(self._dump("42"), 1)
+
     def test_malformed_dump_file_returns_1(self):
         self.assertEqual(self._dump("not json at all"), 1)
 
