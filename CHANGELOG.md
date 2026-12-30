@@ -26,6 +26,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `savvy models default` prints the resolved model and source, and
   `SavvyConfig.grounder_model` exposes the setting to library callers.
 
+### Fixed
+- **macOS AX acceptance runner pool and walk budget**: `.github/workflows/acceptance-macos.yml`
+  now runs on the `macos-15-intel` hosted pool by default. The arm64 pool (`macos-latest`)
+  failed to acquire a runner on three consecutive runs on 28 Dec (`job was not acquired by
+  Runner of type hosted`); `workflow_dispatch` accepts `runner: macos-15` to target the arm64
+  pool. `scripts/macos_ax_acceptance.sh` also caps the TextEdit walk at `--depth 4 --max-nodes
+  200`, since the default depth-8 / 800-node walk exceeded 180 s on the Intel runner while
+  depth 4 still yields all 22 elements.
+
 ## [0.2.1] - 2026-12-28
 
 ### Added
