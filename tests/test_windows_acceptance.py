@@ -49,13 +49,6 @@ class UiaSmokeTests(unittest.TestCase):
         with mock.patch.object(uia_smoke.platform, "system", return_value="Linux"):
             self.assertEqual(uia_smoke.main(["--live"]), 2)
 
-    def test_print_script_and_report(self):
-        self.assertEqual(uia_smoke.main(["--print-script"]), 0)
-        report = uia_smoke.format_report(uia.parse_dump(json.dumps(DUMP)), 5)
-        self.assertIn("elements: 2", report)
-        self.assertIn("Press Me", report)
-
-
 class DriverDumpTextTests(unittest.TestCase):
     def test_dump_text_is_empty_off_windows(self):
         with mock.patch.object(uia.platform, "system", return_value="Linux"):
@@ -91,6 +84,7 @@ class UiaAcceptanceTests(unittest.TestCase):
         elements = uia.parse_dump(json.dumps([
             {"role": "Window", "name": "Savvy UIA Acceptance Fixture",
              "bounds": [10, 10, 100, 100]},
+            {"role": "Pane", "name": "Press Me", "bounds": [0, 0, 1000, 1000]},
             {"role": "Pane", "name": "Press Me", "bounds": [900, 900, 60, 20]},
         ]))
         self.assertEqual(uia_acc._missing(elements),

@@ -34,7 +34,7 @@ def _start_fixture(seconds: int) -> subprocess.Popen:
     return subprocess.Popen(
         ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-STA",
          "-WindowStyle", "Hidden", "-File", str(FIXTURE), "-Seconds", str(seconds)],
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
     )
 
 
@@ -62,8 +62,9 @@ def _fixture_elements(elements: list[dict]) -> list[dict]:
         return []
     return [e for e in elements
             if e["bounds"][2] > 0 and e["bounds"][3] > 0
-            and e["bounds"][0] < wx + ww and e["bounds"][0] + e["bounds"][2] > wx
-            and e["bounds"][1] < wy + wh and e["bounds"][1] + e["bounds"][3] > wy]
+            and e["bounds"][0] >= wx and e["bounds"][1] >= wy
+            and e["bounds"][0] + e["bounds"][2] <= wx + ww
+            and e["bounds"][1] + e["bounds"][3] <= wy + wh]
 
 
 def _missing(elements: list[dict]) -> list[str]:
@@ -80,8 +81,8 @@ def _click_button(elements: list[dict]) -> str:
     if not button:
         return "no 'Press Me' control inside the fixture window"
     x, y, w, h = button["bounds"]
-    if w <= 0 or h <= 0:
-        return f"'Press Me' has no clickable bounds: {button['bounds']}"
+    if w <= 0 or h <= 0 or not button.get("enabled") or button.get("offscreen"):
+        return f"'Press Me' is not clickable: {button}"
     try:
         from savvy.os_input_win import load_windows_native
 
@@ -144,6 +145,9 @@ def main(argv: list[str] | None = None) -> int:
                       time.monotonic() + args.timeout, 1.5, state)
         (out_dir / "uia-dump.json").write_text(state["raw"], encoding="utf-8")
         if not found:
+            if proc.poll() is not None:
+                err = (proc.stderr.read() or b"").decode("utf-8", "replace")[:200]
+                return fail(f"fixture exited {proc.returncode}: {err!r}")
             return fail(f"live UIA dump is missing {_missing(state['elements'])} "
                         f"after {args.timeout}s")
         elements = found["elements"]
@@ -164,10 +168,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"step 5/5: PASS click: label is now {CLICKED_TEXT!r}")
 
         summary = "\n".join([
-            f"elements: {len(elements)}",
+            f"elements: {len(state['elements'])}",
             *(f"#{e['ref']} {e['role']} {e['name']!r} bounds={e['bounds']}"
-              for e in elements[:20]),
-            "PASS: live Windows UIA acceptance",
+              for e in state["elements"][:20]),
+            "PASS: live Windows UIA acceptance" if not args.no_click
+            else "PASS: live Windows UIA observation (--no-click)",
         ])
         (out_dir / "smoke.txt").write_text(summary + "\n", encoding="utf-8")
         print(summary.splitlines()[-1])

@@ -146,9 +146,8 @@ def main(argv: list[str] | None = None) -> int:
                 dom = DomDriver(cdp)
                 print(f"step 2/5: navigating to {url}")
                 cdp.call("navigate", {"url": url})
-                elements = _wait_for_snapshot(
-                    dom, lambda els: _find(els, TEXTBOX_NAME, "textbox") is not None,
-                    args.timeout)
+                want = lambda els: _find(els, TEXTBOX_NAME, "textbox") is not None
+                elements = _wait_for_snapshot(dom, want, args.timeout)
                 textbox = _find(elements, TEXTBOX_NAME, "textbox")
                 if textbox is None:
                     return fail("textbox %r not in DOM snapshot" % TEXTBOX_NAME)
@@ -160,9 +159,8 @@ def main(argv: list[str] | None = None) -> int:
                     return fail("button %r not in DOM snapshot" % BUTTON_NAME)
                 print(f"step 4/5: clicking button #{button['ref']}")
                 dom.click(button["ref"])
-                elements = _wait_for_snapshot(
-                    dom, lambda els: any(CLICKED in el["name"] for el in els),
-                    args.timeout)
+                hit = lambda els: any(CLICKED in el["name"] for el in els)
+                elements = _wait_for_snapshot(dom, hit, args.timeout)
                 (out_dir / "dom-snapshot.json").write_text(
                     json.dumps(elements, indent=2), encoding="utf-8")
                 if not any(CLICKED in el["name"] for el in elements):
@@ -177,6 +175,8 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             finally:
                 cdp.close()
+    except Exception as exc:  # CdpError / DomError / launch failure
+        return fail(str(exc))
     finally:
         server.shutdown()
         server.server_close()

@@ -86,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             json.loads(raw)
         except json.JSONDecodeError:
-            if _extract_json(raw) is None:  # parse_dump tolerates a PowerShell banner
+            if not isinstance(_extract_json(raw), (list, dict)):  # banner tolerated
                 print(f"malformed UIA dump {args.dump_file}", file=sys.stderr)
                 return 1
 
