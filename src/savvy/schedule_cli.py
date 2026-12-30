@@ -33,16 +33,10 @@ def _store_path() -> Path:
 
 
 def _schedule_row(schedule: Schedule) -> dict:
-    return {
-        "schedule_id": schedule.schedule_id,
-        "cron": schedule.cron,
-        "instruction": schedule.instruction,
-        "enabled": schedule.enabled,
-        "created_ms": schedule.created_ms,
-        "next_run_ms": schedule.next_run_ms,
-        "last_run_ms": schedule.last_run_ms,
-        "run_count": schedule.run_count,
-    }
+    return {"schedule_id": schedule.schedule_id, "cron": schedule.cron,
+            "instruction": schedule.instruction, "enabled": schedule.enabled,
+            "created_ms": schedule.created_ms, "next_run_ms": schedule.next_run_ms,
+            "last_run_ms": schedule.last_run_ms, "run_count": schedule.run_count}
 
 
 def _cmd_add(args) -> int:

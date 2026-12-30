@@ -16,9 +16,8 @@ Five whitespace-separated fields in UTC: `minute hour day-of-month month day-of-
 
 ## Store and paths
 
-- Store: `$SAVVY_HOME/schedules.json` (default `~/.savvy/schedules.json`), atomic write, mode `0600`.
+- Store: `$SAVVY_HOME/schedules.json` (default `~/.savvy/schedules.json`), atomic write, mode `0600`; a corrupt store fails closed and is never reset.
 - Receipts: `$SAVVY_HOME/receipts/schedules.jsonl` when a `ReceiptLog` is passed; payloads carry the instruction hash and length, never the text.
-- A corrupt store fails closed (`ScheduleStoreError`) and is never silently reset.
 
 ## Library
 
@@ -44,10 +43,8 @@ outcome `error` and the schedule still advances, so a failing task cannot hot-lo
 
 ```bash
 savvy schedule add morning-email "0 9 * * 1-5" --instruction "open mail"
-savvy schedule list
-savvy schedule tick --now 2026-12-30T09:00:00Z --json
-savvy schedule remove morning-email
+savvy schedule list && savvy schedule remove morning-email
+savvy schedule tick --now 2026-12-30T09:00:00Z --json   # always a dry run
 ```
 
-`savvy schedule tick` is always a dry run. Errors print `<code>: <message>` and
-exit 1. `--now` takes epoch milliseconds or ISO 8601 (UTC assumed without offset).
+Errors print `<code>: <message>` and exit 1. `--now` takes epoch milliseconds or ISO 8601 (UTC assumed without offset).

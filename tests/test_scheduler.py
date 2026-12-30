@@ -192,14 +192,12 @@ class CliTests(unittest.TestCase):
     def test_add_list_tick_remove_round_trip(self):
         code, out, _ = self.run_cli("add", "daily", "0 9 * * *", "--instruction", "open mail",
                                     "--now", "2026-12-30T08:00:00Z", "--json")
-        self.assertEqual((code, json.loads(out)["schedule"]["next_run_ms"]),
-                         (0, ms(utc(2026, 12, 30, 9))))
+        self.assertEqual((code, json.loads(out)["schedule"]["next_run_ms"]), (0, ms(utc(2026, 12, 30, 9))))
         code, out, _ = self.run_cli("list", "--json")
         self.assertEqual(len(json.loads(out)["schedules"]), 1)
         code, out, _ = self.run_cli("tick", "--now", "2026-12-30T09:00:00Z", "--json")
         payload = json.loads(out)
-        self.assertEqual((code, payload["dry_run"], payload["due"][0]["schedule_id"]),
-                         (0, True, "daily"))
+        self.assertEqual((code, payload["dry_run"], payload["due"][0]["schedule_id"]), (0, True, "daily"))
         code, out, _ = self.run_cli("remove", "daily", "--json")
         self.assertEqual(json.loads(out)["removed"]["schedule_id"], "daily")
         code, out, _ = self.run_cli("list", "--json")
