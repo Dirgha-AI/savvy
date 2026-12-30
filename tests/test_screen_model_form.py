@@ -1,5 +1,6 @@
 """P-01: gated, lossless full-screen pixels reach the existing model input."""
 import base64
+import hashlib
 import sys
 import tempfile
 from pathlib import Path
@@ -120,9 +121,11 @@ class BackendModelCaptureTests(TestCase):
         def capture(*args, **kwargs):
             calls.append((args, kwargs))
 
-        for form in ("model-form", "text", "invalid", ""):
+        for platform, form in ((None, "unsupported"), ("linux", "model-form"),
+                               ("linux", "text"), ("linux", "invalid"),
+                               ("linux", "")):
             with self.assertRaises(screen.CaptureError):
-                screen.capture_with(2, 2, platform="linux", env={},
+                screen.capture_with(2, 2, platform=platform, env={},
                                     capture_form=form, runner=capture)
         with self.assertRaises(screen.CaptureError):
             screen.capture_with(2, 2, platform="linux", env={
@@ -148,7 +151,8 @@ class BackendModelCaptureTests(TestCase):
 
     def test_observer_keeps_gray_diff_but_sends_png_to_model(self):
         captures = iter((result(gray=b"\x00\x00\x00\x00"),
-                         result(gray=b"\x20\x00\x00\x00")))
+                         result(gray=b"\x20\x00\x00\x00",
+                                png=screen.rgb_to_png(bytes(range(12)), 2, 2))))
         observer = observe.Observer(width=2, height=2, capture=lambda *_: next(captures))
         first = observer.observe(use_uia=False)
         self.assertEqual(observer.last_frame, b"\x00\x00\x00\x00")
@@ -167,11 +171,15 @@ class BackendModelCaptureTests(TestCase):
         image = next(part for part in parts if part["type"] == "image_url")
         prefix, encoded = image["image_url"]["url"].split(",", 1)
         self.assertEqual(prefix, "data:image/png;base64")
-        self.assertEqual(base64.b64decode(encoded), PNG)
-        # The same screen pixels hash the same, while the separate gray source
-        # still detects the changed block; image bytes never enter the trace.
+        self.assertEqual(base64.b64decode(encoded), observer.last_observation.image)
+        self.assertEqual(first.frame_sha256, hashlib.sha256(PNG).hexdigest())
+        self.assertNotEqual(first.frame_sha256, hashlib.sha256(first.frame).hexdigest())
+        # Gray diffing detects the block independently of the distinct PNG;
+        # metadata and transport both reference that actual model image.
         self.assertEqual(observer.last_observation.changed, [(0, 0)])
-        self.assertEqual(observer.last_observation.frame_sha256, first.frame_sha256)
+        self.assertEqual(observer.last_observation.frame_sha256,
+                         hashlib.sha256(observer.last_observation.image).hexdigest())
+        self.assertNotEqual(observer.last_observation.frame_sha256, first.frame_sha256)
 
     def test_observer_never_emits_invalid_png_metadata(self):
         for broken in (result(png=b"not a PNG"), result(png=b""),
@@ -223,6 +231,8 @@ class BackendModelCaptureTests(TestCase):
                       receipts=mock.Mock())._observation_from_event(second)
         self.assertEqual(obs.image, PNG)
         self.assertEqual(obs.frame, second.frame)
+        self.assertEqual(obs.frame_sha256, hashlib.sha256(PNG).hexdigest())
+        self.assertEqual(obs.frame_sha256, hashlib.sha256(obs.image).hexdigest())
         self.assertEqual(obs.frame_sha256, second.digest)
         self.assertNotIn("image", second.to_receipt_dict())
 

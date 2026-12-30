@@ -232,8 +232,10 @@ class Observation:
             "changed_blocks": len(self.changed),
             "capture_form": self.capture_form,
             "image_size": list(self.image_size) if self.image_size else None,
-            "frame_sha256": (hashlib.sha256(self.frame).hexdigest()
-                             if self.frame else ""),
+            "frame_sha256": (
+                hashlib.sha256(self.image).hexdigest()
+                if self.capture_form == "model-form" and self.image is not None
+                else (hashlib.sha256(self.frame).hexdigest() if self.frame else "")),
             "elements": [
                 {
                     "ref": element.ref,

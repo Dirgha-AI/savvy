@@ -617,13 +617,16 @@ class NativeLoop:
     def _observation_from_event(self, event) -> Observation:
         width = int(event.width or getattr(self.observer, "width", 0) or 1280)
         height = int(event.height or getattr(self.observer, "height", 0) or 800)
+        image = getattr(event, "image", None)
+        form = getattr(event, "capture_form", "text")
+        digest = (hashlib.sha256(image).hexdigest()
+                  if form == "model-form" and image else event.digest)
         return Observation(
             frame=event.frame, width=width, height=height,
             changed=list(event.changed_regions),
             elements=list(event.elements or ()), error=event.error,
-            seq=event.seq, frame_sha256=event.digest,
-            image=getattr(event, "image", None),
-            capture_form=getattr(event, "capture_form", "text"),
+            seq=event.seq, frame_sha256=digest,
+            image=image, capture_form=form,
             image_size=getattr(event, "image_size", None),
             captured_at_ms=int(event.timestamp * 1000))
 
