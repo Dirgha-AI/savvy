@@ -17,38 +17,22 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="savvy cdp",
         description="Attach to a Chrome/Chromium started with --remote-debugging-port.")
-    parser.add_argument("--host", default=cdp_live.DEFAULT_HOST)
-    parser.add_argument("--port", type=int, default=cdp_live.DEFAULT_PORT)
-    parser.add_argument("--target-url", help="URL substring of the page to attach to")
-    parser.add_argument("--timeout", type=float, default=10.0)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--host", default=cdp_live.DEFAULT_HOST)
+    common.add_argument("--port", type=int, default=cdp_live.DEFAULT_PORT)
+    common.add_argument("--target-url", help="URL substring of the page to attach to")
+    common.add_argument("--timeout", type=float, default=10.0)
+    common.add_argument("--live", action="store_true",
+                        help="attach to the live endpoint (default: dry run)")
+    common.add_argument("--json", action="store_true", help="print JSON")
     sub = parser.add_subparsers(dest="verb", required=True)
 
-    for name in ("status", "snapshot"):
-        verb = sub.add_parser(name)
-        verb.add_argument("--live", action="store_true",
-                          help="attach to the live endpoint (default: dry run)")
-        verb.add_argument("--json", action="store_true", help="print JSON")
-
-    navigate = sub.add_parser("navigate")
-    navigate.add_argument("url")
-    navigate.add_argument("--live", action="store_true")
-    navigate.add_argument("--json", action="store_true")
-
-    fill = sub.add_parser("fill")
-    fill.add_argument("ref", type=int)
-    fill.add_argument("text")
-    fill.add_argument("--live", action="store_true")
-    fill.add_argument("--json", action="store_true")
-
-    click = sub.add_parser("click")
-    click.add_argument("ref", type=int)
-    click.add_argument("--live", action="store_true")
-    click.add_argument("--json", action="store_true")
-
-    press = sub.add_parser("press")
-    press.add_argument("key")
-    press.add_argument("--live", action="store_true")
-    press.add_argument("--json", action="store_true")
+    extra_args = {"navigate": [("url", str)], "fill": [("ref", int), ("text", str)],
+                  "click": [("ref", int)], "press": [("key", str)]}
+    for name in ("status", "snapshot", "navigate", "fill", "click", "press"):
+        verb = sub.add_parser(name, parents=[common])
+        for flag, kind in extra_args.get(name, []):
+            verb.add_argument(flag, type=kind)
 
     args = parser.parse_args(argv)
     as_json = bool(args.json)

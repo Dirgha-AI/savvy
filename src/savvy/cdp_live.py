@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import json
 import os
+import time
+import urllib.parse
 import urllib.request
 from typing import Any, Callable, Mapping
 
@@ -29,6 +31,13 @@ DEFAULT_PORT = 9222
 CHROME_HINT = (
     "start Chrome with remote debugging, e.g. "
     '"chrome --remote-debugging-port=9222 --user-data-dir=<temp dir>"')
+
+
+def _normalise(url: str) -> str:
+    parts = urllib.parse.urlsplit(url.strip())
+    path = parts.path.rstrip("/") or "/"
+    query = f"?{parts.query}" if parts.query else ""
+    return f"{parts.scheme.lower()}://{parts.netloc.lower()}{path}{query}"
 
 
 class CdpLiveError(RuntimeError):
@@ -124,7 +133,9 @@ class CdpSession:
                  target_url: str | None = None, timeout: float = 10.0,
                  require_live: bool = True, env: Mapping[str, str] | None = None,
                  transport_factory: Callable[[dict], object] | None = None,
-                 opener=None) -> None:
+                 opener=None, poll_timeout: float = 2.0, poll_interval: float = 0.1,
+                 sleep: Callable[[float], None] = time.sleep,
+                 clock: Callable[[], float] = time.monotonic) -> None:
         self.host = str(host)
         self.port = int(port)
         self.target_url = target_url
@@ -133,6 +144,9 @@ class CdpSession:
         self.env = env
         self._opener = opener
         self._factory = transport_factory
+        self.poll_timeout = float(poll_timeout)
+        self.poll_interval = float(poll_interval)
+        self._sleep, self._clock = sleep, clock
         self._transport = None
         self._driver: DomDriver | None = None
         self.info: dict[str, Any] = {}
@@ -158,7 +172,7 @@ class CdpSession:
                 # Attach exactly the target selected above (no second discovery).
                 transport.ws_url = target["ws_url"]
                 transport.page_url = target["url"]
-        except CdpError as exc:
+        except Exception as exc:
             raise CdpLiveError("connect", str(exc)) from exc
         self._transport = transport
         self._driver = DomDriver(transport)
@@ -180,7 +194,7 @@ class CdpSession:
             raise CdpLiveError("snapshot", str(exc)) from exc
 
     def navigate(self, url: str) -> dict:
-        """Navigate, then confirm the page reported success and read back its URL."""
+        """Navigate, require an acknowledged Page.navigate, then poll the page URL."""
         driver = self._require_driver()
         try:
             result = driver.navigate(url)
@@ -191,15 +205,31 @@ class CdpSession:
         error_text = str(result.get("error_text") or result.get("errorText") or "")
         if error_text:
             raise CdpLiveError("navigate", error_text)
-        actual = str(result.get("url", "") or "")
         evaluate = getattr(self._transport, "_evaluate", None)
-        if callable(evaluate):
+        if not callable(evaluate):
+            actual = str(result.get("url", "") or "")
+            if not actual:
+                raise CdpLiveError("navigate", "no URL readback available")
+            self.info["page_url"] = actual
+            return {"ok": True, "url": actual}
+        deadline = self._clock() + self.poll_timeout
+        wanted = _normalise(url)
+        actual, last_error = "", ""
+        while True:
             try:
-                actual = str(evaluate("location.href", "navigate") or actual)
+                actual = str(evaluate("location.href", "navigate") or "")
+                last_error = ""
             except Exception as exc:
-                raise CdpLiveError("navigate", f"readback failed: {exc}") from exc
-        self.info["page_url"] = actual or url
-        return {"ok": True, "url": self.info["page_url"]}
+                actual, last_error = "", f"{type(exc).__name__}: {exc}"
+            if actual and _normalise(actual) == wanted:
+                break
+            if self._clock() >= deadline:
+                detail = last_error or f"page is at {actual!r}"
+                raise CdpLiveError(
+                    "navigate", f"navigation did not settle on {url!r}: {detail}")
+            self._sleep(self.poll_interval)
+        self.info["page_url"] = actual
+        return {"ok": True, "url": actual}
 
     def fill(self, ref: int, text: str) -> dict:
         try:

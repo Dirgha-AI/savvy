@@ -65,6 +65,8 @@ class FakeTransport:
         self.calls.append((method, params))
         if method == "snapshot":
             return self._snapshots[0] if len(self._snapshots) == 1 else self._snapshots.pop(0)
+        if method == "navigate":
+            return {"ok": True, "url": params.get("url", "")}
         return {"ok": True}
 
     def close(self):
@@ -189,6 +191,16 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(ctx.exception.step, "connect")
 
     def test_navigate_failure_and_readback(self):
+        class Clock:
+            def __init__(self):
+                self.t = 0.0
+
+            def __call__(self):
+                return self.t
+
+            def sleep(self, seconds):
+                self.t += seconds
+
         class FailingNavigate:
             def __init__(self, result):
                 self.result = result
@@ -217,21 +229,48 @@ class SessionTests(unittest.TestCase):
             session2.navigate("https://nope.invalid")
         self.assertIn("ERR_NAME_NOT_RESOLVED", str(ctx.exception))
 
-        class ReadingTransport(FailingNavigate):
+        class ReadingTransport:
+            def __init__(self, urls):
+                self.urls = list(urls)
+                self.calls = []
+
             def call(self, method, params):
                 self.calls.append((method, params))
                 return {"ok": True}
 
             def _evaluate(self, expression, method):
-                return "https://example.test/settled"
+                return self.urls.pop(0) if len(self.urls) > 1 else self.urls[0]
 
-        reader = ReadingTransport({"ok": True})
+        clock = Clock()
+        reader = ReadingTransport(["https://old.test/", "https://example.test/next"])
         session3 = CdpSession(env={"SAVVY_LIVE": "1"}, opener=fake_opener,
-                              transport_factory=lambda target: reader)
+                              transport_factory=lambda target: reader,
+                              clock=clock, sleep=clock.sleep)
         session3.connect()
         result = session3.navigate("https://example.test/next")
-        self.assertEqual(result["url"], "https://example.test/settled")
-        self.assertEqual(session3.info["page_url"], "https://example.test/settled")
+        self.assertEqual(result["url"], "https://example.test/next")
+        self.assertEqual(session3.info["page_url"], "https://example.test/next")
+
+        clock2 = Clock()
+        stuck = ReadingTransport(["https://old.test/"])
+        session4 = CdpSession(env={"SAVVY_LIVE": "1"}, opener=fake_opener,
+                              transport_factory=lambda target: stuck, clock=clock2,
+                              sleep=clock2.sleep, poll_timeout=0.5)
+        session4.connect()
+        with self.assertRaises(CdpLiveError) as ctx:
+            session4.navigate("https://example.test/next")
+        self.assertIn("did not settle", str(ctx.exception))
+
+    def test_factory_non_cdp_error_is_wrapped(self):
+        def broken(target):
+            raise RuntimeError("layout exploded")
+
+        session = CdpSession(env={"SAVVY_LIVE": "1"}, opener=fake_opener,
+                             transport_factory=broken)
+        with self.assertRaises(CdpLiveError) as ctx:
+            session.connect()
+        self.assertEqual(ctx.exception.step, "connect")
+        self.assertIn("layout exploded", str(ctx.exception))
 
     def test_reconnect_closes_previous_transport(self):
         transports = []
@@ -323,6 +362,13 @@ class CliTests(unittest.TestCase):
                 code = cdp_cli.main(["status", "--live"])
         self.assertEqual(code, 1)
         self.assertIn("cdp failed", err.getvalue())
+
+    def test_options_work_after_the_subcommand(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = cdp_cli.main(["status", "--port", "9333", "--json"])
+        self.assertEqual(code, 0)
+        self.assertIn("9333", out.getvalue())
 
     def test_cli_dispatch(self):
         from savvy import cli
