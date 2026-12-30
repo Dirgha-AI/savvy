@@ -43,6 +43,8 @@ class CronTests(unittest.TestCase):
         self.assertFalse(matches(expr, utc(2026, 12, 30, 9, 20)))
         self.assertIn(0, parse_cron("0 0 * * 7").weekdays)
         self.assertTrue(matches(parse_cron("0 0 * * 0"), utc(2027, 1, 3, 0, 0)))
+        self.assertEqual(parse_cron("0 0 * * 5-7").weekdays, frozenset({0, 5, 6}))
+        self.assertEqual(parse_cron("0 0 * * mon-sun").weekdays, frozenset({0, 1, 2, 3, 4, 5, 6}))
 
     def test_day_fields_combine_with_or_when_both_restricted(self):
         expr = parse_cron("0 0 1 * 1")

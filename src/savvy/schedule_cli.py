@@ -16,7 +16,9 @@ def _parse_now(raw: str | None) -> int:
         return int(datetime.now(tz=timezone.utc).timestamp() * 1000)
     if raw.lstrip("-").isdigit():
         return int(raw)
-    text = raw[:-1] + "+00:00" if raw.strip().endswith("Z") else raw.strip()
+    text = raw.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
     try:
         moment = datetime.fromisoformat(text)
     except ValueError as exc:

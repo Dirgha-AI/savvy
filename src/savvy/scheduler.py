@@ -38,7 +38,7 @@ _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _MONTH_NAMES = {
     "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
     "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12}
-_DOW_NAMES = {"sun": 0, "mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6}
+_DOW_NAMES = {"sun": 7, "mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6}
 
 
 class ScheduleError(ValueError):
@@ -79,7 +79,7 @@ class CronExpr:
     dow_restricted: bool
 
 
-def _atom(text: str, lo: int, hi: int, names: dict[str, int], sunday_seven: bool) -> int:
+def _atom(text: str, lo: int, hi: int, names: dict[str, int]) -> int:
     raw = text.strip().lower()
     if not raw:
         raise CronError("empty cron value")
@@ -88,8 +88,6 @@ def _atom(text: str, lo: int, hi: int, names: dict[str, int], sunday_seven: bool
     if not raw.isdigit():
         raise CronError(f"invalid cron value: {text!r}")
     value = int(raw)
-    if sunday_seven and value == 7:
-        value = 0
     if value < lo or value > hi:
         raise CronError(f"cron value out of range: {text!r}")
     return value
@@ -115,15 +113,17 @@ def _parse_field(text: str, lo: int, hi: int, *, names: dict[str, int] | None = 
             start, end = lo, hi
         elif "-" in base:
             left, _, right = base.partition("-")
-            start = _atom(left, lo, hi, names or {}, sunday_seven)
-            end = _atom(right, lo, hi, names or {}, sunday_seven)
+            start = _atom(left, lo, hi, names or {})
+            end = _atom(right, lo, hi, names or {})
             if start > end:
                 raise CronError(f"reversed cron range: {part!r}")
         else:
-            start = _atom(base, lo, hi, names or {}, sunday_seven)
+            start = _atom(base, lo, hi, names or {})
             end = hi if step > 1 else start
         for value in range(start, end + 1, step):
             values.add(value)
+    if sunday_seven:
+        values = {0 if value == 7 else value for value in values}
     if not values:
         raise CronError(f"cron field matches nothing: {text!r}")
     return tuple(sorted(values)), restricted
@@ -140,7 +140,7 @@ def parse_cron(expression: str) -> CronExpr:
     days, dom_restricted = _parse_field(fields[2], 1, 31)
     months, _ = _parse_field(fields[3], 1, 12, names=_MONTH_NAMES)
     weekdays, dow_restricted = _parse_field(
-        fields[4], 0, 6, names=_DOW_NAMES, sunday_seven=True
+        fields[4], 0, 7, names=_DOW_NAMES, sunday_seven=True
     )
     return CronExpr(
         expression=" ".join(fields),
@@ -234,7 +234,7 @@ class Schedule:
         if not isinstance(raw, dict):
             raise ScheduleStoreError("schedule row is not an object")
         try:
-            return cls(
+            schedule = cls(
                 schedule_id=validate_schedule_id(raw["schedule_id"]),
                 instruction=str(raw["instruction"]),
                 cron=str(raw["cron"]),
@@ -246,6 +246,13 @@ class Schedule:
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise ScheduleStoreError(f"invalid schedule row: {exc}") from exc
+        try:
+            parse_cron(schedule.cron)
+        except CronError as exc:
+            raise ScheduleStoreError("stored schedule has an invalid cron") from exc
+        if not schedule.instruction.strip() or len(schedule.instruction) > MAX_INSTRUCTION_CHARS:
+            raise ScheduleStoreError("stored schedule has an invalid instruction")
+        return schedule
 
 
 class ScheduleStore:
