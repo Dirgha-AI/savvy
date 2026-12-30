@@ -1,8 +1,10 @@
 """CDP transport tests: frame codec, handshake, discovery, session, dispatch.
 
-No network beyond loopback: a scripted fake Chrome answers ``/json/list`` and
-speaks the WebSocket upgrade on the same port. The fake decodes client frames
-with its own parser, so a masking bug in the client fails the round trip.
+No network beyond loopback by default: a scripted fake Chrome answers
+``/json/version`` + ``/json/list`` and speaks the WebSocket upgrade on the same
+port. The fake decodes client frames with its own parser, so a masking bug in the
+client fails the round trip. ``RealChromiumTransportTests`` additionally runs
+against the real browser only when ``SAVVY_LIVE=1`` and a binary are available.
 """
 import base64
 import json
@@ -29,6 +31,8 @@ from savvy.browser_cdp import (  # noqa: E402
     CdpTransport,
     ChromiumProcess,
     WebSocket,
+    _devtools_ready,
+    _page_target_ready,
     accept_key,
     decode_frame,
     encode_frame,
@@ -159,7 +163,10 @@ class FakeChrome:
             reader = Reader(conn)
             request = reader.read_until(b"\r\n\r\n").decode("latin-1")
             if "upgrade: websocket" not in request.lower():
-                body = json.dumps(self.targets_payload()).encode()
+                payload = ({"Browser": "FakeChrome"}
+                           if request.startswith("GET /json/version ")
+                           else self.targets_payload())
+                body = json.dumps(payload).encode()
                 conn.sendall(
                     b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
                     b"Content-Length: " + str(len(body)).encode()
@@ -959,6 +966,29 @@ class FakeProcess:
 
 
 class ChromiumLaunchTests(unittest.TestCase):
+    def test_default_readiness_waits_for_an_attachable_page(self):
+        server = FakeChrome(targets=[])
+        self.addCleanup(server.stop)
+        self.assertFalse(_page_target_ready(server.port))
+        server.targets = [{"type": "page", "url": "about:blank"}]
+        self.assertFalse(_page_target_ready(server.port))
+        server.targets = None
+        self.assertTrue(_page_target_ready(server.port))
+
+    def test_devtools_readiness_does_not_require_a_target(self):
+        server = FakeChrome(targets=[])
+        self.addCleanup(server.stop)
+        self.assertTrue(_devtools_ready(server.port))
+
+    def test_launch_uses_page_target_readiness_by_default(self):
+        proc = FakeProcess(poll_value=None)
+        with mock.patch("savvy.browser_cdp._page_target_ready", return_value=True) as ready:
+            launched = launch_chromium(
+                binary="/usr/bin/chromium-browser", timeout=1.0,
+                popen=lambda args, **kwargs: proc, sleep=lambda _: None)
+            launched.close()
+        self.assertTrue(ready.called)
+
     def test_find_chromium_prefers_env_override(self):
         with mock.patch.dict(os.environ, {"SAVVY_CHROMIUM": "/custom/chrome"}, clear=False), \
                 mock.patch("savvy.browser_cdp.os.path.isfile",
@@ -1014,6 +1044,66 @@ class ChromiumLaunchTests(unittest.TestCase):
                 launch_chromium(timeout=0.1)
         self.assertEqual(caught.exception.method, "launch")
         self.assertIn("SAVVY_CHROMIUM", str(caught.exception))
+
+
+@unittest.skipUnless(os.environ.get("SAVVY_LIVE") == "1",
+                     "set SAVVY_LIVE=1 to run real Chromium CDP tests")
+class RealChromiumTransportTests(unittest.TestCase):
+    """Opt-in real transport smoke; an explicit request, never ambient input."""
+
+    def test_navigate_fill_press_and_click_read_back(self):
+        from savvy.live_browser import serve_fixture
+
+        binary = find_chromium()
+        if binary is None:
+            self.skipTest("no Chrome/Chromium binary; set SAVVY_CHROMIUM")
+        server, port = serve_fixture()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{port}/fixture.html"
+
+        def named(elements, name, role):
+            return next((element for element in elements
+                         if element.get("name") == name
+                         and element.get("role") == role), None)
+
+        with launch_chromium(binary, timeout=30.0) as proc:
+            transport = CdpTransport(port=proc.port, timeout=15.0)
+            self.addCleanup(transport.close)
+            driver = DomDriver(transport)
+            driver.navigate(url)
+
+            def readback(predicate, description):
+                deadline = time.monotonic() + 15.0
+                elements = []
+                while time.monotonic() < deadline:
+                    elements = driver.snapshot()
+                    if predicate(elements):
+                        return elements
+                    time.sleep(0.1)
+                self.fail(f"timed out waiting for {description}; last DOM: {elements!r}")
+
+            elements = readback(
+                lambda page: named(page, "Savvy name", "textbox") is not None
+                and named(page, "Press Me", "button") is not None,
+                "fixture controls")
+            textbox = named(elements, "Savvy name", "textbox")
+            driver.fill(textbox["ref"], "ada")
+            elements = readback(
+                lambda page: (named(page, "Savvy name", "textbox") or {}).get("value")
+                == "ada", "filled value")
+
+            driver.press("Backspace")
+            elements = readback(
+                lambda page: (named(page, "Savvy name", "textbox") or {}).get("value")
+                == "ad", "Backspace edit")
+            button = named(elements, "Press Me", "button")
+            driver.click(button["ref"])
+            readback(
+                lambda page: any(element.get("role") == "status"
+                                 and (element.get("name") == "clicked:ad"
+                                      or element.get("value") == "clicked:ad")
+                                 for element in page), "clicked status")
 
 
 if __name__ == "__main__":

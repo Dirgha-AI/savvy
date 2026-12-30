@@ -2,7 +2,7 @@
 
 Serves a loopback fixture page, launches Chrome/Chromium with remote debugging,
 works the page through Savvy's stdlib CDP transport and ``DomDriver``
-(navigate, snapshot, fill, click), and requires every state change to read back
+(navigate, snapshot, fill, keypress, click), and requires every state change to read back
 from the live DOM. Checks are ``live_gate`` steps, so they land in the same
 hash-chained receipt log and fail closed on any missing tool, error or absent
 readback. Dry-run by default; ``--live`` runs.
@@ -30,7 +30,8 @@ from .live_gate import FAIL, PASS, Check, _digest, _named, run_gate
 TEXTBOX_NAME = "Savvy name"
 BUTTON_NAME = "Press Me"
 TYPED = "ada"
-CLICKED = f"clicked:{TYPED}"
+PRESSED = TYPED[:-1]
+CLICKED = f"clicked:{PRESSED}"
 POLL_INTERVAL_S = 0.25
 DEFAULT_TIMEOUT_S = 20.0
 
@@ -125,6 +126,7 @@ class LiveBrowser:
             _named("browser_launch", self.launch),
             _named("browser_perceive", self.perceive),
             _named("browser_fill", self.fill),
+            _named("browser_press", self.press),
             _named("browser_click", self.click),
             _named("browser_cleanup", self.close),
         ]
@@ -202,11 +204,33 @@ class LiveBrowser:
         except (TimeoutError, CdpError, DomError) as exc:
             return Check("browser_fill", FAIL, "browser_fill_unverified", str(exc)[:200])
         filled = _find(after, TEXTBOX_NAME, "textbox")
-        if filled is None or TYPED not in str(filled.get("value", "")):
+        if filled is None or filled.get("value") != TYPED:
             return Check("browser_fill", FAIL, "browser_fill_unverified",
                          f"textbox did not read back {TYPED!r}")
         return Check("browser_fill", PASS, "browser_fill_verified",
                      f"textbox read back {TYPED!r}", _digest(after))
+
+    def press(self) -> Check:
+        missing = self._unavailable("browser_press", "browser_press_unverified")
+        if missing is not None:
+            return missing
+        try:
+            # Fill focused this input. Editing it through a real CDP key event,
+            # rather than Runtime.evaluate, exercises the keyboard input path.
+            self._wait(
+                lambda els: (_find(els, TEXTBOX_NAME, "textbox") or {}).get("value")
+                == TYPED,
+                f"the filled fixture value {TYPED!r}")
+            assert self._dom is not None
+            self._dom.press("Backspace")
+            after = self._wait(
+                lambda els: (_find(els, TEXTBOX_NAME, "textbox") or {}).get("value")
+                == PRESSED,
+                f"the edited fixture value {PRESSED!r}")
+        except (TimeoutError, CdpError, DomError) as exc:
+            return Check("browser_press", FAIL, "browser_press_unverified", str(exc)[:200])
+        return Check("browser_press", PASS, "browser_press_verified",
+                     f"Backspace changed the textbox to {PRESSED!r}", _digest(after))
 
     def click(self) -> Check:
         missing = self._unavailable("browser_click", "browser_click_unverified")
@@ -220,8 +244,9 @@ class LiveBrowser:
             assert button is not None
             assert self._dom is not None
             self._dom.click(button["ref"])
-            after = self._wait(lambda els: _has_text(els, CLICKED),
-                               f"the DOM readback {CLICKED!r}")
+            after = self._wait(
+                lambda els: _find(els, CLICKED, "status") is not None,
+                f"the exact status readback {CLICKED!r}")
         except (TimeoutError, CdpError, DomError) as exc:
             return Check("browser_click", FAIL, "browser_click_unverified", str(exc)[:200])
         return Check("browser_click", PASS, "browser_click_verified",

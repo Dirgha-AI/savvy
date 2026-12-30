@@ -37,7 +37,7 @@ Totals (65 rows):
 | CU-18 | Windows screen capture driver | Partial | Partial | `drivers/screen_win.py`; `tests/test_screen_win.py` | PowerShell 5.1 path; not run on Windows CI here |
 | CU-19 | Cross-platform input adapters behind interfaces | Missing | Partial | `input_adapters.py`; `tests/test_input_adapters.py` | Interface + recording fake + injected-backend adapter; no OS backend shipped |
 | CU-20 | Phone drivers (Android ADB, iOS WDA) | Partial | Partial | `drivers/android.py`, `drivers/wda.py`, `phone_session.py`; `tests/test_android.py`, `tests/test_wda.py`, `tests/test_devices.py` | Fixture-tested; no live device check |
-| CU-21 | Browser CDP transport | Partial | Partial | `browser_cdp.py`; `tests/test_browser_cdp.py` | Stdlib WebSocket/CDP; loopback tests, no live browser check |
+| CU-21 | Browser CDP transport | Partial | Partial | `browser_cdp.py`, `live_browser.py`; `tests/test_browser_cdp.py`, `tests/test_live_browser.py`; `.github/workflows/acceptance-cdp.yml` | Loopback protocol tests plus receipted Linux Chromium navigation, fill, keypress, click and readback; other browsers/platforms unverified |
 | CU-22 | Browser DOM driver/device | Partial | Partial | `browser_dom.py`, `browser_device.py`; `tests/test_browser_dom.py`, `tests/test_browser_device.py` | Pluggable transport; fixture-tested |
 | CU-23 | Browser extension bridge (MV3) | Partial | Partial | `browser_extension.py`, `extension/`; `tests/test_browser_extension.py` | Handshake tested; live Chrome not exercised |
 | CU-24 | Terminal executor | Real | Real | `exec_terminal.py`; `tests/test_exec_terminal.py` | Injectable runner; gate + bounded timeout |
@@ -109,7 +109,10 @@ Totals (65 rows):
 
 Live VM/device checks (CU-49) remain the one Missing row: every other row is
 implemented and exercised by deterministic tests, but no CI job drives a real
-VM, desktop, browser or handset. Live-but-unverified rows stay Partial: real OS
-input backends behind `input_adapters` (CU-19), live browser/extension runs
-(CU-21..23), MCP live execution (CU-40), the explicit local-model profile
-(CU-41), the overlay wired live (CU-42), voice weights not bundled (CU-43).
+VM, desktop or handset. The dedicated Linux `acceptance-cdp.yml` job exercises
+a real Chromium browser; that transport check is not a live controller VM or
+device check. Live-but-unverified rows stay Partial: real OS input backends
+behind `input_adapters` (CU-19), browser/extension coverage beyond that Linux
+transport check (CU-21..23), MCP live execution (CU-40), the explicit
+local-model profile (CU-41), the overlay wired live (CU-42), voice weights not
+bundled (CU-43).

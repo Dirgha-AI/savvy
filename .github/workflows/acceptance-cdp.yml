@@ -1,0 +1,69 @@
+name: CDP live acceptance
+
+on:
+  pull_request:
+    paths:
+      - src/savvy/browser_cdp.py
+      - src/savvy/browser_a11y.py
+      - src/savvy/browser_dom.py
+      - src/savvy/live_browser.py
+      - src/savvy/live_gate.py
+      - tests/test_browser_cdp.py
+      - tests/test_browser_dom.py
+      - tests/test_live_browser.py
+      - .github/workflows/acceptance-cdp.yml
+  push:
+    branches: [main]
+    paths:
+      - src/savvy/browser_cdp.py
+      - src/savvy/browser_a11y.py
+      - src/savvy/browser_dom.py
+      - src/savvy/live_browser.py
+      - src/savvy/live_gate.py
+      - tests/test_browser_cdp.py
+      - tests/test_browser_dom.py
+      - tests/test_live_browser.py
+      - .github/workflows/acceptance-cdp.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cdp-live-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cdp:
+    # Only the disposable CI runner gets the explicitly requested real browser.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
+      - name: Select the preinstalled Chrome
+        run: |
+          chrome="$(command -v google-chrome)"
+          test -n "$chrome"
+          "$chrome" --version
+          echo "SAVVY_CHROMIUM=$chrome" >> "$GITHUB_ENV"
+      - name: Run a real CDP keypress and click round trip
+        env:
+          SAVVY_LIVE: '1'
+          PYTHONPATH: src
+        run: python -m unittest tests.test_browser_cdp.RealChromiumTransportTests -v
+      - name: Write receipted live browser evidence
+        env:
+          PYTHONPATH: src
+        run: python -m savvy.live_browser --live --out "$RUNNER_TEMP/cdp-browser"
+      - name: Upload CDP evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cdp-live-evidence
+          path: ${{ runner.temp }}/cdp-browser/
+          if-no-files-found: error

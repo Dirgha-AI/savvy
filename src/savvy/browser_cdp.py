@@ -1124,11 +1124,33 @@ def _free_port() -> int:
 
 
 def _devtools_ready(port: int) -> bool:
+    """Check only the DevTools endpoint (some browsers create a page later)."""
     url = f"http://127.0.0.1:{port}/json/version"
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         with opener.open(url, timeout=0.5) as response:
             return 200 <= getattr(response, "status", 200) < 300
+    except Exception:
+        return False
+
+
+def _page_target_ready(port: int) -> bool:
+    """Chromium is ready when its DevTools endpoint has an attachable page."""
+    if not _devtools_ready(port):
+        return False
+    url = f"http://127.0.0.1:{port}/json/list"
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(url, timeout=0.5) as response:
+            if not 200 <= getattr(response, "status", 200) < 300:
+                return False
+            targets = json.loads(response.read().decode("utf-8"))
+        return isinstance(targets, list) and any(
+            isinstance(target, dict) and target.get("type") == "page"
+            and isinstance(target.get("webSocketDebuggerUrl"), str)
+            and bool(target["webSocketDebuggerUrl"])
+            for target in targets
+        )
     except Exception:
         return False
 
@@ -1261,7 +1283,7 @@ def launch_chromium(binary: str | None = None, *, port: int = 0,
             shutil.rmtree(profile_dir, ignore_errors=True)
         raise CdpError("launch", f"failed to start {binary}: {exc}") from exc
 
-    ready = probe if probe is not None else _devtools_ready
+    ready = probe if probe is not None else _page_target_ready
     deadline = monotonic() + timeout
     while True:
         try:

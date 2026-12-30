@@ -78,8 +78,9 @@ alone before treating a failure as a regression.
   open a microphone or touch a real device. Use fake transports, fake capture sources,
   scripted runners and temp directories.
 - **Live perception is opt-in.** `tests/test_live_perception.py` skips itself unless
-  `SAVVY_LIVE=1` is set on Windows. CI never sets it. Set it only on your own machine when
-  you mean to read the real screen, and clean up any state you create.
+  `SAVVY_LIVE=1` is set on Windows. The ordinary hermetic CI jobs never set it. Set it
+  only on your own machine or a disposable acceptance runner when you mean to read the
+  real screen, and clean up any state you create.
 - **No network.** Never construct real HTTP/SSE/WebSocket transports in unit tests; use
   `FakeTransport`, `FakeAxTransport`, `FakeAtspiTransport`, `FakeDuplexTransport`, or a
   loopback fake server. Browser tests use fakes; the optional CDP/extension tests use
@@ -128,6 +129,7 @@ alone before treating a failure as a regression.
 | `.github/workflows/acceptance-linux.yml` | Headless Linux AT-SPI acceptance with Xvfb, D-Bus and a GTK fixture; uploads the dump and smoke log as the `atspi-live-dump` artifact |
 | `.github/workflows/acceptance-macos.yml` | Live macOS AX acceptance against TextEdit on the Intel runner pool (`macos-15-intel`); uploads the dump and smoke log as the `ax-live-dump` artifact |
 | `.github/workflows/acceptance-windows.yml` | Live Windows UIA acceptance against a WinForms fixture (observe + real SendInput click) and a real Chrome page worked through the CDP transport + `DomDriver`; uploads both dumps and smoke logs as the `windows-live-dump` artifact |
+| `.github/workflows/acceptance-cdp.yml` | Linux real-Chromium CDP acceptance: launch and attach, navigate, fill, real `Backspace` key event, click and DOM readback; runs the receipted live browser command and uploads `cdp-live-evidence` |
 | `.github/workflows/publish-pypi.yml` | Build sdist + wheel, `twine check`, and publish to PyPI through trusted publishing on a GitHub release |
 
 ## Test matrix
@@ -135,11 +137,12 @@ alone before treating a failure as a regression.
 | Platform | Live acceptance (real OS work) | Real work covered | Synthetic / hermetic coverage |
 |---|---|---|---|
 | Linux | `acceptance-linux.yml`: Xvfb + D-Bus + AT-SPI bus + `scripts/gtk_fixture.py` (real GTK window); `scripts/linux_atspi_acceptance.sh` -> `scripts/atspi_smoke.py --live` -> `savvy.drivers.atspi` | Live AT-SPI perception of a real desktop app: root tree, roles, names, bounds and states of a label, text entry, button and check box | `tests/test_drivers_atspi.py`, `tests/test_atspi_smoke.py`, `tests/test_gtk_fixture.py`, `tests/fixtures/a11y/atspi.json` (injected D-Bus payloads, no display) |
+| Linux browser | `acceptance-cdp.yml`: preinstalled headless Chrome, `CdpTransport` + `DomDriver` against a loopback fixture, then `savvy live-browser --live` | Real WebSocket attach, navigation verification, DOM snapshot, fill, `Backspace` keypress, mouse click and state readback; receipt verification and owned-profile cleanup | `tests/test_browser_cdp.py`, `tests/test_browser_dom.py`, `tests/test_live_browser.py` (loopback fake by default; real browser opt-in) |
 | macOS | `acceptance-macos.yml`: TextEdit fixture + System Events (JXA) walk; `scripts/macos_ax_acceptance.sh` -> `scripts/ax_smoke.py --live --app TextEdit` -> `savvy.drivers.ax` | Live AX perception of a real macOS app: app/window, fixture text, element count and parsed AX snapshot | `tests/test_drivers_ax.py`, `tests/test_ax_smoke.py`, `tests/fixtures/a11y/ax.json` (fake AX transports, no Accessibility grant) |
 | Windows | `acceptance-windows.yml`: WinForms fixture + live UI Automation walk (observe, then click "Press Me" through `WindowsSendInput` and read the changed label); Chrome fixture page through `CdpTransport` + `DomDriver` (snapshot -> fill -> click) | Live UIA perception and a real SendInput click with UIA re-read on a Windows desktop; real Chrome page working through the DOM driver | `tests/test_uia.py`, `tests/test_windows_acceptance.py`, `tests/test_browser_cdp.py`, `tests/test_browser_dom.py`, `tests/test_screen_win.py`, `tests/fixtures/a11y/uia.json` (injected dumps, fake CDP servers) |
 | All platforms | — | — | `tests/` unittest suite (unittest on Ubuntu in `ci-fast`; Ubuntu/Windows/macOS in `ci-heavy`), benchmark regression gate, gate/red-team corpora, golden traces, licence and SBOM checks |
 
-**Real vs synthetic:** every test under `tests/` is hermetic (no real screen, input, browser, microphone or device); only the three `acceptance-*.yml` workflows and their `scripts/*_acceptance.*` drivers touch a real OS, and they run on disposable GitHub-hosted runners. The fixture windows and pages are synthetic inputs to the live drivers; the perception, parsing, clicking and verification paths are the shipping code.
+**Real vs synthetic:** tests under `tests/` are hermetic by default; the two real-browser smoke classes skip unless explicitly enabled with `SAVVY_LIVE=1` and an installed Chrome/Chromium. Only the dedicated `acceptance-*.yml` workflows and their `scripts/*_acceptance.*` or live-browser drivers touch a real OS, on disposable GitHub-hosted runners. The fixture windows and pages are synthetic inputs to the live drivers; the perception, parsing, keypress/clicking and verification paths are the shipping code.
 
 ## Acceptance scripts and evidence
 
@@ -186,10 +189,21 @@ They are not part of the default test suite.
   `CdpTransport` + `DomDriver` to snapshot, fill "Savvy name" with `ada`, click and verify `clicked:ada`.
 - Writes `dom-snapshot.json` (after the click wait) and `smoke.txt` to the out directory.
 
+**Real Chromium CDP** (`tests.test_browser_cdp.RealChromiumTransportTests`):
+
+- Opt in locally with `SAVVY_LIVE=1` and Chrome/Chromium installed. Run
+  `PYTHONPATH=src python -m unittest tests.test_browser_cdp.RealChromiumTransportTests -v`.
+  The test covers navigation, fill, `Backspace`, click and DOM readback through the actual
+  stdlib WebSocket transport; the default test run still uses loopback fakes only.
+- `acceptance-cdp.yml` runs the same test on Linux, then
+  `python -m savvy.live_browser --live --out "$RUNNER_TEMP/cdp-browser"` to exercise the
+  receipted launch/perceive/fill/press/click/cleanup path. It uploads `cdp-live-evidence`
+  (`report.json` + `receipts.jsonl`). See [live-browser.md](live-browser.md) for details.
+
 **Evidence locations:**
 
-- Acceptance dumps and smoke logs live in the workflow run artifacts (`atspi-live-dump`,
-  `ax-live-dump`, `windows-live-dump`), not in the repository.
+- Acceptance dumps, smoke logs and browser receipts live in the workflow run artifacts (`atspi-live-dump`,
+  `ax-live-dump`, `windows-live-dump`, `cdp-live-evidence`), not in the repository.
 - Model and evaluation receipts live in `modal/receipts/`; reported numbers with sources
   and caveats live in [benchmarks.md](benchmarks.md).
 - Release `doctor` logs and checksums live in the build output under `dist/` and are

@@ -48,12 +48,14 @@ class FakeProc:
 class FakeBrowserTransport:
     """Duck-typed CdpTransport for DomDriver over the fixture page."""
 
-    def __init__(self, *, fill_works=True, click_works=True, present=True):
+    def __init__(self, *, fill_works=True, click_works=True, press_works=True, present=True):
         self.fill_works = fill_works
         self.click_works = click_works
+        self.press_works = press_works
         self.present = present
         self.value = ""
         self.clicked = False
+        self.stale_click_readback = False
         self.calls: list[tuple[str, dict]] = []
 
     def call(self, method, params=None):
@@ -67,6 +69,10 @@ class FakeBrowserTransport:
             if self.fill_works:
                 self.value = str(params.get("text", ""))
             return {"ok": True}
+        if method == "press":
+            if self.press_works and params.get("key") == "Backspace":
+                self.value = self.value[:-1]
+            return {"ok": True}
         if method == "click":
             if self.click_works:
                 self.clicked = True
@@ -76,7 +82,8 @@ class FakeBrowserTransport:
     def _elements(self):
         if not self.present:
             return []
-        status = ("clicked:" + self.value) if self.clicked else "idle"
+        status = (("clicked:ada" if self.stale_click_readback else "clicked:" + self.value)
+                  if self.clicked else "idle")
         return [
             {"role": "heading", "name": "Savvy Browser Acceptance Fixture", "value": ""},
             {"role": "textbox", "name": live_browser.TEXTBOX_NAME, "value": self.value},
@@ -122,19 +129,22 @@ class LiveBrowserGateTests(unittest.TestCase):
             report = live_gate.run_gate("browser", s.steps(), receipts_path=receipts)
             self.assertTrue(report.passed)
             for name in ("browser_launch", "browser_perceive", "browser_fill",
-                         "browser_click", "browser_cleanup", "receipts"):
+                         "browser_press", "browser_click", "browser_cleanup", "receipts"):
                 self.assertEqual(by_name(report, name).status, live_gate.PASS, name)
             self.assertEqual(by_name(report, "browser_fill").code,
                              "browser_fill_verified")
+            self.assertEqual(by_name(report, "browser_press").code,
+                             "browser_press_verified")
             self.assertEqual(by_name(report, "browser_click").code,
                              "browser_click_verified")
             for name in ("browser_launch", "browser_perceive", "browser_fill",
-                         "browser_click"):
+                         "browser_press", "browser_click"):
                 self.assertEqual(len(by_name(report, name).evidence), 64, name)
             ok, message = verify(receipts)
             self.assertTrue(ok, message)
             self.assertTrue(proc.closed and server.shut and server.closed)
-            self.assertEqual(transport.value, "ada")
+            self.assertEqual(transport.value, "ad")
+            self.assertIn(("press", {"key": "Backspace"}), transport.calls)
 
     def test_fail_closed_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -143,6 +153,8 @@ class LiveBrowserGateTests(unittest.TestCase):
                  lambda: session(finder=lambda: None)),
                 ("fill_broken", "browser_fill", "browser_fill_unverified",
                  lambda: session(FakeBrowserTransport(fill_works=False))),
+                ("press_broken", "browser_press", "browser_press_unverified",
+                 lambda: session(FakeBrowserTransport(press_works=False))),
                 ("click_broken", "browser_click", "browser_click_unverified",
                  lambda: session(FakeBrowserTransport(click_works=False))),
                 ("no_controls", "browser_perceive", "dom_perception_failed",
@@ -174,6 +186,18 @@ class LiveBrowserGateTests(unittest.TestCase):
             self.assertFalse(report.passed)
             self.assertEqual(by_name(report, "browser_cleanup").code,
                              "browser_cleanup_failed")
+
+    def test_click_rejects_a_stale_substring_readback(self):
+        transport = FakeBrowserTransport()
+        transport.stale_click_readback = True
+        s, *_ = session(transport)
+        report = live_gate.run_gate("browser", s.steps())
+        # The keyboard readback passed, but clicked:ada is not the exact new
+        # clicked:ad status. A substring match would falsely accept it.
+        self.assertEqual(by_name(report, "browser_press").status, live_gate.PASS)
+        self.assertEqual(by_name(report, "browser_click").status, live_gate.FAIL)
+        self.assertEqual(by_name(report, "browser_click").code,
+                         "browser_click_unverified")
 
     def test_tampered_receipts_fail_the_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -274,7 +298,7 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             steps = live_gate.steps_for("plan9", Path(tmp), browser=True)
             self.assertEqual([s.__name__ for s in steps], [
-                "browser_launch", "browser_perceive", "browser_fill",
+                "browser_launch", "browser_perceive", "browser_fill", "browser_press",
                 "browser_click", "browser_cleanup"])
             self.assertEqual(live_gate.steps_for("plan9", Path(tmp)), [])
 
