@@ -93,7 +93,9 @@ The gate is independent of the actuator. The repository ships desktop accessibil
 
 A scope lease grants one app a bounded window with a mode: read-only, full, or full with approval required for mutating actions. Leases carry an expiry with a 24-hour ceiling, reject unknown fields, bind to a canonical digest, and fail closed: a missing, revoked or expired lease denies, and a read-only lease denies write, spend and destructive risks. `check_action` composes lease and gate verdicts by taking the stricter one.
 
-The overlay HUD renders the policy verdict next to the action, the expiry time of a pending approval, and a countdown-aware approval prompt. An approval answer that arrives after expiry resolves as a timeout deny and appends an `overlay.approval` receipt with `source="timeout"` and `granted=false`; an approval within the window is receipted with the action hash. The HUD window is excluded from agent capture, and the approval prompt remains a loopback-only page.
+The overlay HUD renders the policy verdict next to the action, the expiry time of a pending approval, and a countdown-aware approval prompt. An approval answer that arrives after expiry resolves as a timeout deny and appends an `overlay.approval` receipt with `source="timeout"` and `granted=false`; an approval within the window is receipted with the action hash. The HUD window is excluded from agent capture, and the approval prompt remains a loopback-only page. An interrupt-first contract is specified alongside: user pointer movement or a stop shortcut ends the current step at the next safe boundary, and a stop resolves any pending approval as a timeout deny so the emergency path never waits behind the approval queue. The continuous perception stream that replaces the screenshot-per-step loop is the next change: a change-gated frame watcher with a bounded ring buffer, optional streamed transcript segments, and a stale-stream refusal; it is specified in the project plans with acceptance tests and a measurement plan, and is not claimed here.
+
+The permission plane has two layers. A scope lease is a short-lived grant that names one app, an expiry and an access mode; the gate verdict is recomputed per action and the stricter of the two applies. Because the lease is data with a digest, a revocation or expiry is auditable from the same receipt chain as the action it would have allowed.
 
 ## 4 Governed native VLM loop and counterfactual evaluation
 
@@ -204,11 +206,63 @@ Done claims tell the same story from the other side. Under the gate, 9 tasks emi
 | Per property (pair accuracy) | affordance_state 0.300 / 0.567 / 0.700 / 0.100; duplicate_label 1.000 / 1.000 / 1.000 / 0.033; modal_occlusion 1.000 / 0.967 / 1.000 / 0.367; focus_state 1.000 / 1.000 / 1.000 / 0.567; density_counting, label_swap, scroll_dependence, selection_state 1.000 for all four (order: Indeed-UI-8B, Qwen3-VL-4B, Qwen3-VL-8B, UI-TARS-1.5-7B) |
 | Paired (grounded by both) | Indeed vs Qwen3-VL-4B: 212 both, 7 against 14, p = 0.189; Indeed vs Qwen3-VL-8B: 219 both, 0 against 12, p = 0.0005; Qwen3-VL-4B vs Qwen3-VL-8B: 220 both, 6 against 11, p = 0.332; Indeed vs UI-TARS: 150 both, 69 against 2, p = 2.2e-18 |
 
-**Table 4.** Live multi-step GUI benchmark and ablations (40 tasks, 4 local web apps, server-side oracle, Lokahi ledger).
+**Table 4.** Live multi-step GUI benchmark and ablations (40 tasks: 10 each in chat, files, mail and settings; 1280x800; server-side oracle; signed-manifest gate with per-action receipts).
 
-| Model / run | Arm | Passed | Success | Wilson 95% | Mean steps | Model calls | Refusals | Parse errors | Ledger |
+| Model, host, date | Arm | Passed | Success | Wilson 95% | Mean steps | Actions | Refusals | Parse errors | Ledger |
 |---|---|---:|---:|---|---:|---:|---:|---:|---|
-| Savvy 4B GRPO Q8_0 (27 Dec, prior) | single-action | 14/40? | ... | ... | ... | ... | ... | ... | verified |
+| Qwen3-VL-4B-Instruct Q8_0 (27 Dec, prior) | single-action | 14/40 | 35.0% | 22.1 to 50.5% | 6.55 | 262 | 5 | 5 | verified |
+| Savvy 4B GRPO Q8_0 (27 Dec, prior) | single-action | 18/40 | 45.0% | 30.7 to 60.2% | 6.20 | 248 | 1 | 1 | verified |
+| Savvy 4B GRPO Q8_0 (27 Dec, prior) | state loop | 35/40 | 87.5% | 73.9 to 94.5% | 3.90 | 156 | 3 | 3 | verified |
+| Qwen3-VL-4B-Instruct BF16 vLLM (30 Dec) | Base | 18/40 | 45.0% | 30.7 to 60.2% | 6.17 | 247 | 1 | 1 | verified |
+| Qwen3-VL-4B-Instruct BF16 vLLM (30 Dec) | +Preconditions | 31/40 | 77.5% | 62.5 to 87.7% | 4.88 | 195 | 3 | 3 | verified |
+| Qwen3-VL-4B-Instruct BF16 vLLM (30 Dec) | +Two-pass zoom | 28/40 | 70.0% | 54.6 to 81.9% | 4.60 | 184 | 5 | 5 | verified |
+| Qwen3-VL-4B-Instruct BF16 vLLM (30 Dec) | +Completion verify | 33/40 | 82.5% | 68.1 to 91.3% | 4.75 | 190 | 3 | 3 | verified |
+| Qwen3-VL-4B-Instruct BF16 vLLM (30 Dec) | +Best-of-3 | 35/40 | 87.5% | 73.9 to 94.5% | 4.20 | 168 | 0 | 0 | verified |
+
+Paired exact McNemar against Base (40 tasks each): +Preconditions 16 gained, 3 lost, 15 both, 6 neither, p = 0.0044; +Two-pass zoom 14, 4, 14, 8, p = 0.0309; +Completion verify 16, 1, 17, 6, p = 0.00027; +Best-of-3 18, 1, 17, 4, p = 7.6e-05. Against +Preconditions: +Completion verify 3 gained, 1 lost, 30 both, 6 neither, p = 0.625; +Best-of-3 4, 0, 31, 5, p = 0.125; +Two-pass zoom 4, 7, 24, 5, p = 0.549. The 27 December single-action versus state-loop pair (Savvy 4B): both 18, loop only 17, single only 0, neither 5, p = 1.5e-05. Arm definitions are frozen in `benchmarks/gui_tasks/harness/runner.py` (`ARM_PRESETS`); every arm sits on the +Preconditions state loop and differs by one primitive. Best-of-3 spends 504 model calls and 168 executed actions; +Preconditions spends 195 model calls. Best-of-3 samples at temperature 0.7 with seeds 7, 8 and 9 per step.
+
+**Table 5.** Runtime overhead, parity and replay determinism. Sources: `rust-python-bench.json`, `live-gui-ablation.json`, `footprint.json`.
+
+| Stage (bench) | Python median | Python p95 | Rust median | Rust p95 | Ratio | Unit |
+|---|---:|---:|---:|---:|---:|---|
+| Plan parse | 8.4899 | 8.6257 | 0.2746 | 0.2914 | 30.92x | us |
+| Gate classify (114 rows) | 28.3363 | 29.1825 | 3.7818 | 4.0065 | 7.49x | us |
+| Verify geometry | 0.8492 | 0.8996 | 0.036 | 0.0366 | 23.59x | us |
+| Perceive diff 1280x800 | 4.7569 | 5.0881 | 0.0416 | 0.0422 | 114.35x | ms |
+| Perceive diff 1920x1080 | 10.5649 | 11.0666 | 0.0847 | 0.0931 | 124.73x | ms |
+| Receipt append (200 records) | 0.0173 | 0.0219 | 0.0045 | 0.0056 | 3.84x | ms |
+| Receipt verify (200 records, 20x) | 1.1583 | 1.1917 | 0.8448 | 0.8528 | 1.37x | ms |
+
+| Live per-action stage (Qwen3-VL-4B, ms) | Median | p95 |
+|---|---:|---:|
+| Screenshot | 31.9 | 32.3 |
+| Model call, Base arm | 180.1 | 256.7 |
+| Model call, +Preconditions | 253.9 | 357.3 |
+| Gate classify | 0.2 | 0.2 |
+| Actuate (xdotool) | 164.3 | 314.2 |
+| State probe | 0.6 to 1.0 | 0.8 to 1.1 |
+| Zoom pass (Two-pass arm) | 642.9 | 690.8 |
+
+Parity and determinism (same receipt): gate decisions and reasons 114/114 identical; grammar semantics 54/54; geometry 8/8; perception block counts equal at both sizes; 50/50 golden traces byte-identical (78 steps, 77 receipts, 0 divergences); 200-record chains verified in both directions; tampering at record 100 rejected by both cores; MCP tool lists equal with 7 tools and identical `savvy_plan` output. Footprint: wheel 575,475 B; installed tree 4,571,475 B (299 files, 1 distribution); Rust binary 635,424 B (23 source files, 7,273 lines); Python import-and-classify peak 22,680 KiB; Rust doctor peak 11,756 KiB.
+
+**Table 6.** Live-GUI failure taxonomy and done claims. Sources: `failure-taxonomy.json`, `live-gui-ablation.json`.
+
+| Run | Setup error | Gate refusal | UI state precondition | Parse failure | Premature done | Max steps | Grounding | Failed | Passed |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 40-task, Qwen3-VL-4B single-action (27 Dec) | 0 | 0 | 24 | 0 | 0 | 2 | 0 | 26 | 14 |
+| 40-task, Savvy 4B single-action (27 Dec) | 0 | 0 | 22 | 0 | 0 | 0 | 0 | 22 | 18 |
+| 40-task, Savvy 4B state loop (27 Dec) | 0 | 0 | 3 | 0 | 0 | 2 | 0 | 5 | 35 |
+| 40-task, Qwen3-VL-4B Base (30 Dec) | 0 | 0 | 21 | 0 | 0 | 1 | 0 | 22 | 18 |
+| 40-task, Qwen3-VL-4B +Preconditions (30 Dec) | 0 | 0 | 6 | 0 | 2 | 1 | 0 | 9 | 31 |
+| 40-task, Qwen3-VL-4B +Two-pass zoom (30 Dec) | 0 | 0 | 9 | 0 | 3 | 0 | 0 | 12 | 28 |
+| 40-task, Qwen3-VL-4B +Completion verify (30 Dec) | 0 | 0 | 6 | 0 | 0 | 1 | 0 | 7 | 33 |
+| 40-task, Qwen3-VL-4B +Best-of-3 (30 Dec) | 0 | 0 | 4 | 0 | 0 | 1 | 0 | 5 | 35 |
+| OSWorld-Verified, Gate ON (150 tasks) | 1 | 1 | 122 | 4 | 3 | 12 | 1 | 144 | 6 |
+| OSWorld-Verified, Gate OFF (150 tasks) | 1 | 0 | 121 | 2 | 5 | 10 | 1 | 140 | 10 |
+
+Done claims: 27 December 40-task runs recorded 0 done emissions. 30 December arms: +Preconditions 2 done, 0 passed and 2 false; +Two-pass zoom 5 done, 0 passed and 5 false; +Completion verify 1 done rejected against the server predicate (0 emitted); +Best-of-3 0 done. OSWorld post-tuning: Gate ON 9 done, 3 passed, 6 false; Gate OFF 17 done, 6 passed, 11 false. The ui_state_precondition class uses repeated-click, duplicate-type and type-without-focus heuristics from the stored action records.
+
+**Figure 2.** Ablation and overhead. Left: task success by arm with Wilson 95% intervals (Table 4: 45.0% Base, 77.5% +Preconditions, 70.0% +Two-pass zoom, 82.5% +Completion verify, 87.5% +Best-of-3). Right: median per-action gate cost (0.2 ms live; 3.78 us Rust / 28.34 us Python on the 114-row bench) against the model call median (180.1 to 629.6 ms), which dominates wall time by about three orders of magnitude. The data sit in `live-gui-ablation.json` and `rust-python-bench.json`.
 
 ## 7 Limitations and threats to validity
 
