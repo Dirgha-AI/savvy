@@ -27,9 +27,9 @@ def main(argv: Sequence[str] | None = None, *, env: Mapping[str, str] | None = N
     parser.add_argument("--height", type=int)
     parser.add_argument("--display", help="destination display id (moves are display-relative)")
     parser.add_argument("--no-clamp", action="store_true", help="do not clamp an in-display destination")
-    parser.add_argument("--approval-id", help="gate ticket for an action that requires confirmation")
+    parser.add_argument("--approval-id", help="unsupported: opaque ids are always refused")
     parser.add_argument("--receipts", type=Path, help="hash-only window.action receipt log")
-    args = parser.parse_args(list(argv))
+    args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))
     try:
         from .receipts import ReceiptLog
         receipts = ReceiptLog(args.receipts) if args.receipts else None

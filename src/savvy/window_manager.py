@@ -12,11 +12,13 @@ window titles never enter a receipt.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
 from .display_topology import DisplayTopology, TopologyError
+from .approval import Approval, ApprovalAuthority
 from .gate import Action, GateDecision, classify
 from .perception import Rect
 from .receipts import ReceiptLog
@@ -217,6 +219,28 @@ def _window_from_row(item: Any, topology: DisplayTopology, here: int) -> WindowI
     )
 
 
+def window_approval_action(manager: WindowManager, action: str, target: str,
+                            bounds: Rect | None = None) -> Action:
+    """Host helper: bind human approval to the same canonical action/geometry.
+
+    This observes only; it never authorizes or dispatches an operation.
+    """
+    if not isinstance(manager, WindowManager):
+        raise WindowError("a WindowManager is required")
+    window = manager.resolve(target)
+    after = window.bounds if bounds is None else bounds
+    if not isinstance(after, Rect):
+        raise WindowError("approval bounds must be a Rect")
+    return Action(kind=WINDOW_KIND, target=window.window_id,
+                  text=f"{action} {window.app} " + approval_geometry(
+                      after, manager._display_for(after) or window.display_id))
+
+
+def approval_geometry(bounds: Rect, display_id: str | None) -> str:
+    return json.dumps({"bounds": _rect_dict(bounds), "display_id": display_id},
+                      sort_keys=True, separators=(",", ":"))
+
+
 class WindowManager:
     """List, resolve and act on windows through the gate, dry-run by default."""
 
@@ -230,6 +254,7 @@ class WindowManager:
         live_reason: str = "no window dispatcher configured; dry-run plan only",
         env: Mapping[str, str] | None = None,
         live_runner: Callable[[Sequence[str]], Any] | None = None,
+        approval_authority: ApprovalAuthority | None = None,
     ) -> None:
         if not isinstance(topology, DisplayTopology):
             raise WindowError("topology must be a DisplayTopology")
@@ -245,9 +270,13 @@ class WindowManager:
             raise WindowError("lister must be callable")
         if dispatcher is not None and not callable(dispatcher):
             raise WindowError("dispatcher must be callable")
+        if approval_authority is not None and not isinstance(
+                approval_authority, ApprovalAuthority):
+            raise WindowError("approval_authority must be the host ApprovalAuthority")
         self.topology = topology
         self.lister = lister
         self.dispatcher = dispatcher
+        self.approval_authority = approval_authority
         self.receipts = receipts
         self.live_reason = live_reason
 
@@ -297,16 +326,21 @@ class WindowManager:
         raise WindowNotFound(f"no window matches {needle!r}")
 
     # -- actions -------------------------------------------------------------
-    def focus(self, target: str, *, approval_id: str | None = None) -> WindowPlan:
+    def focus(self, target: str, *, approval_id: str | None = None,
+              approval: Approval | None = None) -> WindowPlan:
         window = self.resolve(target)
-        return self._run("focus", window, window.bounds, approval_id=approval_id)
+        return self._run("focus", window, window.bounds, approval_id=approval_id,
+                         approval=approval)
 
-    def minimize(self, target: str, *, approval_id: str | None = None) -> WindowPlan:
+    def minimize(self, target: str, *, approval_id: str | None = None,
+                 approval: Approval | None = None) -> WindowPlan:
         window = self.resolve(target)
-        return self._run("minimize", window, window.bounds, approval_id=approval_id)
+        return self._run("minimize", window, window.bounds, approval_id=approval_id,
+                         approval=approval)
 
     def move(self, target: str, x: int, y: int, *, display_id: str | None = None,
-             clamp: bool = True, approval_id: str | None = None) -> WindowPlan:
+             clamp: bool = True, approval_id: str | None = None,
+             approval: Approval | None = None) -> WindowPlan:
         window = self.resolve(target)
         _int(x, "x")
         _int(y, "y")
@@ -325,11 +359,11 @@ class WindowManager:
             is not None
         ):
             rect = self._clamp(rect, display_id)
-        return self._run("move", window, rect, approval_id=approval_id)
+        return self._run("move", window, rect, approval_id=approval_id, approval=approval)
 
     def resize(self, target: str, width: int, height: int, *,
                display_id: str | None = None, clamp: bool = True,
-               approval_id: str | None = None) -> WindowPlan:
+               approval_id: str | None = None, approval: Approval | None = None) -> WindowPlan:
         window = self.resolve(target)
         _int(width, "width", allow_negative=False)
         _int(height, "height", allow_negative=False)
@@ -339,7 +373,7 @@ class WindowManager:
         if clamp:
             target_display = display_id or window.display_id
             rect = self._clamp(rect, target_display)
-        return self._run("resize", window, rect, approval_id=approval_id)
+        return self._run("resize", window, rect, approval_id=approval_id, approval=approval)
 
     def _clamp(self, rect: Rect, display_id: str | None) -> Rect:
         if display_id is not None:
@@ -359,9 +393,18 @@ class WindowManager:
         return Rect(x, y, w, h)
 
     def _run(self, action: str, window: WindowInfo, after: Rect, *,
-             approval_id: str | None) -> WindowPlan:
+             approval_id: str | None, approval: Approval | None = None) -> WindowPlan:
+        display_id = self._display_for(after)
+        if display_id is None and action in {"focus", "minimize"}:
+            display_id = window.display_id
+        if approval_id is not None:
+            if not isinstance(approval_id, str) or approval is not None:
+                raise WindowError("pass one host-issued Approval token, not an opaque id")
+        elif approval is not None and not isinstance(approval, Approval):
+            raise WindowError("approval must be a host-issued Approval token")
         decision_action = Action(kind=WINDOW_KIND, target=window.window_id,
-                                 text=f"{action} {window.app}".strip())
+                                 text=f"{action} {window.app} "
+                                      + approval_geometry(after, display_id))
         risk, decision, reason = classify(decision_action)
         before = _rect_dict(window.bounds)
         after_dict = _rect_dict(after)
@@ -374,31 +417,52 @@ class WindowManager:
                 before=before, after=after_dict, decision=decision.value,
                 status="blocked", reason=reason))
             raise WindowActionDenied(f"gate blocked window {action}: {reason}")
-        elif decision is GateDecision.CONFIRM and not (
-                isinstance(approval_id, str) and approval_id.strip()):
+        elif approval_id is not None:
+            # Opaque strings are explicitly not authority. Keep the old CLI
+            # spelling as a visibly unsupported input, never as a bypass.
+            status = "refused"
+            detail = "opaque approval ids are not accepted; a host Approval token is required"
+        elif decision is GateDecision.CONFIRM and not self._approval_granted(
+                decision_action, approval):
             status = "needs_approval"
+            detail = f"{reason}; an action-bound host approval is required"
         elif self.dispatcher is None:
             status = "planned"
             detail = self.live_reason
+        elif (action in {"move", "resize"} and display_id is None
+              and getattr(self.dispatcher, "requires_readback_verification", False)):
+            status = "refused"
+            detail = "target display is unknown or ambiguous; no dispatch"
         else:
             status, detail = self._dispatch(WindowRequest(
                 action=action, window_id=window.window_id, bounds=after,
-                display_id=self._display_for(after) or window.display_id))
+                display_id=display_id))
         plan = WindowPlan(
             action=action, window_id=window.window_id,
             title_sha256=window.title_sha256,
-            display_id=self._display_for(after) or (
-                window.display_id if action in {"focus", "minimize"} else None
-            ),
+            display_id=display_id,
             before=before, after=after_dict, decision=decision.value,
             status=status, reason=detail)
         self._receipt(plan)
         return plan
 
-    def _display_for(self, rect: Rect) -> str | None:
+    def _approval_granted(self, action: Action, approval: Approval | None) -> bool:
+        """Verify and consume one host-issued, action-bound Approval token."""
+        if (not isinstance(self.approval_authority, ApprovalAuthority)
+                or not isinstance(approval, Approval)):
+            return False
         try:
-            return self.topology.display_for_rect(rect).display_id
-        except TopologyError:
+            return self.approval_authority.consume(action, approval) is True
+        except Exception:
+            return False
+
+    def _display_for(self, rect: Rect) -> str | None:
+        if rect.w <= 0 or rect.h <= 0:
+            return None
+        try:
+            return self.topology.display_for_point(
+                rect.x + rect.w // 2, rect.y + rect.h // 2).display_id
+        except AttributeError:
             return None
 
     def _dispatch(self, request: WindowRequest) -> tuple[str, str]:
@@ -411,12 +475,20 @@ class WindowManager:
             raw_ok = outcome.get("ok")
             if not isinstance(raw_ok, bool):
                 return "refused", "dispatcher outcome ok must be a bool"
+            requires_readback = getattr(
+                self.dispatcher, "requires_readback_verification", False
+            ) is True
+            if requires_readback and outcome.get("readback") != "verified":
+                return "refused", "native dispatcher did not verify post-action readback"
             ok = raw_ok
             detail = str(outcome.get("detail", ""))[:200]
         elif outcome is False or outcome is None:
             # Returning nothing is not evidence that a physical mutation ran.
             ok, detail = False, "dispatcher did not acknowledge execution"
-        elif outcome is True:
+        elif outcome is True and not getattr(
+                self.dispatcher, "requires_readback_verification", False):
+            # A host-injected dispatcher is an explicit trust boundary. Native
+            # providers must return verified readback, not a bare ack.
             ok, detail = True, "dispatched"
         else:
             ok, detail = False, f"dispatcher returned {type(outcome).__name__}"

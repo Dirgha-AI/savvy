@@ -12,6 +12,7 @@ same native id still exists and a fresh observation verifies its state.
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import platform
@@ -20,6 +21,7 @@ import subprocess
 from typing import Any, Callable, Mapping, Sequence
 
 from .display_topology import DisplayTopology, detect_topology
+from .perception import Rect
 from .window_manager import WindowError, WindowManager, WindowProviderError, WindowRequest, _int
 
 MAX_COMMAND_OUTPUT = 1_000_000
@@ -76,14 +78,14 @@ class _LinuxBackend:
     def _focused_id(self) -> str | None:
         text = self._run(("xprop", "-root", "_NET_ACTIVE_WINDOW"))
         match = re.search(r"window id\s*#\s*(0x[0-9a-fA-F]+)", text)
-        return match.group(1).lower() if match else None
+        return self._native_id(match.group(1)) if match else None
 
     def _window_metadata(self, window_id: str) -> tuple[bool, bool, str | None]:
         text = self._run(("xprop", "-id", self._native_id(window_id),
                           "_NET_WM_STATE", "_NET_WM_DISPLAY"))
         minimized = "_NET_WM_STATE_HIDDEN" in text
         visible = not minimized
-        match = re.search(r"_NET_WM_DISPLAY(?:\(DEVICE\))?\s*=\s*\"([^\"\\r\\n]+)\"", text)
+        match = re.search(r'_NET_WM_DISPLAY(?:\(DEVICE\))?\s*=\s*"([^"\r\n]+)"', text)
         return visible, minimized, match.group(1) if match else None
 
     def snapshots(self) -> list[dict[str, Any]]:
@@ -91,8 +93,8 @@ class _LinuxBackend:
         output = self._run(("wmctrl", "-lGx"))
         windows: list[dict[str, Any]] = []
         for line in output.splitlines():
-            fields = line.split(None, 7)
-            if len(fields) < 7 or not _HEX_ID.fullmatch(fields[0]):
+            fields = line.split(None, 8)
+            if len(fields) < 8 or not _HEX_ID.fullmatch(fields[0]):
                 raise NativeWindowError("wmctrl returned malformed window geometry")
             window_id = fields[0].lower()
             try:
@@ -115,9 +117,10 @@ class _LinuxBackend:
             else:
                 display_id = None
             row = {
-                "id": window_id, "title": fields[7] if len(fields) == 8 else "",
-                "app": fields[6], "bounds": [x, y, width, height],
-                "visible": visible, "minimized": minimized, "focused": window_id == focused,
+                "id": window_id, "title": fields[8] if len(fields) == 9 else "",
+                "app": fields[7], "bounds": [x, y, width, height],
+                "visible": visible, "minimized": minimized,
+                "focused": focused is not None and self._native_id(window_id) == focused,
             }
             if display_id is not None:
                 row["display_id"] = display_id
@@ -170,7 +173,8 @@ if ($Action -eq 'list') {
   $active = [SavvyWindowNative]::GetForegroundWindow()
   $callback = [SavvyWindowNative+EnumProc]{
     param($window, $data)
-    if (-not [SavvyWindowNative]::IsWindowVisible($window)) { return $true }
+    if (-not [SavvyWindowNative]::IsWindowVisible($window) -and
+        -not [SavvyWindowNative]::IsIconic($window)) { return $true }
     $rect = [SavvyWindowNative+RECT]::new()
     if (-not [SavvyWindowNative]::GetWindowRect($window, [ref]$rect)) { return $true }
     $length = [SavvyWindowNative]::GetWindowTextLength($window)
@@ -213,10 +217,32 @@ class _WindowsBackend:
         self.topology = topology
 
     def _run(self, operation: str, *args: str) -> str:
+        # -Command does not provide reliable positional binding for a param()
+        # block from native argv. Encode a fixed, validated script instead.
+        # The id and every coordinate are integers, not caller-supplied code.
+        if operation not in {"list", *_WINDOW_ACTIONS}:
+            raise NativeWindowError("unsupported native Windows operation")
         if operation == "list":
-            args = ("0", "0", "0", "0", "0")
-        argv = ("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", _WINDOWS_SCRIPT,
-                operation, *args)
+            window_id = "0"
+            geometry = [0, 0, 0, 0]
+        else:
+            if len(args) != 5:
+                raise NativeWindowError("invalid native Windows argument count")
+            geometry = [_int(int(value, 10), f"native {name}")
+                        for name, value in zip(("x", "y", "width", "height"), args[1:])]
+            if operation != "list" and (geometry[2] <= 0 or geometry[3] <= 0):
+                raise NativeWindowError("native window dimensions must be positive")
+            window_id = self._native_id(args[0])
+        metadata = {"operation": operation, "id": window_id, "geometry": geometry}
+        prefix = (
+            f"# SAVVY {json.dumps(metadata, separators=(',', ':'))}\n"
+            f"$Action = '{operation}'\n$Id = '{window_id}'\n"
+            + "".join(f"${name} = {value}\n"
+                      for name, value in zip(("X", "Y", "W", "H"), geometry))
+        )
+        script = prefix + _WINDOWS_SCRIPT.split("\n", 1)[1]
+        encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+        argv = ("powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded)
         result = self.runner(argv)
         if hasattr(result, "returncode"):
             if result.returncode != 0:
@@ -344,6 +370,8 @@ class _MacOSBackend(_WindowsBackend):
 class NativeWindowDispatcher:
     """Callable adapter for WindowManager; never constructs a live default."""
 
+    requires_readback_verification = True
+
     def __init__(self, topology: DisplayTopology, *, env: Mapping[str, str] | None = None,
                  system: str | None = None,
                  runner: Callable[[Sequence[str]], Any] = run_native_command) -> None:
@@ -374,9 +402,42 @@ class NativeWindowDispatcher:
     def __call__(self, request: WindowRequest) -> Mapping[str, Any]:
         if not isinstance(request, WindowRequest) or request.action not in _WINDOW_ACTIONS:
             return {"ok": False, "detail": "invalid native window request"}
+        if request.action in {"move", "resize"} and request.display_id is None:
+            return {"ok": False, "detail": "native move/resize requires a canonical display"}
         try:
+            if not isinstance(request.bounds, Rect):
+                raise NativeWindowError("native request bounds must be a Rect")
+            for name in ("x", "y", "w", "h"):
+                _int(getattr(request.bounds, name), name, allow_negative=name in {"x", "y"})
+            if request.bounds.w <= 0 or request.bounds.h <= 0:
+                raise NativeWindowError("native request geometry must be positive")
+            if request.display_id is not None:
+                self.topology.get(request.display_id)
             before = self._by_id(request.window_id)
-            self.backend.dispatch(request)
+            original = before.bounds
+            x, y = request.bounds.x, request.bounds.y
+            width, height = request.bounds.w, request.bounds.h
+            if request.action == "move":
+                width, height = original.w, original.h
+            elif request.action == "resize":
+                x, y = original.x, original.y
+            target_display = before.display_id
+            if request.action in {"move", "resize"}:
+                if request.display_id is None:
+                    raise NativeWindowError("move/resize requires a canonical target display")
+                display = self.topology.get(request.display_id)
+                center = (x + width // 2, y + height // 2)
+                if not display.contains(*center):
+                    raise NativeWindowError("target geometry is outside its declared display")
+                if any(item.display_id != display.display_id
+                       for item in self.topology.displays if item.contains(*center)):
+                    raise NativeWindowError("target geometry is ambiguous between displays")
+                target_display = display.display_id
+            elif target_display is not None:
+                self.topology.get(target_display)
+            native_request = WindowRequest(request.action, request.window_id,
+                                           Rect(x, y, width, height), target_display)
+            self.backend.dispatch(native_request)
             after = self._by_id(request.window_id)
             if after.title != before.title or after.app != before.app:
                 raise NativeWindowError("native window identity changed during dispatch")
@@ -387,12 +448,14 @@ class NativeWindowDispatcher:
             elif request.action == "move":
                 verified = (after.bounds.x, after.bounds.y) == (request.bounds.x, request.bounds.y)
             else:
-                verified = (after.bounds.w, after.bounds.h) == (request.bounds.w, request.bounds.h)
-            if after.display_id != request.display_id:
+                verified = (after.bounds.w, after.bounds.h) == (native_request.bounds.w,
+                                                                native_request.bounds.h)
+            if after.display_id != target_display:
                 raise NativeWindowError("post-action display does not match the validated target display")
             if not verified:
                 raise NativeWindowError("post-action observation did not confirm the requested state")
-            return {"ok": True, "detail": f"verified {request.action}",
+            return {"ok": True, "readback": "verified",
+                    "detail": f"verified {request.action}",
                     "display_id": after.display_id, "bounds": dict(
                         x=after.bounds.x, y=after.bounds.y, w=after.bounds.w, h=after.bounds.h)}
         except Exception as exc:
@@ -403,12 +466,14 @@ class NativeWindowDispatcher:
 def live_window_manager(*, topology: DisplayTopology | None = None,
                         receipts=None, env: Mapping[str, str] | None = None,
                         system: str | None = None,
-                        runner: Callable[[Sequence[str]], Any] = run_native_command) -> WindowManager:
+                        runner: Callable[[Sequence[str]], Any] = run_native_command,
+                        approval_authority=None) -> WindowManager:
     """Build a gated, hash-receipting operator path after explicit opt-in.
 
     Observation and mutation have distinct switches. With only SAVVY_LIVE=1
     operations are still dry-run plans. No environment variable disables the
-    safety gate; confirmation-required operators still need an approval id.
+    safety gate; confirmation requires an ApprovalAuthority that consumes a
+    host-issued token bound to the exact action and geometry.
     """
     environ = os.environ if env is None else env
     if str(environ.get("SAVVY_LIVE", "")).strip() != "1":
@@ -437,4 +502,4 @@ def live_window_manager(*, topology: DisplayTopology | None = None,
         lister = dispatch.list_windows
         reason = "native dispatch enabled"
     return WindowManager(topology, lister, dispatcher=dispatch, receipts=receipts,
-                         live_reason=reason)
+                         approval_authority=approval_authority, live_reason=reason)

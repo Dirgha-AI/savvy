@@ -1,6 +1,7 @@
 """Native window actions: gated, argv-only, readback-verified, no real desktop."""
 from __future__ import annotations
 
+import base64
 import json
 import subprocess
 import sys
@@ -12,10 +13,13 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from savvy.window_cli import main  # noqa: E402
+import savvy.window_cli as window_cli  # noqa: E402
+from savvy.approval import ApprovalAuthority  # noqa: E402
 from savvy.display_topology import Display, DisplayTopology  # noqa: E402
 from savvy.native_window import (  # noqa: E402
-    NativeWindowDispatcher, NativeWindowError, live_window_manager, run_native_command,
+    NativeWindowDispatcher, NativeWindowError, run_native_command,
 )
+from savvy.native_window import live_window_manager as new_live_window_manager  # noqa: E402
 from savvy.perception import Rect  # noqa: E402
 from savvy.receipts import ReceiptLog, verify  # noqa: E402
 from savvy.window_manager import (  # noqa: E402
@@ -33,6 +37,22 @@ def topology():
     ))
 
 
+def windows_arguments(argv):
+    """Decode the tested command's self-checking, non-secret JSON header."""
+    script = base64.b64decode(argv[-1]).decode("utf-16-le")
+    prefix = next(line for line in script.splitlines() if line.startswith("# SAVVY "))
+    data = json.loads(prefix.removeprefix("# SAVVY "))
+    return data["operation"], [data["id"], *(str(v) for v in data["geometry"])]
+
+
+def live_window_manager(env=None, *, check=None, topology=None, system=None, runner=None,
+                        receipts=None, approval_authority=None):
+    return new_live_window_manager(topology=topology, receipts=receipts, env=env,
+                                  system=system, runner=runner,
+                                  approval_authority=approval_authority or ApprovalAuthority(
+                                      b"native-window-test-secret"))
+
+
 class Host:
     """Small stateful script for a native adapter; no OS calls are made."""
 
@@ -48,17 +68,26 @@ class Host:
         self.calls = []
 
     def dispatch(self, argv):
-        operation = argv[-6] if self.system != "Linux" else argv[-1]
         if self.system == "Linux":
+            operation = argv[-1]
+        elif self.system == "Windows":
+            operation, _ = windows_arguments(argv)
+        else:
+            operation = argv[-6]
+        if self.system != "Linux":
+            if self.system == "Windows":
+                _, fields_with_id = windows_arguments(argv)
+                fields = fields_with_id[1:]
+            else:
+                fields = argv[-4:]
+            action = operation
+        else:
             action = {"-a": "focus", "-b": "minimize"}.get(argv[-2])
             if argv[-2] == "-e":
                 fields = argv[-1].split(",")
                 action = "move" if fields[1] != "-1" else "resize"
             else:
                 fields = None
-        else:
-            action = operation
-            fields = argv[-4:]
         if not self.verify:
             return action
         if action == "focus":
@@ -107,7 +136,10 @@ class Host:
                 return f"0x01000003  0 {x} {y} {width} {height} editor.host example {self.snapshot['title']}\n"
             self.dispatch(argv)
             return ""
-        operation, arguments = argv[-6], argv[-5:]
+        if self.system == "Windows":
+            operation, arguments = windows_arguments(argv)
+        else:
+            operation, arguments = argv[-6], argv[-5:]
         if operation == "list":
             return json.dumps([self.native_snapshot(*self.snapshot["bounds"])])
         self.dispatch(argv)
@@ -129,12 +161,23 @@ class NativeDispatcherTests(unittest.TestCase):
         with self.assertRaises(WindowError):
             NativeWindowDispatcher(topology(), env=LIVE, system="Plan9", runner=host)
 
+    def test_native_move_refuses_off_display_target_before_mutation(self):
+        host = Host()
+        manager = live_window_manager(env=EXECUTE, topology=topology(), system="Linux", runner=host)
+        before = len(host.calls)
+        plan = manager.move("0x01000003", 100000, 100000, clamp=False)
+        self.assertEqual(plan.status, "refused")
+        self.assertFalse(any(call[:2] == ("wmctrl", "-i") for call in host.calls))
+
     def test_all_four_actions_execute_then_verify_with_hash_only_receipt(self):
         host = Host()
         with tempfile.TemporaryDirectory() as tmp:
             log = ReceiptLog(Path(tmp) / "receipts.jsonl")
             manager = live_window_manager(env=EXECUTE, topology=topology(), system="Linux",
-                                          runner=host, receipts=log)
+                                          runner=host, receipts=log,
+                                          approval_authority=__import__(
+                                              "savvy.approval", fromlist=["ApprovalAuthority"]
+                                          ).ApprovalAuthority(b"native-window-test-secret"))
             self.assertEqual(manager.focus("0x01000003").status, "executed")
             self.assertEqual(manager.minimize("0x01000003").status, "executed")
             moved = manager.move("0x01000003", 1500, 100, display_id="right")
@@ -165,7 +208,7 @@ class NativeDispatcherTests(unittest.TestCase):
                        lambda: manager.resize("0x01000003", 100, 100)):
             plan = action()
             self.assertEqual(plan.status, "refused")
-            self.assertIn("NativeWindowError", plan.reason)
+            self.assertIn("readback", plan.reason)
 
     def test_provider_error_and_runner_exception_fail_closed(self):
         for runner in (lambda argv: "not a wmctrl window",
@@ -190,7 +233,8 @@ class NativeDispatcherTests(unittest.TestCase):
                 executable = "powershell.exe" if system == "Windows" else "osascript"
                 self.assertTrue(all(call[0] == executable for call in host.calls))
                 self.assertTrue(all(isinstance(call, tuple) for call in host.calls))
-                readback = [call for call in host.calls if call[-6] == "list"]
+                readback = [call for call in host.calls
+                            if (windows_arguments(call)[0] if system == "Windows" else call[-6]) == "list"]
                 self.assertEqual(len(readback), 12)  # initial resolution + before/after each action
 
     def test_macos_requires_calibrated_one_to_one_geometry(self):
@@ -219,12 +263,21 @@ class NativeDispatcherTests(unittest.TestCase):
         host.snapshot["id"] = handle
         backend = _WindowsBackend(host, topology())
         backend.dispatch(WindowRequest("resize", handle, Rect(0, 0, 100, 100), "left"))
-        self.assertEqual(host.calls[-1][-5], handle)
+        operation, arguments = windows_arguments(host.calls[-1])
+        self.assertEqual(operation, "resize")
+        self.assertEqual(arguments, [handle, "0", "0", "100", "100"])
+        for invalid in ("42; exit 1", "42\nWrite-Output injected", "-1"):
+            with self.subTest(invalid=invalid), self.assertRaises(WindowProviderError):
+                backend.dispatch(WindowRequest("focus", invalid, Rect(0, 0, 100, 100), "left"))
+        request = WindowRequest("focus", "invalid-id", Rect(0, 0, 1, 1), "left")
+        with self.assertRaises(WindowProviderError):
+            backend.dispatch(request)
         huge = WindowRequest("move", handle, Rect(1000001, 0, 800, 600), None)
+        with self.assertRaises(WindowProviderError):
+            backend.dispatch(huge)
         with self.assertRaises(WindowProviderError):
             WindowManager(topology(), lambda: [{"id": "42", "title": "t", "app": "a",
                                                "bounds": [1000001, 0, 800, 600]}]).list_windows()
-
         dispatcher = NativeWindowDispatcher(topology(), env=LIVE, system="Windows",
                                             runner=lambda argv: "{invalid")
         with self.assertRaises(NativeWindowError):
@@ -232,7 +285,36 @@ class NativeDispatcherTests(unittest.TestCase):
         request = WindowRequest("focus", "invalid-id", Rect(0, 0, 1, 1), "left")
         self.assertFalse(dispatcher(request)["ok"])
 
-    def test_builtin_runner_has_timeout_no_shell_and_bounded_output(self):
+    def test_encoded_powershell_has_no_positional_script_hijack(self):
+        host = Host("Windows")
+        manager = live_window_manager(env=EXECUTE, topology=DisplayTopology((
+            Display("left", 0, 0, 1920, 1080, primary=True),)),
+            system="Windows", runner=host)
+        self.assertEqual(manager.move("42", 123, 456).status, "executed")
+        mutations = [call for call in host.calls if windows_arguments(call)[0] == "move"]
+        self.assertEqual(len(mutations), 1)
+        argv = mutations[0]
+        self.assertIn("-EncodedCommand", argv)
+        self.assertNotIn("-Command", argv)
+        self.assertNotIn("-File", argv)
+        operation, args = windows_arguments(argv)
+        self.assertEqual((operation, args), ("move", ["42", "123", "456", "800", "600"]))
+
+    def test_linux_title_class_and_monitor_name_parsing(self):
+        topology = DisplayTopology((Display("right", 1920, 0, 1920, 1080, primary=True),))
+        def listing(argv):
+            if argv[:2] == ("xprop", "-root"):
+                return ""
+            if argv == ("wmctrl", "-lGx"):
+                return ("0x01000003  0 999999 100 800 600 editor.host example "
+                        "Quarterly Report\n")
+            if argv[:2] == ("xprop", "-id"):
+                return '_NET_WM_DISPLAY(DEVICE) = "right"\n'
+            return ""
+        manager = live_window_manager(env=LIVE, topology=topology, system="Linux", runner=listing)
+        self.assertEqual(manager.resolve("Quarterly Report").app, "example")
+        self.assertEqual(manager.resolve("Quarterly Report").display_id, "right")
+
         with patch("savvy.native_window.subprocess.run") as run:
             run.return_value = subprocess.CompletedProcess(["tool"], 0, "", "")
             self.assertEqual(run_native_command(("tool", "argument")), "")
@@ -264,6 +346,37 @@ class WindowCliTests(unittest.TestCase):
         self.assertEqual(main(["focus", "0x01000003"], env={}, runner=host), 2)
         self.assertEqual(main(["focus", "0x01000003"], env=EXECUTE, runner=host), 0)
         self.assertEqual(sum(call[:2] == ("wmctrl", "-i") for call in host.calls), 1)
+    def test_native_results_require_readback_and_off_display_never_mutates(self):
+        def unverified(request):
+            return {"ok": True}
+
+        unverified.requires_readback_verification = True
+        manager = WindowManager(topology(), lambda: [
+            {"id": "w", "title": "Window", "app": "editor", "bounds": [0, 0, 100, 100]}
+        ], dispatcher=unverified)
+        result = manager.focus("w")
+        self.assertEqual(result.status, "refused")
+        self.assertIn("readback", result.reason)
+
+        host = Host()
+        direct = NativeWindowDispatcher(topology(), env=LIVE, system="Linux", runner=host)
+        result = direct(WindowRequest("move", "0x01000003", Rect(0, 9999, 800, 600), "left"))
+        self.assertFalse(result["ok"])
+        self.assertFalse(any(call[:2] == ("wmctrl", "-i") for call in host.calls))
+
+    def test_linux_focus_ids_ignore_zero_padding(self):
+        host = Host()
+        manager = live_window_manager(env=EXECUTE, topology=topology(), system="Linux", runner=host)
+        self.assertEqual(manager.focus("0x01000003").status, "executed")
+        self.assertTrue(host.snapshot["focused"])
+        self.assertTrue(manager.list_windows()[0].focused)
+
+    def test_cli_default_argv_parses_help(self):
+        with patch.object(sys, "argv", ["savvy window", "--help"]), \
+                patch.object(window_cli.argparse.ArgumentParser, "exit", side_effect=ValueError) as exit:
+            with self.assertRaises(ValueError):
+                window_cli.main()
+        exit.assert_called_once_with()
 
 
 if __name__ == "__main__":

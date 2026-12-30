@@ -13,9 +13,10 @@ from savvy.display_topology import Display, DisplayTopology  # noqa: E402
 from savvy.gate import GateDecision, Risk  # noqa: E402
 from savvy.perception import Rect  # noqa: E402
 from savvy.receipts import ReceiptLog, verify  # noqa: E402
+from savvy.approval import ApprovalAuthority  # noqa: E402
 from savvy.window_manager import (  # noqa: E402
     WindowActionDenied, WindowAmbiguous, WindowError, WindowManager, WindowNotFound,
-    WindowProviderError, WindowRequest,
+    WindowProviderError, WindowRequest, window_approval_action,
 )
 
 
@@ -205,16 +206,74 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(plan.status, "refused")
         self.assertIn("bool", plan.reason)
 
-    def test_confirmation_never_executes_without_approval_id(self):
+    def test_confirmation_never_executes_without_host_approval(self):
         dispatched = []
         decision = (Risk.WRITE, GateDecision.CONFIRM, "confirm this window mutation")
-        manager = WindowManager(topology(), rows,
-                                dispatcher=lambda req: dispatched.append(req) or {"ok": True})
+        authority = ApprovalAuthority(b"test-window-secret")
+        manager = WindowManager(
+            topology(), rows,
+            dispatcher=lambda req: dispatched.append(req) or {"ok": True},
+            approval_authority=authority)
         with patch("savvy.window_manager.classify", return_value=decision):
             self.assertEqual(manager.focus("w1").status, "needs_approval")
+            self.assertEqual(manager.focus("w1", approval_id="arbitrary").status, "refused")
             self.assertEqual(dispatched, [])
-            self.assertEqual(manager.focus("w1", approval_id="ticket-1").status, "executed")
+            ticket = authority.issue(window_approval_action(manager, "focus", "w1"))
+            self.assertEqual(manager.focus("w1", approval=ticket).status, "executed")
+            self.assertEqual(manager.focus("w1", approval=ticket).status, "needs_approval")
+            with self.assertRaises(WindowError):
+                manager.focus("w1", approval_id="arbitrary", approval=ticket)
             self.assertEqual(len(dispatched), 1)
+        with patch("savvy.window_manager.classify", return_value=(
+                Risk.WRITE, GateDecision.CONFIRM, "confirm this window mutation")):
+            self.assertEqual(manager.focus("w1", approval=ticket).status, "needs_approval")
+            self.assertEqual(manager.focus("w1", approval=ticket).status, "needs_approval")
+            self.assertEqual(len(dispatched), 1)
+            self.assertEqual(manager.move("w1", 200, 200, approval=ticket).status,
+                             "needs_approval")
+            self.assertEqual(manager.resize("w1", 500, 400, approval=ticket).status,
+                             "needs_approval")
+            self.assertEqual(len(dispatched), 1)
+
+    def test_confirmation_requires_real_gate_host_verifier(self):
+        # "send" makes the real gate require confirmation; the fake id is not
+        # proof. No verifier means no mutation even when explicitly requested.
+        rows = [{"id": "w", "title": "Editor", "app": "send", "bounds": [10, 20, 300, 200]}]
+        dispatched = []
+        manager = WindowManager(topology(), lambda: rows,
+                                dispatcher=lambda req: dispatched.append(req) or {"ok": True})
+        for approval_id in (None, "garbage", "garbage"):
+            self.assertIn(manager.focus("w", approval_id=approval_id).status,
+                          {"needs_approval", "refused"})
+        self.assertEqual(dispatched, [])
+
+        manager.approval_authority = ApprovalAuthority(b"another-tests-secret")
+        bound = window_approval_action(manager, "focus", "w")
+        ticket = manager.approval_authority.issue(bound)
+        self.assertEqual(manager.focus("w", approval=ticket).status, "executed")
+        self.assertEqual(manager.focus("w", approval=ticket).status, "needs_approval")
+        self.assertEqual(manager.move("w", 100, 100, approval=ticket).status,
+                         "needs_approval")
+        self.assertEqual(len(dispatched), 1)
+        with self.assertRaises(TypeError):
+            WindowManager(topology(), rows, dispatcher=lambda request: {"ok": True},
+                          approval_checker=lambda action, ref: True)
+
+    def test_approval_expiry_and_mutated_bounds_do_not_dispatch(self):
+        dispatched = []
+        clock = [1000.0]
+        authority = ApprovalAuthority(b"test-expiry-secret", now=lambda: clock[0])
+        manager = WindowManager(topology(), rows,
+            dispatcher=lambda request: dispatched.append(request) or {"ok": True},
+            approval_authority=authority)
+        ticket = authority.issue(window_approval_action(manager, "focus", "w1"))
+        clock[0] += 121
+        with patch("savvy.window_manager.classify", return_value=(
+                Risk.WRITE, GateDecision.CONFIRM, "confirm this window mutation")):
+            self.assertEqual(manager.focus("w1", approval=ticket).status, "needs_approval")
+            self.assertEqual(manager.resize("w1", 400, 400, approval=ticket).status,
+                             "needs_approval")
+        self.assertEqual(dispatched, [])
 
     def test_reported_display_must_match_topology_and_geometry(self):
         base = {"id": "w1", "title": "window", "app": "app", "bounds": [0, 0, 10, 10]}

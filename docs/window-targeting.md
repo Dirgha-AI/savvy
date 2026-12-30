@@ -14,20 +14,22 @@ optional dispatcher:
   `WindowNotFound`.
 - `focus`, `move`, `resize`, `minimize` classify the action through
   `savvy.gate.classify` as a focused-window write. A block raises
-  `WindowActionDenied`; a confirmation without `approval_id` returns
-  `needs_approval`; with no dispatcher the result is a `planned` dry run. Only
-  when a dispatcher is supplied does the action execute. Exceptions, missing
-  or false `ok`, and invalid results are recorded as `refused`; a dispatcher
-  returning `None` is never an execution acknowledgement.
+  `WindowActionDenied`. A confirmation returns `needs_approval` until a host
+  `ApprovalAuthority` verifies and consumes a token bound to the exact window,
+  action and requested geometry. Opaque `approval_id` strings are refused.
+  With no dispatcher the allowed action returns a `planned` dry run. Exceptions,
+  missing or false `ok`, invalid results, and unknown destinations for native
+  move/resize are recorded as `refused`; a dispatcher returning `None` is never
+  an execution acknowledgement.
 
 Geometry is clamped into the target display by default when one is explicit,
 or when the destination intersects a known display. `move(..., display_id=)`
 interprets `x`/`y` relative to that display's origin and clamps the window fully
 inside it; its plan names the destination display. Without `display_id`,
 coordinates are absolute virtual-desktop pixels. A far-off absolute destination
-is preserved rather than pulled back onto the primary display.
-`resize(..., display_id=)` clamps width and height to the target display (the
-window's current display when omitted).
+is preserved for operator review, but a live move or resize refuses until the destination
+lies on a known display; it is never redirected to the primary display.
+`resize(..., display_id=)` clamps width and height to the target display.
 
 Every action attempt appends a `window.action` receipt carrying the action,
 window-id digest, title digest, display id, integer before/after rectangles and
@@ -46,7 +48,9 @@ live.focus("w1").status                                  # "executed" | "refused
 
 A dispatcher receives a `WindowRequest(action, window_id, bounds, display_id)`
 and must return `True` or `{"ok": True}`; it never receives the raw window title.
-Prefer the verified native dispatcher below over a bare acknowledgement.
+Such an acknowledgement is host trust, not physical proof of mutation. Prefer
+the verified native dispatcher below: it additionally returns an explicit
+`readback` marker, which `WindowManager` requires before reporting `executed`.
 
 ## Explicit live dispatch and CLI
 
@@ -72,14 +76,18 @@ SAVVY_LIVE=1 SAVVY_WINDOW_DISPATCH=1 savvy window minimize w1
 
 Add `--receipts FILE` for chained, hash-only `window.action` receipts.
 `WindowPlan.display_id` is the destination for move/resize and unchanged for
-focus/minimize. `--approval-id` forwards an existing action-bound gate approval;
-neither environment switch bypasses the gate.
+focus/minimize. `--approval-id` is refusal-only: an opaque string is not proof
+of authorization. Hosts must verify and consume an action-bound `Approval`
+through `ApprovalAuthority` before confirmation-required mutations dispatch.
+No environment switch or CLI ticket is approval authority. The standalone help
+path is `python -m savvy.window_cli --help`; the installed CLI is `savvy window`.
 
 - **Linux / X11:** `wmctrl` plus `xprop` for active-window and state readback.
   Requires an EWMH-compatible X11 window manager. Native Wayland, a compositor
   that ignores these protocols, or a monitor id inconsistent with the canonical
   display topology refuses rather than reporting execution.
-- **Windows:** a fixed PowerShell `user32` script using `EnumWindows`,
+- **Windows:** a fixed PowerShell `-EncodedCommand` payload with validated
+  integer literals (no positional script binding) and `user32` calls using
   `GetForegroundWindow`, `IsIconic`, `SetForegroundWindow`, `ShowWindow`,
   `SetWindowPos` and monitor APIs. Handles are validated as positive
   pointer-sized decimal integers, never parsed as source code. The helper
@@ -98,11 +106,8 @@ malformed observation, unknown display, changed identity or failed readback
 does not produce an `executed` plan.
 
 **Live verification boundary:** `tests/test_native_window.py` scripts all three
-native command surfaces and readbacks and exercises the Python and CLI paths;
-it does not move a real desktop window.
-
-  `tests/test_native_window.py` use injected listers/dispatchers and scripted
-  native command runners only (no real desktop).
+native command surfaces and readbacks and exercises the Python and CLI paths with
+injected runners. It does not move a real desktop window.
 
 ## Live OS window read probe (`SAVVY_LIVE=1`)
 
