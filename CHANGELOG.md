@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Clipboard and notification actions (`savvy.clipboard_actions`, `savvy clipboard`).** Gate-routed `read_text` (clipboard text redacted through `savvy.privacy` before returning), `write_text` (classified as typing: credential text blocked, `CONFIRM` needs an approval id) and `notify` (bounded title/body, control characters stripped, urgency validated) with an injectable `ClipboardBackend` seam, an argv/no-shell `OsClipboardBackend` for Linux (`xclip`/`xsel`/`wl-copy`, `notify-send`), macOS (`pbcopy`/`pbpaste`, `osascript`) and Windows (`Get-Clipboard`/`Set-Clipboard`, WinRT toast) that only runs with `SAVVY_LIVE=1` or `--live`, dry-run by default, and hash-only `clipboard.action` receipts (SHA-256, length, redaction labels; never raw text). Docs: `docs/clipboard-actions.md`. Tests: `tests/test_clipboard_actions.py`.
 - **Policy-rendered overlay and timed confirm** (`savvy.overlay`):
   `OverlayHud.set_verdict` renders the exact pending action
   with its gate verdict (`ALLOW` / `REQUIRE_APPROVAL` / `DENY`,
