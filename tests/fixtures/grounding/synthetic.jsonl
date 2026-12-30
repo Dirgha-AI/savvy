@@ -1,0 +1,8 @@
+{"instruction": "open the file menu", "image_size": [1920, 1080], "bbox": [10, 20, 110, 60], "platform": "linux", "response": "{\"x\": 0.03, \"y\": 0.03}"}
+{"instruction": "press the OK button", "image_size": [1920, 1080], "bbox": [900, 700, 1000, 760], "platform": "linux", "response": "Click at (950, 730)."}
+{"instruction": "close the window", "image_size": [800, 600], "bbox": [700, 240, 760, 300], "platform": "macos", "response": "{\"x\": 900, \"y\": 450}"}
+{"instruction": "select the submenu", "image_size": [1920, 1080], "bbox": [900, 500, 1000, 560], "platform": "windows", "response": "First {\"x\": 0.1, \"y\": 0.1}, better {\"x\": 0.5, \"y\": 0.5}"}
+{"instruction": "click cancel", "image_size": [1920, 1080], "bbox": [0, 0, 100, 100], "platform": "windows", "response": "{\"x\": 0.5, \"y\": 0.5}"}
+{"instruction": "tap the gear icon", "image_size": [1080, 1920], "bbox": [900, 1600, 1000, 1700], "platform": "android", "response": "I cannot find the target."}
+{"instruction": "click the search box", "image_size": [1000, 1000], "bbox": [0.5, 0.5, 0.6, 0.6], "platform": "linux", "response": "{\"x\": 550, \"y\": 550}"}
+{"instruction": "dismiss the toast", "image_size": [1920, 1080], "bbox": [0, 0, 100, 100], "platform": "macos", "response": "{\"x\": 0.9, \"y\": 0.9}"}
