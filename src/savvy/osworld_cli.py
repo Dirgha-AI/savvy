@@ -31,6 +31,9 @@ def _cmd_list(args) -> int:
 
 
 def _cmd_classify(args) -> int:
+    if not Path(args.results).is_dir():
+        raise OsworldError(f"results directory not found: {args.results}",
+                           "osworld_results_missing")
     result = classify_osworld_results(args.results, max_steps=args.max_steps)
     if args.json:
         print(json.dumps(result, indent=2, sort_keys=True))

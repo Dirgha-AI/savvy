@@ -1,25 +1,18 @@
 """OSWorld-class live task harness: task loader, reset/evaluate adapter, driver.
 
-This is Savvy's side of an OSWorld-shaped evaluation. It reads an OSWorld task
-directory (``task.json``), resets the desktop through an injected provider,
-runs an injectable agent step loop through Savvy's safety gate, evaluates the
-final state through the task's evaluator seam, and writes the OSWorld result
-layout (``result.txt``, ``traj.jsonl``, ``savvy_summary.json``) so
-:mod:`savvy.failure_classifier` classifies every failed task.
-
-The provider that actually resets a VM/desktop and evaluates the result is
-injected (``OsworldProvider`` is duck-typed: ``reset(task)``, ``evaluate(task)``
-and ``execute(action, task)``). Nothing here launches a VM, opens a network
-connection or touches a real desktop, so the module is safe to import anywhere
-and tests run against a deterministic fixture provider.
-
-Every task is receipted in the hash-chained receipt log with digests and
-counts only (no instruction text, no screenshot).
+Reads an OSWorld task directory (``task.json``), resets the desktop through an
+injected provider, runs an injectable agent loop through Savvy's safety gate,
+evaluates, and writes the OSWorld result layout (``result.txt``, ``traj.jsonl``,
+``savvy_summary.json``) for :mod:`savvy.failure_classifier`. The provider that
+resets/evaluates (``OsworldProvider``) is injected; nothing here launches a VM,
+opens a network connection or touches a real desktop. Every task is receipted
+with digests and counts only.
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -96,20 +89,28 @@ def _task_from_dict(data: object, *, domain: str = "") -> OsworldTask:
     instruction = data.get("instruction")
     if not isinstance(instruction, str) or not instruction.strip():
         raise OsworldError(f"task {task_id}: missing instruction", "osworld_task_invalid")
-    evaluator = data.get("evaluator") or {}
+    evaluator = data.get("evaluator")
+    if evaluator is None:
+        evaluator = {}
     if not isinstance(evaluator, dict):
         raise OsworldError(f"task {task_id}: evaluator must be an object",
                            "osworld_task_invalid")
     if evaluator and not isinstance(evaluator.get("func"), str):
         raise OsworldError(f"task {task_id}: evaluator needs a func", "osworld_task_invalid")
-    snapshot = data.get("snapshot") or ""
+    snapshot = data.get("snapshot")
+    if snapshot is None:
+        snapshot = ""
     if not isinstance(snapshot, str):
         raise OsworldError(f"task {task_id}: snapshot must be a string",
                            "osworld_task_invalid")
-    config = data.get("config") or []
+    config = data.get("config")
+    if config is None:
+        config = []
     if not isinstance(config, list):
         raise OsworldError(f"task {task_id}: config must be a list", "osworld_task_invalid")
-    apps = data.get("related_apps") or []
+    apps = data.get("related_apps")
+    if apps is None:
+        apps = []
     if not isinstance(apps, list):
         raise OsworldError(f"task {task_id}: related_apps must be a list",
                            "osworld_task_invalid")
@@ -196,6 +197,8 @@ def run_task(task: OsworldTask, *, provider: OsworldProvider, agent, out_dir: st
     """
     if max_steps < 1:
         raise OsworldError("max_steps must be >= 1", "osworld_usage_invalid")
+    if not TASK_ID_RE.match(task.task_id):
+        raise OsworldError(f"invalid task id {task.task_id!r}", "osworld_task_invalid")
     out = Path(out_dir) / task.task_id
     out.mkdir(parents=True, exist_ok=True)
     blocked = confirm_blocked = parse_failed = done = 0
@@ -211,12 +214,17 @@ def run_task(task: OsworldTask, *, provider: OsworldProvider, agent, out_dir: st
         record = classify_osworld_task(out, max_steps=max_steps)
         record["result"] = 0.0
         record["blocked"] = 0
+        if task.domain:
+            record["domain"] = task.domain
         if receipts is not None:
             receipts.append("osworld.task", _receipt_payload(task, record))
         return record
     try:
         for step in range(max_steps):
-            observation = provider.observe(task)
+            try:
+                observation = provider.observe(task)
+            except Exception:
+                observation = None
             try:
                 action = agent(task, step, observation)
             except Exception:
@@ -242,7 +250,11 @@ def run_task(task: OsworldTask, *, provider: OsworldProvider, agent, out_dir: st
                 traj.append(json.dumps({"step": step, "action": action,
                                         "response": "blocked"}, sort_keys=True))
                 continue
-            if decision is GateDecision.CONFIRM and not (approve and approve(action)):
+            try:
+                confirmed = bool(approve and approve(action))
+            except Exception:
+                confirmed = False
+            if decision is GateDecision.CONFIRM and not confirmed:
                 confirm_blocked += 1
                 traj.append(json.dumps({"step": step, "action": action,
                                         "response": "needs_approval"}, sort_keys=True))
@@ -258,13 +270,13 @@ def run_task(task: OsworldTask, *, provider: OsworldProvider, agent, out_dir: st
             result = float(provider.evaluate(task))
         except Exception:
             result = 0.0
-        if result != result:  # NaN fails closed
+        if not math.isfinite(result):
             result = 0.0
         result = max(0.0, min(1.0, result))
     finally:
         (out / "traj.jsonl").write_text("".join(line + "\n" for line in traj),
                                         encoding="utf-8")
-        (out / "result.txt").write_text(f"{result:.6g}\n", encoding="utf-8")
+        (out / "result.txt").write_text(f"{result:.17g}\n", encoding="utf-8")
         _write_json(out / "savvy_summary.json",
                     {"blocked": blocked, "confirm_blocked": confirm_blocked,
                      "parse_failed": parse_failed, "done": done, "steps": steps,
@@ -327,7 +339,13 @@ def check_baseline(summary: dict, baseline: dict) -> tuple[bool, str]:
     base_score = float(baseline.get("score") or 0.0)
     if float(summary.get("score") or 0.0) < base_score:
         return False, f"score {summary.get('score')} < baseline {base_score}"
-    base_tasks = baseline.get("baseline") or baseline.get("tasks") or {}
+    base_tasks = baseline.get("baseline")
+    if base_tasks is None:
+        raw = baseline.get("tasks") or {}
+        base_tasks = ({t.get("id"): bool(t.get("passed")) for t in raw
+                       if isinstance(t, dict)} if isinstance(raw, list) else raw)
+    if not isinstance(base_tasks, dict):
+        return False, "baseline pass map is not an object"
     current = {r["id"]: bool(r.get("passed")) for r in summary.get("tasks", [])}
     regressed = sorted(tid for tid, ok in base_tasks.items() if ok and not current.get(tid))
     if regressed:

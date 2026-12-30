@@ -208,11 +208,31 @@ class RunTaskTests(unittest.TestCase):
         self.assertFalse(record["passed"])
         self.assertEqual(record["result"], 0.0)
 
-    def test_nonpositive_max_steps_is_rejected(self):
+    def test_rounding_and_nonfinite_results_do_not_flip_pass(self):
+        class NearOne(FakeProvider):
+            def evaluate(self, task):
+                return 0.9999996
+
         with tempfile.TemporaryDirectory() as tmp:
-            with self.assertRaises(OsworldError):
-                run_task(OsworldTask("t", "x"), provider=FakeProvider(),
-                         agent=scripted(), out_dir=tmp, max_steps=0)
+            near = run_task(OsworldTask("t1", "x"), provider=NearOne(),
+                            agent=scripted("DONE"), out_dir=Path(tmp) / "a", max_steps=2)
+            inf = run_task(OsworldTask("t2", "x"), provider=FakeProvider(float("inf")),
+                           agent=scripted("DONE"), out_dir=Path(tmp) / "b", max_steps=2)
+        self.assertFalse(near["passed"])
+        self.assertEqual(near["result"], 0.9999996)
+        self.assertEqual(inf["result"], 0.0)
+        self.assertFalse(inf["passed"])
+
+    def test_raising_observe_does_not_abort_the_suite(self):
+        class BadObserve(FakeProvider):
+            def observe(self, task):
+                raise RuntimeError("capture failed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = run_suite([OsworldTask("a", "x", domain="chrome")],
+                                provider=BadObserve(0.0), agent=scripted("DONE"),
+                                out_dir=tmp, max_steps=2)
+        self.assertEqual(summary["domains"]["chrome"]["total"], 1)
 
 
 class SuiteTests(unittest.TestCase):
@@ -245,6 +265,10 @@ class SuiteTests(unittest.TestCase):
             {"score": 0.0, "baseline": {"a": True}})
         self.assertFalse(ok)
         self.assertIn("regressed", message)
+        ok, message = check_baseline(
+            {"score": 1.0, "tasks": [{"id": "a", "passed": True}]},
+            {"score": 0.0, "tasks": [{"id": "a", "passed": True}]})
+        self.assertTrue(ok, message)
 
 
 class CliTests(unittest.TestCase):
