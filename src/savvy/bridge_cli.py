@@ -30,6 +30,10 @@ def _print_json(payload: object) -> None:
     print(json.dumps(payload, sort_keys=True, default=str))
 
 
+def _endpoint(host: str, port: int) -> str:
+    return f"ws://[{host}]:{port}" if ":" in host else f"ws://{host}:{port}"
+
+
 def _page_info(transport: ExtensionCdpTransport) -> dict:
     result = transport.send_cdp("Runtime.evaluate", {
         "expression": PAGE_INFO_JS, "returnByValue": True})
@@ -74,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
                      "the extension bridge has no authentication")
     as_json = bool(args.json)
     if not args.live:
-        endpoint = f"ws://{args.host}:{args.port}"
+        endpoint = _endpoint(args.host, args.port)
         if as_json:
             _print_json({"dry_run": True, "endpoint": endpoint, "verb": args.verb})
         else:
@@ -91,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
         transport = ExtensionCdpTransport(bridge, timeout=args.timeout)
         driver = DomDriver(transport)
         if args.verb == "status":
-            payload = {"connected": True, "endpoint": f"ws://{args.host}:{bridge.port}"}
+            payload = {"connected": True, "endpoint": _endpoint(args.host, bridge.port)}
             payload.update(_page_info(transport))
         elif args.verb == "snapshot":
             elements = driver.snapshot()
@@ -105,7 +109,11 @@ def main(argv: list[str] | None = None) -> int:
                 raise DomError("navigate", f"unsupported URL scheme {scheme!r}; "
                                            "use http, https, about or data")
             result = transport.call("navigate", {"url": url})
-            payload = {"navigated": True, "url": str(result.get("url", url))}
+            error_text = str(result.get("errorText") or result.get("error_text") or "")
+            if error_text:
+                raise CdpError("navigate", error_text)
+            info = _page_info(transport)
+            payload = {"navigated": True, "url": info["url"] or url}
         elif args.verb == "fill":
             driver.snapshot()
             payload = dict(driver.fill(args.ref, args.text))

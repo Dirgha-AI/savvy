@@ -55,19 +55,29 @@ def script_reply(method, params):
 class FakeBridge:
     """In-process stand-in for ExtensionBridge used by the CLI tests."""
 
-    def __init__(self, **kwargs):
-        self.kwargs = kwargs
-        self.port = 9223
+    def __init__(self, host="127.0.0.1", port=9223, request_timeout=10.0):
+        self.kwargs = {"host": host, "port": port, "request_timeout": request_timeout}
+        self.port = port
         self.calls = []
         self.closed = False
         self.connected = True
+        self.page = dict(PAGE)
+        self.navigate_error = ""
 
     def connect(self, timeout_s=0):
         return self
 
     def send(self, method, params=None, *, timeout=None):
         self.calls.append((method, params))
-        return script_reply(method, params or {})
+        params = params or {}
+        if method == "Runtime.evaluate" and "document.readyState" in str(
+                params.get("expression", "")):
+            return {"result": {"value": dict(self.page)}}
+        if method == "Page.navigate":
+            if self.navigate_error:
+                return {"errorText": self.navigate_error}
+            self.page["url"] = str(params.get("url", ""))
+        return script_reply(method, params)
 
     def close(self):
         self.closed = True
@@ -160,7 +170,14 @@ class CliTests(unittest.TestCase):
         self.assertIn("ws://127.0.0.1:9223", out.getvalue())
 
     def test_live_verbs(self):
-        with mock.patch.object(bridge_cli, "ExtensionBridge", FakeBridge):
+        made = []
+
+        def factory(**kwargs):
+            bridge = FakeBridge(**kwargs)
+            made.append(bridge)
+            return bridge
+
+        with mock.patch.object(bridge_cli, "ExtensionBridge", factory):
             out = io.StringIO()
             with redirect_stdout(out):
                 code = bridge_cli.main(["status", "--live", "--json"])
@@ -168,6 +185,8 @@ class CliTests(unittest.TestCase):
             status = json.loads(out.getvalue())
             self.assertEqual(status["title"], "Fixture")
             self.assertTrue(status["connected"])
+            self.assertEqual(made[0].kwargs["port"], 9223)
+            self.assertEqual(made[0].kwargs["request_timeout"], 10.0)
 
             out = io.StringIO()
             with redirect_stdout(out):
@@ -230,6 +249,28 @@ class CliTests(unittest.TestCase):
             code = bridge_cli.main(["navigate", "file:///etc/passwd", "--live"])
         self.assertEqual(code, 1)
         self.assertIn("unsupported URL scheme", err.getvalue())
+
+    def test_cdp_navigate_error_text_exits_nonzero(self):
+        class ErrorBridge(FakeBridge):
+            def __init__(self, **kwargs):
+                super().__init__(**kwargs)
+                self.navigate_error = "net::ERR_NAME_NOT_RESOLVED"
+
+        err = io.StringIO()
+        with redirect_stderr(err), mock.patch.object(bridge_cli, "ExtensionBridge",
+                                                     ErrorBridge):
+            code = bridge_cli.main(["navigate", "https://nope.invalid", "--live"])
+        self.assertEqual(code, 1)
+        self.assertIn("ERR_NAME_NOT_RESOLVED", err.getvalue())
+
+    def test_ipv6_loopback_endpoint_is_bracketed(self):
+        self.assertEqual(bridge_cli._endpoint("::1", 9223), "ws://[::1]:9223")
+        self.assertEqual(bridge_cli._endpoint("127.0.0.1", 9223), "ws://127.0.0.1:9223")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = bridge_cli.main(["status", "--host", "::1"])
+        self.assertEqual(code, 0)
+        self.assertIn("ws://[::1]:9223", out.getvalue())
 
     def test_connect_failure_exits_nonzero(self):
         class Never:
