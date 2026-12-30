@@ -1,0 +1,61 @@
+{
+  "schema": "savvy.checkpoint-evaluation-status/v1",
+  "task_id": "B1.9",
+  "repository": "Dirgha-AI/savvy",
+  "claimed_at": "2026-12-30T10:50:54Z",
+  "claim_expires_at": "2026-12-30T12:50:54Z",
+  "status": "blocked-resources",
+  "acceptance_met": false,
+  "target_checkpoint": {
+    "reference": "grounding_step420_q4km",
+    "reported_training_steps": 421,
+    "verified_by_this_task": false,
+    "checkpoint_sha256": null
+  },
+  "full_split_checkpoint_run": {
+    "status": "not_run",
+    "sample_count": null,
+    "accuracy_xywh_hit_rate": null,
+    "by_split": null,
+    "prediction_artifact": null
+  },
+  "native_prompt_comparison": {
+    "status": "not_run",
+    "sample_count": null,
+    "accuracy_xywh_hit_rate": null,
+    "checkpoint_native_paired_pp": null,
+    "prediction_artifact": null
+  },
+  "per_split": {"status": "not_measured", "result": null},
+  "timeout_coverage": {"status": "not_measured", "result": null},
+  "ocr": {"status": "not_measured", "result": null},
+  "ttfb": {"status": "not_measured", "result": null},
+  "resource_observations": [
+    {
+      "name": "savvy-train",
+      "machine_ref": "m_agrku4qx5iane3grhsuhsms5pa",
+      "observed_state": "stopped"
+    },
+    {
+      "name": "savvy-train-48g",
+      "machine_ref": "m_agrlfqbpwygri25auze77vaoli",
+      "observed_state": "stopped"
+    },
+    {
+      "name": "checkpoint-and-retained-prediction-artifacts",
+      "observed_state": "not_retrieved",
+      "external_paths_committed": false
+    }
+  ],
+  "gpu_started_by_task": false,
+  "gpu_seconds": 0,
+  "external_spending_authorized_by_task": false,
+  "existing_report_not_reused_as_new_measurement": true,
+  "next_required_evidence": [
+    "authorized GPU route and verified Savvy checkpoint checksum",
+    "frozen ScreenSpot-Pro source revision, all annotation IDs and expected split counts",
+    "persisted full-split structured-prompt predictions",
+    "persisted matched native-prompt predictions and per-split/OCR/timeout receipt",
+    "offline paired audit and independent provenance review"
+  ]
+}
