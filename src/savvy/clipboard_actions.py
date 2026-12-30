@@ -1,10 +1,9 @@
 """Clipboard read/write and desktop notification actions behind the gate.
 
-Three gated actions: ``read`` (text redacted through savvy.privacy before it
-leaves the call), ``write`` (classified as typing so credential text fails
-closed) and ``notify`` (bounded, sanitized). Gate first, dry-run without a
-backend, fail closed on error, hash-only receipts. The OS backend only runs
-with ``SAVVY_LIVE=1`` or ``--live``.
+Three gated actions: ``read`` (redacted before return), ``write`` (typing
+class: credential text blocked) and ``notify`` (redacted, bounded). Gate first,
+dry-run without a backend, fail closed on error, hash-only receipts; the OS
+backend only runs with ``SAVVY_LIVE=1`` or ``--live``.
 """
 from __future__ import annotations
 
@@ -32,14 +31,6 @@ PLANNED = "planned"
 NEEDS_APPROVAL = "needs_approval"
 REFUSED = "refused"
 UNAVAILABLE = "unavailable"
-
-__all__ = [
-    "ClipboardActionError", "LiveRequiredError", "BackendUnavailable",
-    "ClipboardResult", "ClipboardBackend", "OsClipboardBackend",
-    "ClipboardActionSession", "run_command", "live_enabled",
-    "EXECUTED", "PLANNED", "NEEDS_APPROVAL", "REFUSED", "UNAVAILABLE",
-]
-
 
 class ClipboardActionError(ValueError):
     """A malformed clipboard or notification request."""
@@ -343,7 +334,7 @@ class ClipboardActionSession:
         red = redact(raw, secrets=self._secrets)
         return self._record(ClipboardResult(
             kind="read", status=EXECUTED, reason_code="ok", verified=True,
-            text_sha256=_digest(raw), text_len=len(raw),
+            text_sha256=_digest(red.text), text_len=len(red.text),
             redactions=red.total, labels=dict(red.counts), text=red.text))
 
     def _dispatch(self, kind: str, digest: str, length: int, call) -> ClipboardResult:
@@ -388,6 +379,10 @@ class ClipboardActionSession:
         clean_body = _clean_field(body, "body", MAX_BODY_CHARS)
         if urgency not in URGENCIES:
             raise ClipboardActionError(f"urgency must be one of {', '.join(URGENCIES)}")
+        clean_title = redact(clean_title, secrets=self._secrets).text
+        clean_body = redact(clean_body, secrets=self._secrets).text
+        if len(clean_title) > MAX_TITLE_CHARS or len(clean_body) > MAX_BODY_CHARS:
+            raise ClipboardActionError("notification exceeds the character limit")
         digest = _digest(f"{clean_title}\n{clean_body}")
         refused = self._gate(Action(kind="say", text=f"{clean_title}: {clean_body}"),
                              approval_id)

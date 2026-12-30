@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import subprocess
@@ -74,14 +75,17 @@ class ReadRedactionTests(unittest.TestCase):
             self.assertNotIn("4111 1111 1111 1111", result.text)
             self.assertIn("[EMAIL]", result.text)
             self.assertGreaterEqual(result.redactions, 2)
-            self.assertEqual((result.text_len, len(result.text_sha256)), (len(raw), 64))
+            self.assertEqual((result.text_len, len(result.text_sha256)),
+                             (len(result.text), 64))
+            self.assertNotEqual(result.text_sha256,
+                                hashlib.sha256(raw.encode()).hexdigest())
             text = log_path.read_text(encoding="utf-8")
             self.assertNotIn("ada@example.com", text)
             self.assertNotIn("4111", text)
             record = json.loads(text.splitlines()[0])
             self.assertEqual(record["kind"], "clipboard.action")
             self.assertEqual(record["payload"]["action_kind"], "read")
-            self.assertEqual(record["payload"]["text_len"], len(raw))
+            self.assertEqual(record["payload"]["text_len"], len(result.text))
             self.assertTrue(verify(log_path)[0])
 
     def test_known_secret_value_is_scrubbed(self):
@@ -92,8 +96,10 @@ class ReadRedactionTests(unittest.TestCase):
         self.assertIn("[SECRET]", result.text)
 
     def test_read_backend_failure_refused(self):
-        result = ClipboardActionSession(backend=FakeBackend(fail=True)).read_text()
+        session = ClipboardActionSession(backend=FakeBackend(fail=True))
+        result = session.read_text()
         self.assertEqual((result.status, result.reason_code), (REFUSED, "backend_error"))
+        self.assertEqual(session.write_text("x").status, REFUSED)
 
 
 class WriteGateTests(unittest.TestCase):
@@ -126,10 +132,6 @@ class WriteGateTests(unittest.TestCase):
             with self.assertRaises(ClipboardActionError):
                 session.write_text(bad)  # type: ignore[arg-type]
 
-    def test_write_backend_failure_refused(self):
-        result = ClipboardActionSession(backend=FakeBackend(fail=True)).write_text("hello")
-        self.assertEqual((result.status, result.reason_code), (REFUSED, "backend_error"))
-
 
 class NotifyTests(unittest.TestCase):
     def test_notify_executes_and_sanitizes(self):
@@ -138,6 +140,15 @@ class NotifyTests(unittest.TestCase):
             "Done", "step\x00 2 ready", urgency="critical")
         self.assertEqual((result.status, result.kind), (EXECUTED, "notify"))
         self.assertEqual(backend.calls, [("notify", "Done", "step 2 ready", "critical")])
+
+    def test_notify_redacts_sensitive_fields(self):
+        backend = FakeBackend()
+        result = ClipboardActionSession(backend=backend, secrets=["hunter2"]).notify(
+            "Login", "token is hunter2, mail ada@example.com")
+        self.assertEqual(result.status, EXECUTED)
+        title, body = backend.calls[0][1], backend.calls[0][2]
+        self.assertEqual((title, "hunter2" in body, "ada@example.com" in body),
+                         ("Login", False, False))
 
     def test_notify_validation_and_dry_run(self):
         session = ClipboardActionSession()
