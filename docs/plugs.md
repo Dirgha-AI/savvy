@@ -233,7 +233,8 @@ stt = registry.create("stt", "word-count")
 decider = registry.create("decider", "always-uncertain")
 ```
 
-`python examples\custom_plug.py` prints (verified output):
+- Optional screenshot parsing/set-of-marks is documented in `vision.md`.
+  Its hosts provide icon/OCR/render plugs; the repository bundles neither OCR
 
 ```text
 == custom plugs ==

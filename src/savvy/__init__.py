@@ -85,6 +85,7 @@ from .vault import (
     resolve_text,
 )
 from .voice import DEFAULT_TTS, REGISTRY, BackendInfo, NullVoice
+from .vision_observer import VisionObserver
 
 __version__ = "0.2.1"
 __all__ = [
@@ -172,6 +173,7 @@ __all__ = [
     "SystemClock",
     "SystemRng",
     "SystemSleeper",
+    "VisionObserver",
     "TIMING_PHASES",
     "TargetContext",
     "UnknownSecretError",
