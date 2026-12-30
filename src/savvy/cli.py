@@ -140,6 +140,10 @@ def main(argv: list[str] | None = None) -> int:
         from .task_cli import main as task_main
 
         return task_main(args[1:])
+    if args[0] == "schedule":
+        from .schedule_cli import main as schedule_main
+
+        return schedule_main(args[1:])
     if args[0] == "evaluate-pair":
         return _cmd_evaluate_pair(args[1:])
     if args[0] in ("local", "code", "verify"):
@@ -159,6 +163,7 @@ def main(argv: list[str] | None = None) -> int:
         print("usage: savvy [doctor [--fix] [--json] | demo [--out DIR] [--quiet] | mcp] | noca ...")
         print("       savvy task start|status|pause|resume|stop|inject|respond|events"
               "|screenshots|serve ...")
+        print("       savvy schedule add|list|remove|tick ...")
         print("       savvy run --instruction TEXT (--script FILE | --base-url URL)")
         print("       savvy models list|show|serve <id>|default")
         print("       savvy parse TEXT [--native] [--json]")
@@ -166,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
         print("       savvy instabox machines|get|usage|create|exec|suspend|resume|stop|start|delete|offload ...")
         print("       savvy evaluate-pair --pair-id ID --base ANSWER --twin ANSWER [--json]")
         return 0
-    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, run, models, parse, instabox, evaluate-pair)")
+    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, schedule, run, models, parse, instabox, evaluate-pair)")
     return 2
 
 

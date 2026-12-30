@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (never pixels), and fails closed on a stale stream (`stream.stale` receipt,
   `STREAM_STALE` overlay verdict). Screenshot observation remains the fallback
   when no stream is configured. Tests: `tests/test_perception_stream.py`.
+- **Durable recurring schedules (`savvy.scheduler`, `savvy schedule`).** Five-field UTC cron parser (lists, ranges, steps, month/weekday names, Vixie day-field OR), fail-closed validation, atomic `0600` schedule store, dry-run-by-default `tick` that only executes through a caller-supplied runner, hash-chained `schedule.fire` receipts (instruction hash + length, never text), and `savvy schedule add|list|remove|tick` CLI. Docs: `docs/schedule.md`. Tests: `tests/test_scheduler.py`.
 - **Perception and action wire schema behind the gate** (`savvy.protocol`):
   versioned `savvy.perception.v1` payloads (frame metadata only, element table
   with refs/bounds/source/interactable, channels, judge flags, secret
@@ -28,6 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the actuation-mode allowlist; malformed, unknown or stale payloads fail
   closed to `BLOCK`. `bind_batch` validates a whole batch before any step runs.
   Docs: `docs/computer-use/PROTOCOL.md`. Tests: `tests/test_protocol.py`.
+- **Windows live acceptance path** (`scripts/windows_uia_acceptance.py`,
+  `scripts/windows_uia_fixture.ps1`, `scripts/uia_smoke.py`,
+  `scripts/windows_browser_acceptance.py`, `.github/workflows/acceptance-windows.yml`):
+  a WinForms fixture observed through the live Windows UI Automation tree (`savvy.drivers.uia`),
+  a real SendInput click verified by a second UIA read, a real Chrome fixture page worked
+  through `CdpTransport` + `DomDriver`, and the platform test matrix in `docs/testing.md`.
 - **InstaBox offload integration (`savvy.instabox`, `savvy instabox`, `sandbox/instabox` plug).** Clean-room client for the InstaBox REST API (`https://api.instabox.sh`, `X-API-Key` auth): list/get/create machines, run a command (`cmd` or `argv`), suspend/resume/stop/start, delete (`X-Confirm-Delete`), usage, operations. Injectable transport (`UrllibInstaboxTransport`, redirects refused so the key never leaves the origin, per-request read deadline for long execs), typed fail-closed errors, gate-first `InstaboxPlug` (dry-run default, approval for mutating operations, command classified by the gate, non-2xx never reported as executed, bounded `wait_ready`, hash-only receipts) and `savvy instabox machines|get|usage|create|exec|suspend|resume|stop|start|delete|offload` CLI (`offload` uses the create `machineId`, starts/resumes and waits for `running` before exec). Docs: `docs/instabox.md`. Tests: `tests/test_instabox.py`.
 - **Precondition and state checks in the native loop** (`savvy.preconditions`,
   `PreconditionChecker`): `empty_type`, `disabled_target`, `type_without_focus`,
@@ -45,6 +52,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sentinels `default`/`8b`/`laptop`/`laptop-fallback`/`fallback`/`4b`),
   `savvy models default` prints the resolved model and source, and
   `SavvyConfig.grounder_model` exposes the setting to library callers.
+
+### Fixed
+- **macOS AX acceptance runner pool and walk budget**: `.github/workflows/acceptance-macos.yml`
+  now runs on the `macos-15-intel` hosted pool by default. The arm64 pool (`macos-latest`)
+  failed to acquire a runner on three consecutive runs on 28 Dec (`job was not acquired by
+  Runner of type hosted`); `workflow_dispatch` accepts `runner: macos-15` to target the arm64
+  pool. `scripts/macos_ax_acceptance.sh` also caps the TextEdit walk at `--depth 4 --max-nodes
+  200` (overridable with `SAVVY_AX_DEPTH`/`SAVVY_AX_NODES`), since the default depth-8 /
+  800-node walk exceeded 180 s on the Intel runner while depth 4 still yields all 22 elements;
+  the capped walk passed on the Intel runner in 1m35s (run 52662934421).
 
 ## [0.2.1] - 2026-12-28
 
