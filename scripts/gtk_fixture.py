@@ -15,6 +15,8 @@ WINDOW_TITLE = "AT-SPI Acceptance Fixture"
 LABEL_TEXT = "Hello from AT-SPI"
 BUTTON_TEXT = "Press Me"
 CHECK_TEXT = "A checkbox"
+CLICKED_TEXT = "Button clicked"
+ENTRY_PREFIX = "Entry: "
 
 
 def build_window():
@@ -34,6 +36,12 @@ def build_window():
     entry.set_placeholder_text("type here")
     button = Gtk.Button(label=BUTTON_TEXT)
     check = Gtk.CheckButton(label=CHECK_TEXT)
+
+    # State changes the live gate reads back through AT-SPI after real input:
+    # clicking the button renames the label, typing into the entry mirrors it.
+    button.connect("clicked", lambda _button: label.set_text(CLICKED_TEXT))
+    entry.connect("changed",
+                  lambda widget: label.set_text(ENTRY_PREFIX + widget.get_text()))
 
     for widget in (label, entry, button, check):
         box.pack_start(widget, False, False, 0)

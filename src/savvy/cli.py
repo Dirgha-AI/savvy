@@ -144,6 +144,10 @@ def main(argv: list[str] | None = None) -> int:
         from .preflight import main as preflight_main
 
         return preflight_main(args[1:])
+    if args[0] == "live-gate":
+        from .live_gate import main as live_gate_main
+
+        return live_gate_main(args[1:])
     if args[0] == "schedule":
         from .schedule_cli import main as schedule_main
 
@@ -174,9 +178,10 @@ def main(argv: list[str] | None = None) -> int:
         print("       savvy trajectories show <path> [--json]")
         print("       savvy instabox machines|get|usage|create|exec|suspend|resume|stop|start|delete|offload ...")
         print("       savvy preflight [--json]")
+        print("       savvy live-gate [--live] [--out DIR] [--json]")
         print("       savvy evaluate-pair --pair-id ID --base ANSWER --twin ANSWER [--json]")
         return 0
-    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, schedule, run, models, parse, instabox, preflight, evaluate-pair)")
+    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, schedule, run, models, parse, instabox, preflight, live-gate, evaluate-pair)")
     return 2
 
 

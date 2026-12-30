@@ -29,7 +29,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "step 1/6: creating deterministic TextEdit fixture document"
+echo "step 1/7: creating deterministic TextEdit fixture document"
 # A hosted macOS runner can stall TextEdit's first launch (state restore,
 # iCloud or the open-panel prompt), which makes a direct `make new document`
 # AppleEvent time out after 120 s. Suppress state restore, open a fixture file
@@ -61,13 +61,13 @@ if [ "$ready" -ne 1 ]; then
   sleep 2
 fi
 
-echo "step 2/6: activating TextEdit"
+echo "step 2/7: activating TextEdit"
 osascript -e 'with timeout of 15 seconds' \
   -e 'tell application "TextEdit" to activate' \
   -e 'end timeout'
 sleep 2
 
-echo "step 3/6: running live AX smoke against TextEdit"
+echo "step 3/7: running live AX smoke against TextEdit"
 # Each System Events property read is one AppleEvent: the default depth-8 /
 # 800-node walk took 85 s on the arm64 runner (run 52367378574) and timed out
 # past 180 s on the Intel runner (run 52660537157). Depth 4 / 200 nodes keeps
@@ -78,7 +78,7 @@ echo "step 3/6: running live AX smoke against TextEdit"
   --depth "${SAVVY_AX_DEPTH:-4}" --max-nodes "${SAVVY_AX_NODES:-200}" \
   --save "$OUT_DIR/ax-dump.json" --limit 20 | tee "$OUT_DIR/smoke.txt"
 
-echo "step 4/6: verifying the raw dump through the Savvy AX driver"
+echo "step 4/7: verifying the raw dump through the Savvy AX driver"
 "$PYTHON" - "$OUT_DIR/ax-dump.json" <<'PY'
 import json
 import sys
@@ -125,5 +125,36 @@ print(f"PASS: live AX dump contains app {app!r}, window {window!r}, "
       f"the fixture text 'Hello from AX fixture', and {len(elements)} parsed element(s)")
 PY
 
-echo "step 5/6: PASS (dump saved at $OUT_DIR/ax-dump.json)"
-echo "step 6/6: cleanup will quit TextEdit via EXIT trap"
+echo "step 5/7: typing a sentinel into TextEdit through System Events (real OS input)"
+osascript -e 'with timeout of 15 seconds' \
+  -e 'tell application "TextEdit" to activate' \
+  -e 'end timeout' >/dev/null 2>&1 || true
+sleep 1
+osascript -e 'with timeout of 15 seconds' \
+  -e 'tell application "System Events" to keystroke "savvy-live-gate"' \
+  -e 'end timeout'
+sleep 1
+
+echo "step 6/7: re-reading AX and verifying the typed sentinel appeared"
+"$PYTHON" "$ROOT/scripts/ax_smoke.py" --live --app TextEdit \
+  --depth "${SAVVY_AX_DEPTH:-4}" --max-nodes "${SAVVY_AX_NODES:-200}" \
+  --save "$OUT_DIR/ax-after-input.json" --limit 5 > "$OUT_DIR/smoke-input.txt" 2>&1
+"$PYTHON" - "$OUT_DIR/ax-after-input.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+sentinel = "savvy-live-gate"
+try:
+    dump = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+except (OSError, json.JSONDecodeError) as exc:
+    print(f"FAIL: AX dump after input is unreadable: {exc}")
+    raise SystemExit(1)
+if sentinel not in json.dumps(dump, ensure_ascii=False):
+    print(f"FAIL: typed sentinel {sentinel!r} is not in the AX dump after the keystroke")
+    raise SystemExit(1)
+print(f"PASS: live AX dump shows the typed sentinel {sentinel!r}")
+PY
+
+echo "step 7/7: PASS (dumps saved at $OUT_DIR/ax-dump.json and $OUT_DIR/ax-after-input.json)"
+echo "cleanup will quit TextEdit via EXIT trap"
