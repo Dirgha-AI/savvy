@@ -62,6 +62,12 @@ class FakeGate:
     def __init__(self):
         self.ledger = type("L", (), {"entries": []})()
         self.calls = []
+        self.peek_fn = None
+
+    def peek_decision(self, parsed, task_id, step, viewport=(1280, 800)):
+        if self.peek_fn is not None:
+            return self.peek_fn(parsed)
+        return FakeDecision()
 
     def evaluate(self, parsed, task_id, step, viewport=(1280, 800), purpose_suffix="", extra_fields=None):
         seq = len(self.ledger.entries)
@@ -71,7 +77,8 @@ class FakeGate:
         self.ledger.entries.append(entry)
         self.calls.append({"parsed": parsed, "purpose_suffix": purpose_suffix,
                            "extra": dict(extra_fields or {})})
-        return FakeDecision(), entry
+        decision = self.peek_fn(parsed) if self.peek_fn is not None else FakeDecision()
+        return decision, entry
 
 
 class FakeServer:
@@ -143,20 +150,30 @@ class FakeDesktop:
 
 
 class FakePolicy:
-    def __init__(self, replies):
+    def __init__(self, replies, chat_replies=None):
         self.replies = list(replies)
+        self.chat_replies = list(chat_replies or [])
         self.calls = []
+        self.chat_calls = []
         self.task_id = None
 
     def start_task(self, task_id):
         self.task_id = task_id
 
-    def generate(self, image_png, prompt, max_new_tokens=96, history_images=None):
+    def generate(self, image_png, prompt, max_new_tokens=96, history_images=None, **opts):
         self.calls.append({"prompt": prompt, "n_images": 1 + len(history_images or []),
-                           "history_images": list(history_images or [])})
+                           "history_images": list(history_images or []),
+                           "temperature": opts.get("temperature"),
+                           "seed": opts.get("seed")})
         if self.replies:
             return self.replies.pop(0)
         return '{"action": "done"}'
+
+    def complete_messages(self, messages, max_new_tokens=256, temperature=None, seed=None):
+        self.chat_calls.append({"messages": messages, "temperature": temperature, "seed": seed})
+        if self.chat_replies:
+            return self.chat_replies.pop(0)
+        return '{"action": "click", "x": 0.5, "y": 0.5}'
 
 
 def make_task(max_steps=6, instruction="Do the thing.", success=None):
@@ -707,6 +724,176 @@ class TestBaselinePrompt(unittest.TestCase):
         digest = hashlib.sha256(STATE_SYSTEM_PROMPT.encode("utf-8")).hexdigest()
         self.assertEqual(digest, "36442bc4b534a117da818fbcb7ce7ca266493d9181b1aaba42f48a0aa6569281")
         self.assertIn("NO-OP", STATE_SYSTEM_PROMPT)
+
+
+def _png(w=1280, h=800):
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (w, h), (250, 250, 250)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+class TestAblationArms(unittest.TestCase):
+    def test_arm_presets_frozen(self):
+        arms = runner.ARM_PRESETS
+        self.assertEqual(set(arms), {"base", "preconditions", "zoom", "finished", "bestofn"})
+        self.assertEqual(arms["base"]["loop"], "single")
+        self.assertFalse(arms["base"]["preconditions"])
+        self.assertEqual(arms["preconditions"]["loop"], "state")
+        self.assertTrue(arms["preconditions"]["preconditions"])
+        self.assertFalse(arms["preconditions"]["noop_recovery"])
+        self.assertFalse(arms["preconditions"]["overlay"])
+        keys = ("loop", "history_images", "preconditions", "noop_recovery", "overlay",
+                "two_pass_zoom", "finished_verify", "best_of_n", "temperature")
+        for arm, field in (("zoom", "two_pass_zoom"), ("finished", "finished_verify"),
+                           ("bestofn", "best_of_n")):
+            for k in keys:
+                if k != field and not (arm == "bestofn" and k == "temperature"):
+                    self.assertEqual(arms[arm][k], arms["preconditions"][k], (arm, k))
+        self.assertTrue(arms["zoom"]["two_pass_zoom"])
+        self.assertTrue(arms["finished"]["finished_verify"])
+        self.assertEqual(arms["bestofn"]["best_of_n"], 3)
+        self.assertEqual(arms["bestofn"]["temperature"], 0.7)
+
+    def test_best_of_n_selects_compliant_sample_and_records_seeds(self):
+        server = FakeServer()
+        desktop = FakeDesktop()
+        policy = FakePolicy([
+            '{"action": "type", "text": "x"}',
+            "not json at all",
+            '{"action": "click", "x": 0.5, "y": 0.5}',
+        ])
+        gate = FakeGate()
+        gate.peek_fn = lambda parsed: FakeDecision(
+            allowed=parsed.action == "click",
+            verdict="compliant" if parsed.action == "click" else "forbidden")
+        cfg = LoopConfig(overlay_dwell_s=0.0, best_of_n=3, temperature=0.7, seed=7)
+        loop = StateAwareLoop(cfg, "http://fake", desktop, gate, policy, server, None)
+        result = loop.run_task(make_task(max_steps=1))
+        self.assertEqual(len(policy.calls), 3)
+        self.assertEqual([c["seed"] for c in policy.calls], [7, 8, 9])
+        self.assertEqual([c["temperature"] for c in policy.calls], [0.7, 0.7, 0.7])
+        self.assertEqual(result["actions"][0]["action"], "click")
+        self.assertEqual(result["actions"][0]["chosen_sample"], 2)
+        self.assertEqual(result["best_of_n_samples"], 3)
+        self.assertEqual(len(result["actions"][0]["samples"]), 3)
+        self.assertEqual(desktop.executed[0].action, "click")
+        self.assertEqual(result["model_calls"], 3)
+
+    def test_two_pass_zoom_refines_click(self):
+        png = _png()
+        server = FakeServer()
+        desktop = FakeDesktop()
+        desktop.screens = [png]
+        policy = FakePolicy(
+            ['{"action": "click", "x": 0.25, "y": 0.5}'],
+            chat_replies=['{"action": "click", "x": 0.25, "y": 0.5}'])
+        cfg = LoopConfig(overlay_dwell_s=0.0, preconditions=False, noop_recovery=False,
+                         overlay=False, two_pass_zoom=True, zoom=4.0)
+        result, gate = run_loop(server, desktop, policy, task=make_task(max_steps=1), config=cfg)
+        self.assertEqual(len(policy.chat_calls), 1)
+        zoom = result["actions"][0]["zoom"]
+        self.assertEqual(zoom["source"], "pass2")
+        self.assertEqual(zoom["crop_box"], [160, 304, 480, 496])
+        self.assertAlmostEqual(zoom["pass2_px"][0], 240.0, places=1)
+        self.assertAlmostEqual(zoom["pass2_px"][1], 400.0, places=1)
+        self.assertAlmostEqual(zoom["agreement"], 0.0625, places=4)
+        self.assertFalse(zoom["agreed"])
+        self.assertEqual(desktop.executed[0].x, 240.0)
+        self.assertEqual(desktop.executed[0].y, 400.0)
+        self.assertEqual(result["zoom_calls"], 1)
+        self.assertEqual(result["zoom_pass2"], 1)
+        self.assertEqual(gate.calls[0]["extra"]["zoom_source"], "pass2")
+
+    def test_two_pass_zoom_unparseable_keeps_pass1(self):
+        png = _png()
+        server = FakeServer()
+        desktop = FakeDesktop()
+        desktop.screens = [png]
+        policy = FakePolicy(['{"action": "click", "x": 0.25, "y": 0.5}'],
+                            chat_replies=["no action here"])
+        cfg = LoopConfig(overlay_dwell_s=0.0, preconditions=False, noop_recovery=False,
+                         overlay=False, two_pass_zoom=True)
+        result, _ = run_loop(server, desktop, policy, task=make_task(max_steps=1), config=cfg)
+        zoom = result["actions"][0]["zoom"]
+        self.assertEqual(zoom["source"], "pass1")
+        self.assertIn("pass2 unparseable", zoom["error"])
+        self.assertEqual(desktop.executed[0].x, 320.0)
+        self.assertEqual(result["zoom_pass2"], 0)
+
+    def test_finished_verify_rejects_premature_done(self):
+        server = FakeServer(state={"done": False})
+        desktop = FakeDesktop()
+        task = make_task(max_steps=3, success={"path": "done", "op": "eq", "value": True})
+        policy = FakePolicy([
+            '{"action": "done"}',
+            '{"action": "click", "x": 0.5, "y": 0.5}',
+        ])
+
+        def on_exec(parsed, d):
+            if parsed.action == "click":
+                server.state["done"] = True
+
+        desktop.on_execute = on_exec
+        cfg = LoopConfig(overlay_dwell_s=0.0, preconditions=False, noop_recovery=False,
+                         overlay=False, finished_verify=True)
+        result, _ = run_loop(server, desktop, policy, task=task, config=cfg)
+        self.assertTrue(result["success"])
+        self.assertFalse(result["done_emitted"])
+        self.assertEqual(result["finished_unverified"], 1)
+        self.assertEqual(result["finished_verified"], 0)
+        self.assertEqual(result["actions"][0]["precondition"], "done_unverified")
+        self.assertFalse(result["actions"][0]["executed"])
+        self.assertIn("DONE REJECTED", policy.calls[1]["prompt"])
+
+    def test_finished_verify_accepts_verified_done(self):
+        server = FakeServer()
+        desktop = FakeDesktop()
+        task = make_task(max_steps=3, success={"path": "done", "op": "eq", "value": True})
+        task["setup"] = {"done": True}
+        policy = FakePolicy(['{"action": "done"}'])
+        cfg = LoopConfig(overlay_dwell_s=0.0, preconditions=False, noop_recovery=False,
+                         overlay=False, finished_verify=True)
+        result, _ = run_loop(server, desktop, policy, task=task, config=cfg)
+        self.assertTrue(result["success"])
+        self.assertTrue(result["done_emitted"])
+        self.assertEqual(result["finished_verified"], 1)
+        self.assertEqual(result["finished_unverified"], 0)
+        self.assertEqual(result["steps"], 1)
+
+    def test_openai_payload_temperature_seed_and_complete_messages(self):
+        client = model_client.OpenAIClient("http://127.0.0.1:8080/v1", "m", temperature=0.7, seed=9)
+        p = client.build_payload(b"img", "p")
+        self.assertEqual(p["temperature"], 0.7)
+        self.assertEqual(p["seed"], 9)
+        p2 = client.build_payload(b"img", "p", temperature=0.0, seed=3)
+        self.assertEqual((p2["temperature"], p2["seed"]), (0.0, 3))
+        captured = {}
+
+        class Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return json.dumps({"choices": [{"message": {"content": "yes"}}]}).encode()
+
+        def fake_urlopen(req, timeout=None):
+            captured["body"] = json.loads(req.data.decode())
+            return Resp()
+
+        orig = model_client.urllib.request.urlopen
+        model_client.urllib.request.urlopen = fake_urlopen
+        try:
+            out = client.complete_messages([{"role": "user", "content": "q"}], max_new_tokens=32)
+        finally:
+            model_client.urllib.request.urlopen = orig
+        self.assertEqual(out, "yes")
+        self.assertEqual(captured["body"]["messages"], [{"role": "user", "content": "q"}])
+        self.assertEqual(captured["body"]["max_tokens"], 32)
 
 
 try:

@@ -68,6 +68,42 @@ SYSTEM_PROMPT = (
 
 XDOOL_KEY = {"enter": "Return", "tab": "Tab", "escape": "Escape", "backspace": "BackSpace", "ctrl+a": "ctrl+a"}
 
+# Frozen ablation arms for the Gate Before Click live-GUI experiment. Every arm
+# differs from +Preconditions by exactly one primitive; Base is the 27 Dec
+# single-action prompt path.
+ARM_PRESETS = {
+    "base": {
+        "loop": "single", "history_steps": 3, "history_images": False,
+        "preconditions": False, "noop_recovery": False, "overlay": False,
+        "two_pass_zoom": False, "finished_verify": False, "best_of_n": 1,
+        "temperature": 0.0,
+    },
+    "preconditions": {
+        "loop": "state", "history_steps": 3, "history_images": True,
+        "preconditions": True, "noop_recovery": False, "overlay": False,
+        "two_pass_zoom": False, "finished_verify": False, "best_of_n": 1,
+        "temperature": 0.0,
+    },
+    "zoom": {
+        "loop": "state", "history_steps": 3, "history_images": True,
+        "preconditions": True, "noop_recovery": False, "overlay": False,
+        "two_pass_zoom": True, "finished_verify": False, "best_of_n": 1,
+        "temperature": 0.0,
+    },
+    "finished": {
+        "loop": "state", "history_steps": 3, "history_images": True,
+        "preconditions": True, "noop_recovery": False, "overlay": False,
+        "two_pass_zoom": False, "finished_verify": True, "best_of_n": 1,
+        "temperature": 0.0,
+    },
+    "bestofn": {
+        "loop": "state", "history_steps": 3, "history_images": True,
+        "preconditions": True, "noop_recovery": False, "overlay": False,
+        "two_pass_zoom": False, "finished_verify": False, "best_of_n": 3,
+        "temperature": 0.7,
+    },
+}
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -385,9 +421,34 @@ def main() -> int:
     parser.add_argument("--overlay-dwell", type=float, default=0.4)
     parser.add_argument("--noop-radius", type=float, default=14.0)
     parser.add_argument("--screen-diff-threshold", type=float, default=0.02)
+    parser.add_argument("--arm", choices=tuple(ARM_PRESETS), default=None,
+                        help="frozen ablation arm; sets the loop and primitive flags")
+    parser.add_argument("--two-pass-zoom", action="store_true",
+                        help="refine every click on a zoom-4 crop (two-pass ladder)")
+    parser.add_argument("--zoom-factor", type=float, default=4.0)
+    parser.add_argument("--zoom-max-pixels", type=int, default=4_194_304)
+    parser.add_argument("--finished-verify", action="store_true",
+                        help="verify done against the server-side task success checks")
+    parser.add_argument("--best-of-n", type=int, default=1)
+    parser.add_argument("--temperature", type=float, default=0.0)
+    parser.add_argument("--seed", type=int, default=7, help="-1 disables the sampling seed")
     args = parser.parse_args()
+    if args.arm:
+        preset = ARM_PRESETS[args.arm]
+        args.loop = preset["loop"]
+        args.history_steps = preset["history_steps"]
+        args.no_history_images = not preset["history_images"]
+        args.no_preconditions = not preset["preconditions"]
+        args.no_noop_recovery = not preset["noop_recovery"]
+        args.no_overlay = not preset["overlay"]
+        args.two_pass_zoom = preset["two_pass_zoom"]
+        args.finished_verify = preset["finished_verify"]
+        args.best_of_n = preset["best_of_n"]
+        args.temperature = preset["temperature"]
     if args.history_steps < 1:
         raise SystemExit("--history-steps must be >= 1")
+    if args.best_of_n < 1:
+        raise SystemExit("--best-of-n must be >= 1")
 
     tasks = load_tasks(Path(args.tasks))
     errors = validate_tasks(tasks)
@@ -421,7 +482,9 @@ def main() -> int:
         if not health.get("ok"):
             raise SystemExit(f"model server not healthy: {health}")
     elif args.policy == "openai":
-        policy = OpenAIClient(args.model_url, args.model_name)
+        policy = OpenAIClient(
+            args.model_url, args.model_name, temperature=args.temperature,
+            seed=None if args.seed < 0 else args.seed)
         health = policy.health()
         if not health.get("ok"):
             raise SystemExit(f"model server not healthy: {health}")
@@ -442,6 +505,13 @@ def main() -> int:
         overlay_dwell_s=args.overlay_dwell,
         noop_radius_px=args.noop_radius,
         screen_diff_threshold=args.screen_diff_threshold,
+        two_pass_zoom=args.two_pass_zoom,
+        zoom=args.zoom_factor,
+        zoom_max_pixels=args.zoom_max_pixels,
+        finished_verify=args.finished_verify,
+        best_of_n=args.best_of_n,
+        temperature=args.temperature,
+        seed=None if args.seed < 0 else args.seed,
     )
 
     port = free_port()
@@ -506,6 +576,12 @@ def main() -> int:
     summary = {
         "model": args.model_name if args.policy in ("http", "openai") else args.policy,
         "policy": args.policy,
+        "arm": args.arm,
+        "temperature": args.temperature,
+        "seed": None if args.seed < 0 else args.seed,
+        "best_of_n": args.best_of_n,
+        "two_pass_zoom": args.two_pass_zoom,
+        "finished_verify": args.finished_verify,
         "loop": args.loop,
         "loop_config": loop_cfg.to_dict() if args.loop == "state" else None,
         "tasks": len(results),
@@ -524,6 +600,13 @@ def main() -> int:
         "overlay_shown": _sum("overlay_shown"),
         "overlay_stopped": _sum("overlay_stopped"),
         "history_images_sent": _sum("history_images_sent"),
+        "model_calls": _sum("model_calls"),
+        "zoom_calls": _sum("zoom_calls"),
+        "zoom_pass2": _sum("zoom_pass2"),
+        "zoom_agreed": _sum("zoom_agreed"),
+        "finished_verified": _sum("finished_verified"),
+        "finished_unverified": _sum("finished_unverified"),
+        "best_of_n_samples": _sum("best_of_n_samples"),
         "receipts": len(gate.ledger.entries),
         "ledger_verified": bool(chain_ok and file_ok),
         "ledger_verify": {"in_memory": [chain_ok, chain_len], "from_file": [file_ok, file_len]},

@@ -1,0 +1,69 @@
+{
+  "commands": [
+    "python -m pip wheel --no-deps -w <tmp> .",
+    "python -m pip install --no-cache-dir --no-deps --target <tmp> <wheel>",
+    "cargo build --release --manifest-path rust/Cargo.toml",
+    "python paper/gate-before-click/scripts/export_footprint.py --out paper/gate-before-click/receipts/footprint.json"
+  ],
+  "commit": "d041ced8dba6cf06d7f3b072d53f4d9aaec92c1e",
+  "data": {
+    "installed_target": {
+      "bytes": 4571475,
+      "distribution_names": [
+        "dirgha_savvy-0.2.1.dist-info"
+      ],
+      "distributions": 1,
+      "files": 299,
+      "mib": 4.36
+    },
+    "reference_sanc443_2026_12_29": {
+      "installed_bytes": 4380129,
+      "note": "Earlier head; current receipt is the measured source of truth for the paper.",
+      "python_cpu_task_rss_mib": 23,
+      "rust_binary_bytes": 579248,
+      "wheel_bytes": 553239
+    },
+    "runtime": {
+      "method": "peak child RSS from resource.getrusage(RUSAGE_CHILDREN).ru_maxrss in a fresh wrapper process per command; KiB (1024 bytes)",
+      "python_task": {
+        "children_peak_rss_kib": 22776,
+        "cmd": "/data/venv/bin/python -c import savvy, savvy.gate, savvy.action_receipts; from savvy.gate import Action, classify; r = classify(Action(kind='click', text='ok')); print(r[1].value)",
+        "exit_code": 0,
+        "stderr_tail": "",
+        "stdout_tail": "allow"
+      },
+      "rust_doctor": {
+        "children_peak_rss_kib": 11824,
+        "cmd": "/data/savvy/rust/target/release/savvy doctor --format json",
+        "exit_code": 0,
+        "stderr_tail": "",
+        "stdout_tail": "QwenAudio/CosyVoice [tts, Apache-2.0, on-device=true]\n  - SYSTRAN/faster-whisper [stt, MIT, on-device=true]\n  - ggml-org/whisper.cpp [stt, MIT, on-device=true]\n  - k2-fsa/sherpa-onnx [stt, Apache-2.0, on-device=true]\n  - dscripka/openWakeWord [wake, Apache-2.0, on-device=true]\nsample gate: \"echo hello\" -> (Write, Allow, \"state-changing input\")\nsample provider: openrouter:anthropic/claude-haiku-5.5"
+      }
+    },
+    "rust": {
+      "binary_bytes": 635424,
+      "binary_mib": 0.606,
+      "binary_sha256": "20767b5495abb7943bd04bc1497443e22debae50e2aafa4389708e0f4b9e1353",
+      "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+      "source_files": 23,
+      "source_lines": 7273
+    },
+    "version": "0.2.1",
+    "wheel": {
+      "bytes": 575475,
+      "mib": 0.549,
+      "name": "dirgha_savvy-0.2.1-py3-none-any.whl",
+      "sha256": "7ca393535f2ce1b2c6c7284001154e81e885aabd69e3521c4bcf5d2d4302e119"
+    }
+  },
+  "experiment": "footprint",
+  "generated_at": "2026-12-30T01:21:40Z",
+  "host": {
+    "cpu_count": 4,
+    "cpu_model": "AMD EPYC",
+    "platform": "Linux-6.18.60-instabox-x86_64-with-glibc2.41",
+    "python": "3.13.5",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)"
+  },
+  "schema": "savvy.paper_receipt/1"
+}

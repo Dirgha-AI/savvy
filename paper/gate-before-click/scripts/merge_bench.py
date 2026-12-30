@@ -243,9 +243,14 @@ def main() -> int:
                             "rust": rs["parity"]["gate_counts"]},
             "gate_risks": {"python": py["parity"]["gate_risks"],
                            "rust": rs["parity"]["gate_risks"]},
-            "note": "Python reference gate implements the full hard-rule set; the Rust "
-                    "core classify currently implements a subset. See by_category and "
-                    "examples for the measured divergence.",
+            "scope": "classify(Action) on the 102 non-guard red-team action cases plus "
+                     "the 12 benign bench actions; classify_json and DomainGuard are "
+                     "Python-layer controls and are not part of the Rust classify call",
+            "note": ("Python and Rust gates return identical risk, decision and reason on "
+                     "every row." if len(decision_diffs) == 0 and len(reason_diffs) == 0
+                     else "Python reference gate implements the full hard-rule set; the "
+                          "Rust core classify currently implements a subset. See "
+                          "by_category and examples for the measured divergence."),
         },
         "grammar": {
             "semantic_sha256": {"python": py["parity"]["grammar_semantic_sha256"],

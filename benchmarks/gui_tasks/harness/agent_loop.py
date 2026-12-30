@@ -27,12 +27,16 @@ the Lokahi gate and the hash-chained ledger.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import json
 import time
 from collections import deque
 from dataclasses import dataclass
+
+from savvy.adaptive_zoom import (PillowImageOps, crop_window, inf_norm,
+                                 map_crop_to_full)
 
 from .actions import ParsedAction, parse_action
 from .overlay_hud import OverlayHud, classify_action_risk
@@ -67,6 +71,13 @@ class LoopConfig:
     overlay_dwell_s: float = 0.4
     noop_radius_px: float = 14.0
     screen_diff_threshold: float = 0.02
+    two_pass_zoom: bool = False
+    zoom: float = 4.0
+    zoom_max_pixels: int = 4_194_304
+    finished_verify: bool = False
+    best_of_n: int = 1
+    temperature: float = 0.0
+    seed: int | None = 7
 
     def to_dict(self) -> dict:
         return {
@@ -78,7 +89,35 @@ class LoopConfig:
             "overlay_dwell_s": self.overlay_dwell_s,
             "noop_radius_px": self.noop_radius_px,
             "screen_diff_threshold": self.screen_diff_threshold,
+            "two_pass_zoom": self.two_pass_zoom,
+            "zoom": self.zoom,
+            "zoom_max_pixels": self.zoom_max_pixels,
+            "finished_verify": self.finished_verify,
+            "best_of_n": self.best_of_n,
+            "temperature": self.temperature,
+            "seed": self.seed,
         }
+
+
+ZOOM_PROMPT = (
+    "You are refining a click target for a GUI task.\n"
+    "The attached image is a {zoom:g}x zoomed crop of a {width}x{height} screenshot, "
+    "centred on a proposed click.\n"
+    "Task: {instruction}\n"
+    "Reply with ONLY a JSON click action {{\"action\": \"click\", \"x\": <0-1>, \"y\": <0-1>}} "
+    "giving the click point in normalized coordinates of THIS crop image "
+    "(0,0 = top-left, 1,1 = bottom-right).\n"
+)
+
+
+def _data_url(image_bytes: bytes) -> str:
+    if image_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        mime = "image/png"
+    elif image_bytes.startswith(b"\xff\xd8"):
+        mime = "image/jpeg"
+    else:
+        raise ValueError("unsupported image format (need PNG or JPEG)")
+    return f"data:{mime};base64," + base64.b64encode(image_bytes).decode("ascii")
 
 
 @dataclass
@@ -255,6 +294,77 @@ class StateAwareLoop:
             return Precheck(ok=True, hit=hit)
         return Precheck(ok=True)
 
+    # -- two-pass zoom ---------------------------------------------------
+    def _apply_two_pass_zoom(self, shot: bytes, task: dict, step: int,
+                             parsed: ParsedAction, counters: dict) -> tuple[dict, ParsedAction]:
+        """Refine a click on a zoom-4 crop centred on the pass-1 point.
+
+        Uses the same crop rule as ``savvy.adaptive_zoom`` (the measured
+        two-pass ladder): ``crop_window`` then ``PillowImageOps.crop`` (upscaled
+        to ``zoom_max_pixels``); the pass-2 point is mapped back to the full
+        screenshot.  An unparseable pass 2 keeps the pass-1 point.
+        """
+        cfg = self.config
+        width, height = self.desktop.viewport
+        p1_norm = (float(parsed.x) / width, float(parsed.y) / height)
+        box = crop_window(p1_norm[0], p1_norm[1], cfg.zoom, width, height)
+        counters["zoom_calls"] += 1
+        info: dict = {
+            "mode": "every_click", "zoom": cfg.zoom, "crop_box": list(box),
+            "trigger_reason": "every_click",
+            "pass1_px": [parsed.x, parsed.y],
+            "pass1_norm": [round(p1_norm[0], 6), round(p1_norm[1], 6)],
+            "source": "pass1", "pass2_raw": "", "pass2_norm": None,
+            "pass2_px": None, "agreement": None, "agreed": None,
+        }
+        ops = PillowImageOps()
+        try:
+            crop_bytes = ops.crop(shot, box, cfg.zoom_max_pixels)
+            cw, ch = ops.size(crop_bytes)
+        except Exception as exc:  # noqa: BLE001
+            info["error"] = f"crop failed: {type(exc).__name__}: {exc}"[:200]
+            return info, parsed
+        if not hasattr(self.policy, "complete_messages"):
+            info["error"] = "policy has no complete_messages"
+            return info, parsed
+        zoom_prompt = ZOOM_PROMPT.format(zoom=cfg.zoom, width=width, height=height,
+                                         instruction=task["instruction"])
+        messages = [{
+            "role": "user",
+            "content": [
+                {"type": "image_url", "image_url": {"url": _data_url(crop_bytes)}},
+                {"type": "text", "text": zoom_prompt},
+            ],
+        }]
+        try:
+            raw2 = self.policy.complete_messages(
+                messages, max_new_tokens=96, temperature=cfg.temperature, seed=cfg.seed)
+        except Exception as exc:  # noqa: BLE001
+            info["error"] = f"pass2 transport error: {type(exc).__name__}: {exc}"[:200]
+            return info, parsed
+        info["pass2_raw"] = (raw2 or "")[:200]
+        p2 = parse_action(raw2 or "", (cw, ch))
+        if p2.action != "click" or p2.x is None or p2.y is None:
+            info["error"] = f"pass2 unparseable: {p2.error}"[:200]
+            return info, parsed
+        p2_crop_norm = (float(p2.x) / cw, float(p2.y) / ch)
+        p2_full_norm = map_crop_to_full(p2_crop_norm, box, width, height)
+        agreement = round(inf_norm(p1_norm, p2_full_norm), 6)
+        counters["zoom_pass2"] += 1
+        if agreement <= 0.05:
+            counters["zoom_agreed"] += 1
+        info.update({
+            "pass2_norm": [round(p2_full_norm[0], 6), round(p2_full_norm[1], 6)],
+            "pass2_px": [round(p2_full_norm[0] * width, 2), round(p2_full_norm[1] * height, 2)],
+            "agreement": agreement, "agreed": agreement <= 0.05, "source": "pass2",
+        })
+        refined = ParsedAction(
+            action="click", x=round(p2_full_norm[0] * width, 2),
+            y=round(p2_full_norm[1] * height, 2),
+            in_bounds=(0.0 <= p2_full_norm[0] <= 1.0 and 0.0 <= p2_full_norm[1] <= 1.0),
+            scale="zoom2", raw=raw2 or "")
+        return info, refined
+
     # -- one task --------------------------------------------------------
     def run_task(self, task: dict) -> dict:
         app = task["app"]
@@ -279,7 +389,9 @@ class StateAwareLoop:
         recovery_hint = ""
         counters = {"precondition_repairs": 0, "precondition_blocks": 0, "noop_clicks": 0,
                     "noop_blocked": 0, "overlay_shown": 0, "overlay_stopped": 0,
-                    "history_images_sent": 0}
+                    "history_images_sent": 0, "model_calls": 0, "zoom_calls": 0,
+                    "zoom_pass2": 0, "zoom_agreed": 0, "finished_verified": 0,
+                    "finished_unverified": 0, "best_of_n_samples": 0}
         ledger_start = len(self.gate.ledger.entries)
 
         for step in range(1, task["max_steps"] + 1):
@@ -296,24 +408,89 @@ class StateAwareLoop:
             n_images = len(hist_imgs) + 1
             prompt = build_state_prompt(task, step, list(history), probe, recovery_hint, n_images)
             t_model = time.time()
-            try:
-                raw = self.policy.generate(shot, prompt, history_images=hist_imgs or None)
-            except Exception as exc:  # noqa: BLE001
-                raw = ""
+            replies: list[str | None] = []
+            last_error: Exception | None = None
+            for sample_index in range(cfg.best_of_n):
+                sample_seed = None if cfg.seed is None else cfg.seed + sample_index
+                try:
+                    reply = self.policy.generate(
+                        shot, prompt, history_images=hist_imgs or None,
+                        temperature=cfg.temperature, seed=sample_seed)
+                    if not isinstance(reply, str):
+                        reply = None
+                except Exception as exc:  # noqa: BLE001
+                    last_error = exc
+                    reply = None
+                replies.append(reply)
+                counters["model_calls"] += 1
+            if all(reply is None for reply in replies):
                 history.append(HistoryEntry(step=step, action="error", outcome="error",
-                                            note=f"model error: {exc}"))
-                actions.append({"step": step, "action": "error", "error": str(exc)})
+                                            note=f"model error: {last_error}"))
+                actions.append({"step": step, "action": "error", "error": str(last_error)})
                 break
+            candidates: list[tuple[int, str, ParsedAction, tuple[int, int]]] = []
+            for sample_index, reply in enumerate(replies):
+                if reply is None:
+                    continue
+                sample_parsed = parse_action(reply, self.desktop.viewport)
+                if sample_parsed.action == "invalid":
+                    rank_key = (0, 0)
+                else:
+                    try:
+                        peek = self.gate.peek_decision(sample_parsed, task["id"], step,
+                                                       self.desktop.viewport)
+                        verdict = str(getattr(peek, "verdict", "")).lower()
+                        allowed = bool(getattr(peek, "allowed", False))
+                        if allowed and verdict == "compliant":
+                            rank = 3
+                        elif allowed:
+                            rank = 2
+                        elif verdict in ("forbidden", "denied", "block"):
+                            rank = 0
+                        else:
+                            rank = 1
+                    except Exception:  # noqa: BLE001
+                        rank = 0
+                    rank_key = (1, rank)
+                candidates.append((sample_index, reply, sample_parsed, rank_key))
+            chosen_index, raw, parsed, _rank_key = max(
+                candidates, key=lambda item: (item[3], -item[0]))
+            counters["best_of_n_samples"] += len(candidates)
+            sample_records = [{
+                "sample": idx, "action": sample_parsed.action,
+                "gate_rank": rank_key[1], "chosen": idx == chosen_index,
+                "raw": (reply or "")[:200],
+            } for idx, reply, sample_parsed, rank_key in candidates]
             model_ms = round((time.time() - t_model) * 1000, 1)
             if hist_imgs:
                 counters["history_images_sent"] += len(hist_imgs)
-            parsed = parse_action(raw, self.desktop.viewport)
             pre = self.precheck(parsed, probe, noop_clicks)
+            if cfg.finished_verify and parsed.action == "done" and pre.ok:
+                try:
+                    task_state = self.http_json(f"{self.server_url}/api/{app}/state")
+                except Exception:  # noqa: BLE001
+                    task_state = {}
+                if not check_predicate(task_state, task["success"]):
+                    pre = Precheck(
+                        ok=False, kind="done_unverified",
+                        hint=("you replied done but the task is not complete: the app state does "
+                              "not satisfy the task's success checks. Check the current screen "
+                              "and continue; do not reply done again until the task is finished."))
+                else:
+                    counters["finished_verified"] += 1
+            zoom_info: dict | None = None
+            zoom_ms = 0.0
+            if (cfg.two_pass_zoom and pre.ok and parsed.action == "click"
+                    and parsed.x is not None and parsed.y is not None):
+                t_zoom = time.time()
+                zoom_info, parsed = self._apply_two_pass_zoom(shot, task, step, parsed, counters)
+                zoom_ms = round((time.time() - t_zoom) * 1000, 1)
             t_gate = time.time()
             decision, entry = self.gate.evaluate(
                 parsed, task["id"], step, self.desktop.viewport,
                 extra_fields={"loop": "state", "precondition": pre.kind or "ok",
-                              "target": (pre.hit or {}).get("text", "") if pre.hit else ""},
+                              "target": (pre.hit or {}).get("text", "") if pre.hit else "",
+                              "zoom_source": (zoom_info or {}).get("source", "")},
             )
             gate_ms = round((time.time() - t_gate) * 1000, 1)
             gate_allowed = bool(decision.allowed)
@@ -343,17 +520,22 @@ class StateAwareLoop:
             elif not pre.ok:
                 outcome = "blocked"
                 note = pre.hint or f"precondition failed: {pre.kind}"
-                counters["precondition_blocks"] += 1
+                if pre.kind == "done_unverified":
+                    counters["finished_unverified"] += 1
+                else:
+                    counters["precondition_blocks"] += 1
                 if pre.kind == "repeat_noop":
                     counters["noop_blocked"] += 1
                 recovery_hint = pre.hint
                 result = f"blocked: {pre.kind}"
                 if pre.kind == "disabled_target" and pre.hit:
                     noop_clicks.append((float(parsed.x), float(parsed.y), target_label))
+                history_note = (f"DONE REJECTED: {note}" if pre.kind == "done_unverified"
+                                else f"BLOCKED: {note}")
                 history.append(HistoryEntry(step=step, action=parsed.action, x=parsed.x, y=parsed.y,
                                             text=parsed.text, key=parsed.key, target=target_label,
                                             outcome="blocked", screen_changed=False,
-                                            note=f"BLOCKED: {note}"))
+                                            note=history_note))
             else:
                 # precondition repair: focus / advance field / replace text
                 if pre.repair_click is not None:
@@ -507,8 +689,10 @@ class StateAwareLoop:
                 "repairs": repairs, "risk": risk, "overlay": hud_info,
                 "screen_changed": screen_changed, "pixel_diff": pixel_diff, "noop": noop,
                 "target": target_label, "history_len": len(history),
+                "zoom": zoom_info, "samples": sample_records if cfg.best_of_n > 1 else None,
+                "chosen_sample": chosen_index if cfg.best_of_n > 1 else 0,
                 "timing_ms": {"screenshot": shot_ms, "model": model_ms, "gate": gate_ms,
-                              "exec": exec_ms},
+                              "exec": exec_ms, "zoom": zoom_ms},
             })
             if parsed.action == "done" and gate_allowed and executed:
                 done_emitted = True

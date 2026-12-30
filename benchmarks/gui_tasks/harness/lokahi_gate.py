@@ -106,9 +106,8 @@ class Gate:
             self.ledger_path.parent.mkdir(parents=True, exist_ok=True)
             self.ledger_path.write_text("", encoding="utf-8")
 
-    def evaluate(self, parsed: ParsedAction, task_id: str, step: int,
-                 viewport: tuple[int, int] = VIEWPORT, purpose_suffix: str = "",
-                 extra_fields: dict | None = None) -> tuple[object, dict]:
+    def _action_for(self, parsed: ParsedAction, task_id: str, step: int,
+                    viewport: tuple[int, int], purpose_suffix: str = ""):
         req = action_to_request(parsed, viewport)
         action = self._lokahi.Action(
             requester="agent:savvy-gui-bench",
@@ -118,6 +117,18 @@ class Gate:
             purpose=f"gui-task:{task_id}:step-{step}{purpose_suffix}",
             reversible=True,
         )
+        return action, req
+
+    def peek_decision(self, parsed: ParsedAction, task_id: str, step: int,
+                      viewport: tuple[int, int] = VIEWPORT) -> object:
+        """Evaluate a candidate action without appending to the ledger."""
+        action, _req = self._action_for(parsed, task_id, step, viewport)
+        return self._lokahi.evaluate(self.manifest, action, signer=self.signer)
+
+    def evaluate(self, parsed: ParsedAction, task_id: str, step: int,
+                 viewport: tuple[int, int] = VIEWPORT, purpose_suffix: str = "",
+                 extra_fields: dict | None = None) -> tuple[object, dict]:
+        action, req = self._action_for(parsed, task_id, step, viewport, purpose_suffix)
         decision = self._lokahi.evaluate(self.manifest, action, signer=self.signer)
         extra = {
             "task": task_id,

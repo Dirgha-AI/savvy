@@ -35,7 +35,7 @@ class HttpModelClient:
             return json.loads(resp.read().decode("utf-8"))
 
     def generate(self, image_png: bytes, prompt: str, max_new_tokens: int = 96,
-                 history_images: list[bytes] | None = None) -> str:
+                 history_images: list[bytes] | None = None, **opts) -> str:
         images = _image_parts(history_images, image_png)
         payload = json.dumps({
             "model": self.model_name,
@@ -64,10 +64,13 @@ class HttpModelClient:
 class OpenAIClient:
     """OpenAI-compatible chat-completions client (llama-server, vLLM)."""
 
-    def __init__(self, base_url: str, model_name: str, timeout: float = 180.0):
+    def __init__(self, base_url: str, model_name: str, timeout: float = 180.0,
+                 temperature: float = 0.0, seed: int | None = None):
         self.base_url = base_url.rstrip("/")
         self.model_name = model_name
         self.timeout = timeout
+        self.temperature = float(temperature)
+        self.seed = seed
 
     def health(self) -> dict:
         try:
@@ -78,35 +81,42 @@ class OpenAIClient:
             return {"ok": False, "error": str(exc)}
 
     def build_payload(self, image_png: bytes, prompt: str, max_new_tokens: int = 96,
-                      history_images: list[bytes] | None = None) -> dict:
+                      history_images: list[bytes] | None = None,
+                      temperature: float | None = None,
+                      seed: int | None = None) -> dict:
         content = []
         for img in _image_parts(history_images, image_png):
             b64 = base64.b64encode(img).decode("ascii")
             content.append({"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}})
         content.append({"type": "text", "text": prompt})
-        return {
+        payload = {
             "model": self.model_name,
             "messages": [{"role": "user", "content": content}],
-            "temperature": 0,
+            "temperature": self.temperature if temperature is None else float(temperature),
             "max_tokens": max_new_tokens,
         }
+        use_seed = self.seed if seed is None else seed
+        if use_seed is not None:
+            payload["seed"] = int(use_seed)
+        return payload
 
-    def generate(self, image_png: bytes, prompt: str, max_new_tokens: int = 96,
-                 history_images: list[bytes] | None = None) -> str:
-        payload = json.dumps(self.build_payload(image_png, prompt, max_new_tokens,
-                                                history_images)).encode("utf-8")
+    def _post(self, payload: dict) -> dict:
+        data = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(
-            f"{self.base_url}/chat/completions", data=payload,
+            f"{self.base_url}/chat/completions", data=data,
             headers={"Content-Type": "application/json"}, method="POST",
         )
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                body = json.loads(resp.read().decode("utf-8"))
+                return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", "replace")[:400]
             raise ModelError(f"model server HTTP {exc.code}: {detail}") from exc
         except Exception as exc:  # noqa: BLE001
             raise ModelError(f"model server error: {exc}") from exc
+
+    @staticmethod
+    def _content(body: dict) -> str:
         try:
             content = body["choices"][0]["message"]["content"]
         except Exception as exc:  # noqa: BLE001
@@ -114,6 +124,27 @@ class OpenAIClient:
         if isinstance(content, list):
             content = "".join(part.get("text", "") for part in content if isinstance(part, dict))
         return str(content)
+
+    def generate(self, image_png: bytes, prompt: str, max_new_tokens: int = 96,
+                 history_images: list[bytes] | None = None, **opts) -> str:
+        payload = self.build_payload(
+            image_png, prompt, max_new_tokens, history_images,
+            temperature=opts.get("temperature"), seed=opts.get("seed"))
+        return self._content(self._post(payload))
+
+    def complete_messages(self, messages: list[dict], max_new_tokens: int = 256,
+                          temperature: float | None = None, seed: int | None = None) -> str:
+        """Send a prepared chat-completions messages list (zoom pass, verifier)."""
+        payload = {
+            "model": self.model_name,
+            "messages": messages,
+            "temperature": self.temperature if temperature is None else float(temperature),
+            "max_tokens": max_new_tokens,
+        }
+        use_seed = self.seed if seed is None else seed
+        if use_seed is not None:
+            payload["seed"] = int(use_seed)
+        return self._content(self._post(payload))
 
 
 class ScriptedPolicy:
@@ -134,9 +165,11 @@ class ScriptedPolicy:
         self.task_id = task_id
 
     def generate(self, image_png: bytes, prompt: str, max_new_tokens: int = 96,
-                 history_images: list[bytes] | None = None) -> str:
+                 history_images: list[bytes] | None = None, **opts) -> str:
         self.calls.append({"task": self.task_id, "prompt": prompt,
-                           "n_images": 1 + len(history_images or [])})
+                           "n_images": 1 + len(history_images or []),
+                           "temperature": opts.get("temperature"),
+                           "seed": opts.get("seed")})
         replies = self.script.get(self.task_id or "", [])
         if replies:
             head = replies[0]
@@ -158,5 +191,5 @@ class DonePolicy:
         return None
 
     def generate(self, image_png: bytes, prompt: str, max_new_tokens: int = 96,
-                 history_images: list[bytes] | None = None) -> str:
+                 history_images: list[bytes] | None = None, **opts) -> str:
         return '{"action": "done"}'
