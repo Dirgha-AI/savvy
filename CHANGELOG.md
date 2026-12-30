@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **TOTP one-time code provider (`savvy.totp`).** RFC 6238 / RFC 4226 codes from base32 secrets (SHA-1/256/512, 6-8 digits, 30 s period), constant-time `verify` with +/- skew, redacted `OneTimeCode` repr, and `{{totp:handle}}` placeholder resolution at the dispatch boundary mirroring the static vault syntax. Docs: `docs/totp.md`. Tests: `tests/test_totp.py`.
+<<<<<<< HEAD
 - **Continuous perception stream** (`savvy.perception_stream`): one background
   `LoopbackFrameSource` polls the focused window (default 4 fps, 1 fps floor),
   diffs frames with the perception block rule and emits only change-gated
