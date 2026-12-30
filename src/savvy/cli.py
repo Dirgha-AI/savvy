@@ -156,6 +156,10 @@ def main(argv: list[str] | None = None) -> int:
         from .live_browser import main as live_browser_main
 
         return live_browser_main(args[1:])
+    if args[0] == "live-ci":
+        from .live_ci import main as live_ci_main
+
+        return live_ci_main(args[1:])
     if args[0] == "desktop-seat":
         from .desktop_seat import main as desktop_seat_main
 
@@ -246,6 +250,7 @@ def main(argv: list[str] | None = None) -> int:
         print("       savvy preflight [--json]")
         print("       savvy live-gate [--live] [--out DIR] [--json]")
         print("       savvy live-browser [--live] [--profile DIR] [--out DIR] [--json]")
+        print("       savvy live-ci report --dir DIR [--out FILE] [--json]")
         print("       savvy desktop-seat [up|down] [--live] [--id ID] [--out DIR]")
         print("       savvy osworld list --tasks PATH | classify --results DIR [--json]")
         print("       savvy audit export --receipts FILE [--format bundle|jsonl|cef] [--out FILE]")
@@ -256,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
         print("       savvy evaluate-pair --pair-id ID --base ANSWER --twin ANSWER [--json]")
         print("       savvy grounding-eval --dataset FILE [--threshold 0.55] [--json]")
         return 0
-    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, schedule, webhook, audit, clipboard, pool, record, osworld, run, models, parse, instabox, totp, preflight, live-gate, live-browser, desktop-seat, evaluate-pair, grounding-eval)")
+    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, schedule, webhook, audit, clipboard, pool, record, osworld, run, models, parse, instabox, totp, preflight, live-gate, live-browser, live-ci, desktop-seat, evaluate-pair, grounding-eval)")
     return 2
 
 
