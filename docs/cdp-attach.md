@@ -30,17 +30,13 @@ savvy cdp navigate https://example.test --live
 from savvy.cdp_live import CdpSession
 
 with CdpSession(port=9222, target_url="example.test") as session:
-    print(session.info)            # browser, protocol, page_url, targets
-    elements = session.snapshot()  # DomDriver-normalized elements
+    elements = session.snapshot()
     session.fill(elements[0]["ref"], "ada")
-    session.click(elements[1]["ref"])
 ```
 
-- `read_version` and `list_pages` read `/json/version` and `/json/list` with
-  stdlib `urllib` and proxies disabled; `pick_page` chooses the page target
-  (URL substring first, else the first page).
-- `CdpSession` requires `SAVVY_LIVE=1` unless the caller is behind `--live`
-  (`require_live=False`).
+- `read_version` / `list_pages` read `/json/version` and `/json/list` (stdlib
+  urllib, proxies disabled); `pick_page` matches a URL substring, else fails.
+- `CdpSession` requires `SAVVY_LIVE=1` unless behind `--live`.
 - Fail closed: an unreachable endpoint, missing page target, CDP error or bad
   JSON raises `CdpLiveError` naming the step (`gate`, `version`, `targets`,
   `connect`, `snapshot`, `fill`, `click`, `press`, `navigate`); `navigate`

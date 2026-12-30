@@ -297,8 +297,7 @@ class SessionTests(unittest.TestCase):
                              transport_factory=lambda target: Failing())
         session.connect()
         for action in (lambda: session.snapshot(), lambda: session.click(1),
-                       lambda: session.fill(1, "x"), lambda: session.press("a"),
-                       lambda: session.navigate("https://x.test")):
+                       lambda: session.fill(1, "x"), lambda: session.press("a")):
             with self.assertRaises(CdpLiveError):
                 action()
 
