@@ -188,6 +188,67 @@ class SessionTests(unittest.TestCase):
             session.connect()
         self.assertEqual(ctx.exception.step, "connect")
 
+    def test_navigate_failure_and_readback(self):
+        class FailingNavigate:
+            def __init__(self, result):
+                self.result = result
+                self.calls = []
+
+            def call(self, method, params):
+                self.calls.append((method, params))
+                if method == "snapshot":
+                    return {"elements": []}
+                return dict(self.result)
+
+        session = CdpSession(env={"SAVVY_LIVE": "1"}, opener=fake_opener,
+                             transport_factory=lambda target: FailingNavigate({"ok": False}))
+        session.connect()
+        before = session.info["page_url"]
+        with self.assertRaises(CdpLiveError) as ctx:
+            session.navigate("https://example.test/next")
+        self.assertEqual(ctx.exception.step, "navigate")
+        self.assertEqual(session.info["page_url"], before)
+
+        session2 = CdpSession(env={"SAVVY_LIVE": "1"}, opener=fake_opener,
+                              transport_factory=lambda target: FailingNavigate(
+                                  {"ok": True, "error_text": "net::ERR_NAME_NOT_RESOLVED"}))
+        session2.connect()
+        with self.assertRaises(CdpLiveError) as ctx:
+            session2.navigate("https://nope.invalid")
+        self.assertIn("ERR_NAME_NOT_RESOLVED", str(ctx.exception))
+
+        class ReadingTransport(FailingNavigate):
+            def call(self, method, params):
+                self.calls.append((method, params))
+                return {"ok": True}
+
+            def _evaluate(self, expression, method):
+                return "https://example.test/settled"
+
+        reader = ReadingTransport({"ok": True})
+        session3 = CdpSession(env={"SAVVY_LIVE": "1"}, opener=fake_opener,
+                              transport_factory=lambda target: reader)
+        session3.connect()
+        result = session3.navigate("https://example.test/next")
+        self.assertEqual(result["url"], "https://example.test/settled")
+        self.assertEqual(session3.info["page_url"], "https://example.test/settled")
+
+    def test_reconnect_closes_previous_transport(self):
+        transports = []
+
+        def factory(target):
+            transport = FakeTransport()
+            transports.append(transport)
+            return transport
+
+        session = CdpSession(env={"SAVVY_LIVE": "1"}, opener=fake_opener,
+                             transport_factory=factory)
+        session.connect()
+        session.connect()
+        self.assertEqual(len(transports), 2)
+        self.assertTrue(transports[0].closed)
+        self.assertFalse(transports[1].closed)
+
     def test_driver_errors_become_cdp_live_errors(self):
         class Failing:
             def call(self, method, params):

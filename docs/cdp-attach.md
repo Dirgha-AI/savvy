@@ -42,8 +42,10 @@ with CdpSession(port=9222, target_url="example.test") as session:
 - `CdpSession` requires `SAVVY_LIVE=1` unless the caller is behind `--live`
   (`require_live=False`).
 - Fail closed: an unreachable endpoint, missing page target, CDP error or bad
-  JSON raises `CdpLiveError` naming the step (`version`, `targets`, `connect`,
-  `snapshot`, `fill`, `click`, `press`, `navigate`).
+  JSON raises `CdpLiveError` naming the step (`gate`, `version`, `targets`,
+  `connect`, `snapshot`, `fill`, `click`, `press`, `navigate`); `navigate`
+  requires an acknowledged `Page.navigate` and reads the page URL back before
+  updating `info['page_url']`.
 
 Tests: `tests/test_cdp_live.py` (hermetic: injected opener and transport
 factory; no browser needed).

@@ -144,6 +144,8 @@ class CdpSession:
     def connect(self) -> "CdpSession":
         """Discover the endpoint, select a page and open the CDP transport."""
         self._check_gate()
+        if self._transport is not None:
+            self.close()
         version = read_version(self.host, self.port, self.timeout, self._opener)
         pages = list_pages(self.host, self.port, self.timeout, self._opener)
         target = pick_page(pages, self.target_url)
@@ -178,12 +180,26 @@ class CdpSession:
             raise CdpLiveError("snapshot", str(exc)) from exc
 
     def navigate(self, url: str) -> dict:
+        """Navigate, then confirm the page reported success and read back its URL."""
+        driver = self._require_driver()
         try:
-            result = self._require_driver().navigate(url)
+            result = driver.navigate(url)
         except DomError as exc:
             raise CdpLiveError("navigate", str(exc)) from exc
-        self.info["page_url"] = url
-        return result
+        if not isinstance(result, dict) or not result.get("ok"):
+            raise CdpLiveError("navigate", "navigation was not acknowledged")
+        error_text = str(result.get("error_text") or result.get("errorText") or "")
+        if error_text:
+            raise CdpLiveError("navigate", error_text)
+        actual = str(result.get("url", "") or "")
+        evaluate = getattr(self._transport, "_evaluate", None)
+        if callable(evaluate):
+            try:
+                actual = str(evaluate("location.href", "navigate") or actual)
+            except Exception as exc:
+                raise CdpLiveError("navigate", f"readback failed: {exc}") from exc
+        self.info["page_url"] = actual or url
+        return {"ok": True, "url": self.info["page_url"]}
 
     def fill(self, ref: int, text: str) -> dict:
         try:
