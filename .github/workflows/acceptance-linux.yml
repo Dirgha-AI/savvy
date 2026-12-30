@@ -4,9 +4,23 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+  pull_request:
+    paths:
+      - 'scripts/linux_live_gate.sh'
+      - 'scripts/linux_atspi_acceptance.sh'
+      - 'scripts/gtk_fixture.py'
+      - 'src/savvy/live_gate.py'
+      - 'src/savvy/drivers/atspi.py'
+      - 'src/savvy/os_input.py'
+      - 'tests/test_live_gate.py'
+      - '.github/workflows/acceptance-linux.yml'
 
 permissions:
   contents: read
+
+concurrency:
+  group: acceptance-linux-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   linux-atspi:
@@ -19,15 +33,19 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            xvfb dbus dbus-x11 at-spi2-core python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0
+            xvfb dbus dbus-x11 at-spi2-core python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0 xdotool
       # No actions/setup-python here on purpose: the apt python3-gi binds to
-      # the system python3, which is what the script invokes.
+      # the system python3, which is what the scripts invoke.
       - name: Headless AT-SPI acceptance
         run: bash scripts/linux_atspi_acceptance.sh "$RUNNER_TEMP/atspi-out"
+      - name: Live acceptance gate (AT-SPI perception + real input, receipted)
+        run: bash scripts/linux_live_gate.sh "$RUNNER_TEMP/live-gate-out"
       - name: Upload dump evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: atspi-live-dump
-          path: ${{ runner.temp }}/atspi-out/
+          path: |
+            ${{ runner.temp }}/atspi-out/
+            ${{ runner.temp }}/live-gate-out/
           if-no-files-found: warn
