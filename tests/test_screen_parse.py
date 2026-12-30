@@ -94,6 +94,7 @@ class IconDetectionTests(unittest.TestCase):
     def test_size_and_component_bounds_are_enforced(self):
         frame = with_box(with_box(blank(), 4, 4, 20, 20), 36, 4, 20, 20)
         self.assertEqual(len(detect_icons(frame, W, H, max_components=1)), 1)
+        self.assertEqual(detect_icons(frame, W, H, max_components=0), [])
         self.assertEqual(detect_icons(frame, W, H, min_side=30), [])
         self.assertEqual(detect_icons(frame, W, H, max_side=10), [])
         blank_boxes = detect_icons(blank(), W, H)
@@ -115,6 +116,8 @@ class OcrTests(unittest.TestCase):
         self.assertEqual(len(parse_ocr_tsv(TSV, min_confidence=0.0)), 3)
         self.assertEqual(parse_ocr_tsv(""), [])
         self.assertEqual(parse_ocr_tsv("bad\trow"), [])
+        inf_row = "5\t1\t1\t1\t1\t1\tinf\t10\t40\t18\t95\tNo\n"
+        self.assertEqual(parse_ocr_tsv(inf_row), [])
 
     def test_tesseract_runner_argv_and_failures(self):
         argv_seen = []
@@ -150,6 +153,9 @@ class MarksTests(unittest.TestCase):
         self.assertEqual(legend(elements)[1],
                          {"mark": 2, "source": "ocr", "role": "text",
                           "name": "Save", "bounds": [40, 20, 10, 6]})
+        offscreen = [ParsedElement("ocr", "text", "gone", (W + 5, 2, 10, 5))]
+        png2 = render_set_of_marks(frame, W, H, offscreen)
+        self.assertEqual(decode_gray_png(png2)[2], frame)
         with self.assertRaises(ScreenParseError):
             render_set_of_marks(b"\x00", W, H, elements)
         self.assertTrue(encode_png_gray(bytes([1, 2, 3, 4]), 2, 2).startswith(b"\x89PNG"))
@@ -201,6 +207,20 @@ class ParserTests(unittest.TestCase):
         self.assertFalse(result["ocr_used"])
         self.assertIn("boom", result["ocr_error"])
         self.assertEqual([e.source for e in result["elements"]], ["icon"])
+
+    def test_missing_tesseract_is_reported(self):
+        frame = with_box(blank(), 8, 8, 20, 20)
+        parser = ScreenParser(env={"SAVVY_LIVE": "1"}, capture=lambda w, h: frame)
+        parser.tesseract = ""
+        result = parser.parse_live(W, H)
+        self.assertFalse(result["ocr_used"])
+        self.assertIn("tesseract", result["ocr_error"])
+        self.assertEqual([e.source for e in result["elements"]], ["icon"])
+
+    def test_runner_returning_none_fails_closed(self):
+        png = encode_png_gray(bytes([1, 2, 3, 4]), 2, 2)
+        with self.assertRaises(ScreenParseError):
+            tesseract_tsv(png, runner=lambda a, t: None)
 
     def test_parse_live_rejects_bad_capture(self):
         parser = ScreenParser(env={"SAVVY_LIVE": "1"}, capture=lambda w, h: b"\x01")

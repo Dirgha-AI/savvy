@@ -13,8 +13,9 @@ Everything here works on pixels, with no DOM or accessibility tree:
   ``drivers.screen`` and runs Tesseract over a temp PNG, gated behind
   ``SAVVY_LIVE=1`` unless the caller is behind ``--live``.
 
-Fail closed: a missing OCR binary or a failed capture raises
-``ScreenParseError``; the parser never invents an element.
+Fail closed: a failed capture or bad frame raises ``ScreenParseError``; a
+missing or failing OCR binary degrades to icons only and is reported in
+``ocr_error``.
 """
 from __future__ import annotations
 
@@ -111,6 +112,8 @@ def detect_icons(frame: bytes, width: int, height: int, *, delta: int = 24,
                  min_side: int = DEFAULT_MIN_SIDE, max_side: int = DEFAULT_MAX_SIDE,
                  min_edges: int = 4, max_components: int = 96) -> list[Box]:
     """Find icon-like boxes from 8-connected edge components on a gray frame."""
+    if max_components <= 0:
+        return []
     mask = edge_mask(frame, width, height, delta)
     seen = bytearray(width * height)
     boxes: list[Box] = []
@@ -166,7 +169,7 @@ def parse_ocr_tsv(text: str, *, min_confidence: float = DEFAULT_OCR_CONFIDENCE
         try:
             left, top, width, height = (int(float(parts[i])) for i in range(6, 10))
             confidence = float(parts[10])
-        except ValueError:
+        except (ValueError, OverflowError):
             continue
         word = parts[11].strip()
         if not word or confidence < min_confidence:
@@ -219,7 +222,7 @@ def render_set_of_marks(frame: bytes, width: int, height: int,
 
     for index, element in enumerate(elements):
         x, y, w, h = element.bounds
-        if w <= 0 or h <= 0:
+        if w <= 0 or h <= 0 or x >= width or y >= height or x + w <= 0 or y + h <= 0:
             continue
         x1, y1 = min(width - 1, x + w - 1), min(height - 1, y + h - 1)
         for px in range(max(0, x), x1 + 1):
@@ -251,9 +254,10 @@ def tesseract_tsv(png: bytes, *, binary: str = "tesseract", timeout: float = 30.
             proc = run([binary, path, "stdout", "--psm", "11", "tsv"], timeout)
         except Exception as exc:
             raise ScreenParseError(f"tesseract did not run: {exc}") from exc
-        if getattr(proc, "returncode", 1) != 0:
+        returncode = getattr(proc, "returncode", 1)
+        if returncode != 0:
             detail = str(getattr(proc, "stderr", "") or "").strip().splitlines()
-            message = detail[-1][:200] if detail else f"exit {proc.returncode}"
+            message = detail[-1][:200] if detail else f"exit {returncode}"
             raise ScreenParseError(f"tesseract failed: {message}")
         return str(getattr(proc, "stdout", "") or "")
 
@@ -318,6 +322,8 @@ class ScreenParser:
             png = self._render_fn()(frame_bytes, width, height, [])
             ocr_fn = lambda: tesseract_tsv(png, binary=self.tesseract,  # noqa: E731
                                            runner=self._runner)
+        elif ocr_fn is None:
+            ocr_error = "tesseract is not installed"
         if ocr_fn is not None:
             try:
                 ocr_tsv = str(ocr_fn() or "")
