@@ -42,7 +42,7 @@ class MacosTests(unittest.TestCase):
                                screen_probe=lambda p: True)
         self.assertTrue(report.ready)
         self.assertEqual(by_code(report)["input_ready"].status, PASS)
-        self.assertEqual(by_code(report)["screen_capture"].status, PASS)
+        self.assertEqual(by_code(report)["screen_capture_ready"].status, PASS)
 
     def test_screen_denied_is_blocker_with_fix(self):
         report = run_preflight(platform="macos",
