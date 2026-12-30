@@ -88,8 +88,9 @@ Use `click(element='e1')` (or `click('e1')`) to select a mark. The native-action
 parser resolves its center and then follows the **unchanged** gate, freshness,
 geometry verification, approval, mode, and receipt checks. `click(start_box=...)`
 remains supported. Giving both an ID and coordinates requires the point to
-fall within that rectangle. Unknown/malformed IDs, ambiguous calls, and
-out-of-bounds points do not degrade to a free-coordinate click. A contained
+fall within that rectangle. Positional points use the existing two-number
+form and the model family's coordinate scale. Unknown/malformed IDs,
+duplicate element references, ambiguous calls, and out-of-bounds points do not degrade to a free-coordinate click. A contained
 point is not proof that detection is correct: no detector/element hit count is
 reported as grounding accuracy.
 

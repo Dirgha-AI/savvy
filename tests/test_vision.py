@@ -208,6 +208,20 @@ class MarkTests(unittest.TestCase):
                 self.assertIsNone(parse_native_action(bad, width=200, height=100,
                                                       marks=self.parsed.elements))
 
+    def test_quoted_legacy_points_and_duplicate_mark_arguments(self):
+        for value, point in (("click('154,154')", (0.154, 0.154)),
+                             ("click('(154,214)')", (0.154, 0.214)),
+                             ("click('<point>500 600</point>')", (0.5, 0.6))):
+            for kwargs in ({}, {"marks": self.parsed.elements}):
+                with self.subTest(value=value, kwargs=list(kwargs)):
+                    action = parse_native_action(value, **kwargs)
+                    self.assertEqual(action.point, point)
+        for value in ("click(element='e404',element='e1')",
+                      "click(element='e1',mark='e1')"):
+            with self.subTest(value=value):
+                self.assertIsNone(parse_native_action(value, width=200, height=100,
+                                                      marks=self.parsed.elements))
+
     def test_old_point_parsing_unchanged(self):
         action = parse_native_action("click(start_box='(500,600)')", width=200, height=100)
         self.assertEqual((action.point, action.element), ((0.5, 0.6), ""))

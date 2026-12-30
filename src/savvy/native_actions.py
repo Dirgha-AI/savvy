@@ -578,17 +578,17 @@ def _element_reference(kwargs: dict[str, str], positional: list[str], *, marks,
     if len(positional) == 1 and "=" in positional[0]:
         pos_kwargs, positional = _split_kwargs([positional[0]])
         pos_keys = [name for name in pos_kwargs if name in kwargs]
-        kwargs = {**pos_kwargs, **kwargs}
-        pos_keys = list(pos_kwargs)
     key = next((name for name in ("element", "mark") if name in kwargs), None)
     if key is None and len(positional) == 1:
         if re.fullmatch(r"e[1-9][0-9]{0,2}", _unquote(positional[0]).strip()):
             key = "element"
             kwargs = dict(kwargs, element=positional.pop())
     if positional and len(positional) != 2:
-        return None
+        return False if key is None else None
     if len(positional) == 2:
-        if set(kwargs) - {key, "mark"}:
+        if key is None:
+            return False
+        if set(kwargs) - {key}:
             return None
         kwargs = {**kwargs, "x": positional[0], "y": positional[1]}
     if key is None:
@@ -660,6 +660,10 @@ def parse_native_action(raw: str, model_id: str = "ui-tars-1.5-7b",
     kwargs, positional = _split_kwargs(parts)
 
     if canonical in _POINT_ACTIONS:
+        if marks is not None and sum(
+                re.match(r"^(?:element|mark)\s*=", part.strip(), re.I) is not None
+                for part in parts) > 1:
+            return None
         referenced = _element_reference(kwargs, positional, marks=marks, family=family,
                                        width=width, height=height)
         if referenced is None:
