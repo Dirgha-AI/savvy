@@ -279,8 +279,7 @@ def detect_topology(
     probe: Callable[[], Sequence[Any]] | None = None,
     env: Mapping[str, str] | None = None,
 ) -> DisplayTopology:
-    """Build the topology from ``SAVVY_DISPLAYS`` JSON, an injected probe or
-    the live OS display probe when ``SAVVY_LIVE=1``.
+    """Build the topology from ``SAVVY_DISPLAYS`` JSON or an injected probe.
 
     Fails closed: no probe and no environment value raises ``TopologyError``
     instead of guessing a single primary display.
@@ -289,17 +288,9 @@ def detect_topology(
     raw = environ.get("SAVVY_DISPLAYS")
     if raw:
         return DisplayTopology.from_json(raw)
-    if probe is None and str(environ.get("SAVVY_LIVE", "")).strip() == "1":
-        from .live_probe import LiveProbeError, probe_displays
-        try:
-            rows = probe_displays(env=environ)
-        except LiveProbeError as exc:
-            raise TopologyError(f"live display probe failed: {exc}") from None
-        return DisplayTopology.from_dicts(rows)
     if probe is None:
         raise TopologyError(
-            "no display source: set SAVVY_DISPLAYS, set SAVVY_LIVE=1 or pass "
-            "a probe callable")
+            "no display source: set SAVVY_DISPLAYS or pass a probe callable")
     try:
         rows = probe()
     except TopologyError:

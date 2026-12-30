@@ -32,17 +32,3 @@ fails closed when neither `SAVVY_DISPLAYS` nor a probe is supplied.
 
 `to_dict()` round-trips through `DisplayTopology.from_dicts()` and reports
 `primary`, `virtual_bounds` and each display's physical and logical size.
-
-## Live OS display probe (`SAVVY_LIVE=1`)
-
-`detect_topology()` falls back to a real OS display probe only when
-`SAVVY_LIVE=1` is set:
-
-```bash
-SAVVY_LIVE=1 python3 -c 'from savvy.display_topology import detect_topology; print(detect_topology().to_dict())'
-```
-
-- Linux: parses `xrandr --query` connected outputs (id, geometry, `primary`).
-- Windows: one PowerShell 5.1 script reads `System.Windows.Forms.Screen.AllScreens`.
-- macOS: CoreGraphics (`CGGetActiveDisplayList`, `CGDisplayBounds`, pixel size, main flag) with a scale derived from pixels/points.
-- Commands are argv lists with `shell=False`; a missing tool, non-zero exit, malformed output or zero displays raises `TopologyError` (`invalid_topology`). `SAVVY_DISPLAYS` still takes precedence, and `savvy.live_probe.probe_displays(runner=...)` accepts an injected runner for tests.
