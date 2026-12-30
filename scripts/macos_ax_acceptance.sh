@@ -125,7 +125,13 @@ print(f"PASS: live AX dump contains app {app!r}, window {window!r}, "
       f"the fixture text 'Hello from AX fixture', and {len(elements)} parsed element(s)")
 PY
 
-echo "step 5/6: typing a sentinel into TextEdit through System Events (real OS input)"
+echo "step 5/7: proving LiveA11y -> Observer against the real fixture"
+SAVVY_LIVE=1 "$PYTHON" "$ROOT/tests/fixtures/a11y_observer_acceptance.py" \
+  --platform macos --app TextEdit --max-depth "${SAVVY_AX_DEPTH:-4}" \
+  --max-nodes "${SAVVY_AX_NODES:-200}" --timeout 240 \
+  --expect "$FIXTURE" --expect "Hello from AX fixture"
+
+echo "step 6/7: typing a sentinel into TextEdit through System Events (real OS input)"
 osascript -e 'with timeout of 15 seconds' \
   -e 'tell application "TextEdit" to activate' \
   -e 'end timeout' >/dev/null 2>&1 || true
@@ -135,7 +141,7 @@ osascript -e 'with timeout of 15 seconds' \
   -e 'end timeout'
 sleep 1
 
-echo "step 6/6: re-reading AX and verifying the typed sentinel appeared"
+echo "step 7/7: re-reading AX and verifying the typed sentinel appeared"
 "$PYTHON" "$ROOT/scripts/ax_smoke.py" --live --app TextEdit \
   --depth "${SAVVY_AX_DEPTH:-4}" --max-nodes "${SAVVY_AX_NODES:-200}" \
   --save "$OUT_DIR/ax-after-input.json" --limit 5 > "$OUT_DIR/smoke-input.txt" 2>&1

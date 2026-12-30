@@ -68,6 +68,11 @@ if missing:
     print("waiting for live AT-SPI controls:", ", ".join(missing))
     raise SystemExit(1)
 PY
+
+SAVVY_LIVE=1 python3 tests/fixtures/a11y_observer_acceptance.py \
+  --platform linux --expect "Press Me" --expect "Hello from AT-SPI" \
+  --expect "A checkbox" \
+  | tee "$OUT_DIR/observer.txt"
 }
 
 deadline=$(( $(date +%s) + 30 ))
