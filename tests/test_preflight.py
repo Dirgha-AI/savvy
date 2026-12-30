@@ -1,12 +1,17 @@
 """Preflight tests: per-OS checks, blockers, warnings, report serialization."""
 from __future__ import annotations
 
+import io
+import json
 import sys
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from savvy import preflight as preflight_mod  # noqa: E402
 from savvy.preflight import (  # noqa: E402
     FAIL, PASS, WARN, format_report, run_preflight,
 )
@@ -71,6 +76,21 @@ class MacosTests(unittest.TestCase):
         self.assertFalse(report.ready)
         self.assertIn("input_probe_error", by_code(report))
 
+    def test_unknown_screen_status_fails_closed(self):
+        report = run_preflight(platform="macos", capability_probe=lambda p: Capability(True),
+                               screen_probe=lambda p: None)
+        self.assertFalse(report.ready)
+        self.assertIn("screen_recording_unknown", by_code(report))
+
+    def test_raising_screen_probe_is_blocker(self):
+        def boom(_p):
+            raise RuntimeError("cg denied")
+
+        report = run_preflight(platform="macos", capability_probe=lambda p: Capability(True),
+                               screen_probe=boom)
+        self.assertFalse(report.ready)
+        self.assertIn("screen_probe_error", by_code(report))
+
 
 class LinuxTests(unittest.TestCase):
     def test_ready_with_x11_and_tool(self):
@@ -104,6 +124,17 @@ class LinuxTests(unittest.TestCase):
         self.assertFalse(report.ready)
         blocker = by_code(report)["input_tool_missing"]
         self.assertIn("ydotool", blocker.detail)
+
+    def test_xwayland_accepts_either_tool(self):
+        report = run_preflight(
+            platform="linux",
+            env={"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0", "DBUS_SESSION_BUS_ADDRESS": "x"},
+            capability_probe=lambda p: Capability(True, "ydotool"),
+            screen_probe=lambda p: None,
+            which=lambda name: "/usr/bin/ydotool" if name == "ydotool" else None,
+        )
+        self.assertTrue(report.ready)
+        self.assertIn("ydotool", by_code(report)["input_tool_present"].detail)
 
 
 class WindowsTests(unittest.TestCase):
@@ -162,6 +193,24 @@ class ReportTests(unittest.TestCase):
         self.assertTrue(report.ready)
         self.assertTrue(any(c.status == WARN for c in report.checks))
         self.assertEqual(report.blockers, ())
+
+
+class CliTests(unittest.TestCase):
+    def test_exit_codes_and_json(self):
+        ready = preflight_mod.PreflightReport(
+            "linux", (preflight_mod.CheckResult("x", PASS, "ok", "fine"),))
+        blocked = preflight_mod.PreflightReport(
+            "linux", (preflight_mod.CheckResult("x", FAIL, "no", "bad", "fix it"),))
+        with mock.patch.object(preflight_mod, "run_preflight", return_value=ready):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(preflight_mod.main(["--json"]), 0)
+            self.assertTrue(json.loads(out.getvalue())["ready"])
+        with mock.patch.object(preflight_mod, "run_preflight", return_value=blocked):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(preflight_mod.main([]), 1)
+            self.assertIn("NOT READY", out.getvalue())
 
 
 if __name__ == "__main__":

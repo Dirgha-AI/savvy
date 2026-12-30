@@ -114,11 +114,21 @@ def _check_input(name: str, capability_probe: Callable[[str], object]) -> CheckR
 
 
 def _check_screen(name: str, screen_probe: Callable[[str], bool | None]) -> CheckResult:
-    verdict = screen_probe(name)
+    try:
+        verdict = screen_probe(name)
+    except Exception as exc:
+        return CheckResult("screen_capture", FAIL, "screen_probe_error",
+                           f"probe failed: {exc}",
+                           "re-run `savvy preflight` and check the OS capture permission")
     if verdict is True:
         return CheckResult("screen_capture", PASS, "screen_capture_ready",
                            "screen capture path is available")
     if verdict is None:
+        if name == "macos":
+            return CheckResult("screen_capture", FAIL, "screen_recording_unknown",
+                               "could not query the Screen Recording permission",
+                               "enable Screen Recording in System Settings > Privacy & Security "
+                               "and restart the app")
         return CheckResult("screen_capture", WARN, "screen_driver_partial",
                            "no live screenshot driver for this platform yet",
                            "perceive through the accessibility or browser channel")
@@ -149,12 +159,17 @@ def _check_linux_session(env: Mapping[str, str], which: Callable[[str], str | No
         bus = CheckResult("accessibility_bus", WARN, "atspi_bus_missing",
                           "no session bus in the environment; AT-SPI trees may be empty",
                           "start Savvy inside the desktop session")
-    tool = "xdotool" if display else "ydotool"
-    if which(tool):
-        tool_check = CheckResult("input_tool", PASS, "input_tool_present", f"{tool} is available")
+    if display and wayland:
+        candidates = ("xdotool", "ydotool")
+    else:
+        candidates = ("xdotool",) if display else ("ydotool",)
+    found = next((tool for tool in candidates if which(tool)), None)
+    if found:
+        tool_check = CheckResult("input_tool", PASS, "input_tool_present", f"{found} is available")
     else:
         tool_check = CheckResult("input_tool", FAIL, "input_tool_missing",
-                                 f"{tool} is not on PATH", f"install {tool} or add it to PATH")
+                                 f"{' or '.join(candidates)} is not on PATH",
+                                 f"install {' or '.join(candidates)} or add it to PATH")
     return [session, bus, tool_check]
 
 
