@@ -188,6 +188,10 @@ def main(argv: list[str] | None = None) -> int:
         from .clipboard_cli import main as clipboard_main
 
         return clipboard_main(args[1:])
+    if args[0] == "bridge":
+        from .bridge_cli import main as bridge_main
+
+        return bridge_main(args[1:])
     if args[0] == "cdp":
         from .cdp_cli import main as cdp_main
 
