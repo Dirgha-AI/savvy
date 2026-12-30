@@ -33,7 +33,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     try:
         result = screen.capture_with(
-            args.width, args.height, gate=False, display_id=args.display_id)
+            args.width, args.height, gate=False,
+            display_id=args.display_id, capture_form="env")
     except screen.CaptureError as exc:
         print(f"capture failed: {exc}", file=sys.stderr)
         return 1
