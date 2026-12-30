@@ -12,6 +12,9 @@ Files:
 - `NATIVE-ACTIONS.md` — native VLM action protocol, governed multi-step loop,
   history window, reflection, `call_user`, hybrid SDK actions, receipts/trace,
   `savvy run` and `savvy models`.
+- `PROTOCOL.md` — versioned perception (`savvy.perception.v1`) and action
+  (`savvy.action.v1`) wire schema, element-ref and normalized-point targets,
+  observation staleness, batch atomicity, and binding to the policy gate.
 
 Invariants for this directory:
 - No competitor names in committed docs (neutral capability names only).
@@ -35,5 +38,6 @@ python3 tests/test_native_actions.py
 python3 tests/test_native_loop.py
 python3 tests/test_model_profiles.py
 python3 tests/test_native_cli.py
+python3 tests/test_protocol.py
 python3 tests/test_bounds_verifier.py
 ```

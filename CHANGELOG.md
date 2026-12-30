@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Perception and action wire schema behind the gate** (`savvy.protocol`):
+  versioned `savvy.perception.v1` payloads (frame metadata only, element table
+  with refs/bounds/source/interactable, channels, judge flags, secret
+  redaction) and `savvy.action.v1` actions (element-ref or normalized-point
+  targets, per-kind text/keys/direction/amount, observation-id staleness
+  check). `bind_action` maps each action to the gate, classifies it and applies
+  the actuation-mode allowlist; malformed, unknown or stale payloads fail
+  closed to `BLOCK`. `bind_batch` validates a whole batch before any step runs.
+  Docs: `docs/computer-use/PROTOCOL.md`. Tests: `tests/test_protocol.py`.
 - **Windows live acceptance path** (`scripts/windows_uia_acceptance.py`,
   `scripts/windows_uia_fixture.ps1`, `scripts/uia_smoke.py`,
   `scripts/windows_browser_acceptance.py`, `.github/workflows/acceptance-windows.yml`):
@@ -32,6 +41,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `savvy models default` prints the resolved model and source, and
   `SavvyConfig.grounder_model` exposes the setting to library callers.
 
+### Fixed
+- **macOS AX acceptance runner pool and walk budget**: `.github/workflows/acceptance-macos.yml`
+  now runs on the `macos-15-intel` hosted pool by default. The arm64 pool (`macos-latest`)
+  failed to acquire a runner on three consecutive runs on 28 Dec (`job was not acquired by
+  Runner of type hosted`); `workflow_dispatch` accepts `runner: macos-15` to target the arm64
+  pool. `scripts/macos_ax_acceptance.sh` also caps the TextEdit walk at `--depth 4 --max-nodes
+  200` (overridable with `SAVVY_AX_DEPTH`/`SAVVY_AX_NODES`), since the default depth-8 /
+  800-node walk exceeded 180 s on the Intel runner while depth 4 still yields all 22 elements;
+  the capped walk passed on the Intel runner in 1m35s (run 52662934421).
 
 ## [0.2.1] - 2026-12-28
 

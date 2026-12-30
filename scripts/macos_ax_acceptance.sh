@@ -68,7 +68,14 @@ osascript -e 'with timeout of 15 seconds' \
 sleep 2
 
 echo "step 3/6: running live AX smoke against TextEdit"
+# Each System Events property read is one AppleEvent: the default depth-8 /
+# 800-node walk took 85 s on the arm64 runner (run 52367378574) and timed out
+# past 180 s on the Intel runner (run 52660537157). Depth 4 / 200 nodes keeps
+# the whole tree the acceptance needs (22 elements including the fixture text)
+# and passed on the Intel runner in 1m35s (run 52662934421); override with
+# SAVVY_AX_DEPTH / SAVVY_AX_NODES if a future macOS layout nests deeper.
 "$PYTHON" "$ROOT/scripts/ax_smoke.py" --live --app TextEdit \
+  --depth "${SAVVY_AX_DEPTH:-4}" --max-nodes "${SAVVY_AX_NODES:-200}" \
   --save "$OUT_DIR/ax-dump.json" --limit 20 | tee "$OUT_DIR/smoke.txt"
 
 echo "step 4/6: verifying the raw dump through the Savvy AX driver"
