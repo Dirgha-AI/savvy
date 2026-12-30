@@ -146,10 +146,17 @@ class CaptureTests(unittest.TestCase):
 
     def test_windows_delegates_to_powershell_driver(self):
         with mock.patch("savvy.drivers.screen_win.capture_raw",
-                        lambda w, h: bytes([7]) * (w * h)) as _patched:
+                        lambda w, h: bytes([7]) * (w * h)):
             result = screen.capture_with(2, 2, platform="windows", env={"SAVVY_LIVE": "1"})
         self.assertEqual(result.tool, "powershell")
         self.assertEqual(result.frame, bytes([7]) * 4)
+        with mock.patch("savvy.drivers.screen_win.capture_raw", lambda w, h: b"\x07"):
+            with self.assertRaises(CaptureError):
+                screen.capture_with(2, 2, platform="windows", env={"SAVVY_LIVE": "1"})
+        with mock.patch("savvy.drivers.screen_win.capture_raw") as capture:
+            with self.assertRaises(CaptureError):
+                screen.capture_with(2, 2, platform="windows", env={})
+        capture.assert_not_called()
 
 
 class DecoderTests(unittest.TestCase):
@@ -190,6 +197,24 @@ class DecoderTests(unittest.TestCase):
         self.assertEqual(rgb[:6], bytes([10, 20, 30, 15, 25, 35]))
         self.assertEqual(rgb[6:], bytes([11, 21, 31, 17, 27, 37]))
 
+    def test_bmp_32bit_bitfield_masks(self):
+        # BI_BITFIELDS (compression 3) 32-bit BGRA masks, top-down.
+        width, height = 2, 1
+        pixel_a = bytes([30, 20, 10, 255])   # B,G,R,A -> rgb (10, 20, 30)
+        pixel_b = bytes([0, 0, 255, 255])    # B=0,G=0,R=255 -> rgb (255, 0, 0)
+        data = pixel_a + pixel_b
+        info = struct.pack("<IiiHHIIiiII", 40, width, height, 1, 32, 3,
+                           len(data), 2835, 2835, 0, 0)
+        masks = struct.pack("<III", 0x00FF0000, 0x0000FF00, 0x000000FF)
+        header = struct.pack("<2sIHHI", b"BM", 14 + len(info) + len(masks) + len(data),
+                             0, 0, 14 + len(info) + len(masks))
+        payload = header + info + masks + data
+        w, h, rgb = screen.bmp_to_rgb(payload)
+        self.assertEqual((w, h), (2, 1))
+        self.assertEqual(rgb, bytes([10, 20, 30, 255, 0, 0]))
+        with self.assertRaises(CaptureError):
+            screen.bmp_to_rgb(payload[:60])
+
     def test_bmp_bottom_up_and_top_down(self):
         rows = [[(255, 0, 0), (0, 0, 0)], [(0, 255, 0), (0, 0, 255)]]
         for top_down in (False, True):
@@ -213,11 +238,12 @@ class WiringTests(unittest.TestCase):
         with mock.patch.object(screen, "capture_live", return_value=frame) as patched:
             self.assertEqual(observe._default_capture(4, 2), frame)
         patched.assert_called_once_with(4, 2)
-        with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("SAVVY_LIVE", None)
-            with mock.patch.object(screen, "platform_name", lambda: "linux"):
-                with self.assertRaises(CaptureError):
-                    observe._default_capture(4, 2)
+        for platform in ("linux", "windows", "macos"):
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("SAVVY_LIVE", None)
+                with mock.patch.object(screen, "platform_name", lambda: platform):
+                    with self.assertRaises(CaptureError):
+                        observe._default_capture(4, 2)
 
     def test_observer_reports_live_capture_result_and_error(self):
         frame = bytes([1, 2, 3, 4, 5, 6])
@@ -286,6 +312,15 @@ class WiringTests(unittest.TestCase):
             raise CaptureError("no tool")
 
         self.assertEqual(live_gate.screen_step("linux", capture=boom)().status, live_gate.FAIL)
+
+    def test_screen_step_dispatches_by_platform(self):
+        frame = bytes([i % 200 + 1 for i in range(6)])
+        result = screen.CaptureResult(frame=frame, tool="fake", platform="windows",
+                                      width=3, height=2)
+        with mock.patch.object(screen, "capture_with", return_value=result) as patched:
+            check = live_gate.screen_step("windows", width=3, height=2)()
+        self.assertEqual(check.status, live_gate.PASS)
+        patched.assert_called_once_with(3, 2, platform="windows", gate=False)
 
     def test_steps_for_includes_screen_step_on_every_platform(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -123,7 +123,7 @@ def screen_step(platform: str, *, capture: Callable[..., object] | None = None,
 
     def step() -> Check:
         grab = capture or (
-            lambda w, h: screen_driver.capture_with(w, h, gate=False))
+            lambda w, h: screen_driver.capture_with(w, h, platform=platform, gate=False))
         try:
             result = grab(width, height)
         except Exception as exc:

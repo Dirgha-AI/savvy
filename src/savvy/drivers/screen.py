@@ -153,8 +153,17 @@ def bmp_to_rgb(data: bytes) -> tuple[int, int, bytes]:
     width, height = struct.unpack("<ii", raw[18:26])
     bpp = struct.unpack("<H", raw[28:30])[0]
     compression = struct.unpack("<I", raw[30:34])[0]
-    if bpp not in (24, 32) or compression != 0:
+    if bpp not in (24, 32) or compression not in (0, 3):
         raise CaptureError(f"unsupported BMP (bpp={bpp}, compression={compression})")
+    if compression == 3:
+        if bpp != 32:
+            raise CaptureError(f"unsupported bitfield BMP (bpp={bpp})")
+        if len(raw) < 66:
+            raise CaptureError("BMP bitfield masks are truncated")
+        r_mask, g_mask, b_mask = struct.unpack("<III", raw[54:66])
+        r_shift, r_max = _mask_shift(r_mask)
+        g_shift, g_max = _mask_shift(g_mask)
+        b_shift, b_max = _mask_shift(b_mask)
     top_down = height < 0
     width, height = abs(width), abs(height)
     if width <= 0 or height <= 0:
@@ -171,10 +180,29 @@ def bmp_to_rgb(data: bytes) -> tuple[int, int, bytes]:
         out = y * width * 3
         for x in range(width):
             i = start + x * step
-            rgb[out + x * 3] = raw[i + 2]
-            rgb[out + x * 3 + 1] = raw[i + 1]
-            rgb[out + x * 3 + 2] = raw[i]
+            if compression == 3:
+                value = int.from_bytes(raw[i:i + step], "little")
+                rgb[out + x * 3] = _mask_channel(value, r_mask, r_shift, r_max)
+                rgb[out + x * 3 + 1] = _mask_channel(value, g_mask, g_shift, g_max)
+                rgb[out + x * 3 + 2] = _mask_channel(value, b_mask, b_shift, b_max)
+            else:
+                rgb[out + x * 3] = raw[i + 2]
+                rgb[out + x * 3 + 1] = raw[i + 1]
+                rgb[out + x * 3 + 2] = raw[i]
     return width, height, bytes(rgb)
+
+
+def _mask_shift(mask: int) -> tuple[int, int]:
+    if mask <= 0:
+        return 0, 0
+    shift = (mask & -mask).bit_length() - 1
+    return shift, mask >> shift
+
+
+def _mask_channel(value: int, mask: int, shift: int, maximum: int) -> int:
+    if maximum <= 0:
+        return 0
+    return ((value & mask) >> shift) * 255 // maximum
 
 
 def rgb_to_gray(rgb: bytes, width: int, height: int,
@@ -314,7 +342,11 @@ def capture_with(width: int = DEFAULT_WIDTH, height: int = DEFAULT_HEIGHT, *,
         from . import screen_win
 
         frame = screen_win.capture_raw(width, height)
-        return CaptureResult(frame=frame, tool="powershell", platform=plat,
+        if not isinstance(frame, (bytes, bytearray)) or len(frame) != width * height:
+            size = len(frame) if isinstance(frame, (bytes, bytearray)) else -1
+            raise CaptureError(
+                f"powershell returned {size} gray bytes, expected {width * height}")
+        return CaptureResult(frame=bytes(frame), tool="powershell", platform=plat,
                              width=width, height=height)
     if plat not in ("linux", "macos"):
         raise CaptureError(f"no live screen capture driver for platform {plat!r}")
