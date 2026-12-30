@@ -188,6 +188,10 @@ def main(argv: list[str] | None = None) -> int:
         from .clipboard_cli import main as clipboard_main
 
         return clipboard_main(args[1:])
+    if args[0] == "parse-screen":
+        from .screen_parse import main as parse_screen_main
+
+        return parse_screen_main(args[1:])
     if args[0] == "evaluate-pair":
         return _cmd_evaluate_pair(args[1:])
     if args[0] in ("local", "code", "verify"):
