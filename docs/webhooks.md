@@ -5,7 +5,6 @@ the unattended loop: HMAC-SHA256 over a canonical message, a replay window and
 a durable idempotency store so a replayed or retried `event_id` never fires twice.
 
 ## Signed headers
-
 Senders sign `"{timestamp_s}.{len(id)}:{id}.{len(type)}:{type}." + body` and send
 `X-Savvy-Timestamp` (unix seconds, inside the default +/- 300 s window),
 `X-Savvy-Signature: v1=<hex HMAC-SHA256>` (comma-separated values allow
@@ -26,7 +25,6 @@ verified but not claimed. Claims persist in an atomic `0600` JSON store
 (`~/.savvy/webhooks-seen.json` default) with bounded retention. Accepted
 deliveries append a hash-only `webhook.delivery` receipt: event id hash, event
 type, body SHA-256, timestamp, outcome and payload key count.
-
 ## CLI and loopback server
 ```bash
 export SAVVY_WEBHOOK_SECRET=...        # never passed on the command line

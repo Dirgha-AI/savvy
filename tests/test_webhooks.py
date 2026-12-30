@@ -26,7 +26,7 @@ from savvy.webhooks import (  # noqa: E402
     signed_message,
 )
 
-SECRET = "test-webhook-secret"
+KEY = "test-webhook-key-000000"
 NOW_S = 1_800_000_000
 NOW_MS = NOW_S * 1000
 BODY = json.dumps({"trigger": "deploy", "target": "staging"}).encode("utf-8")
@@ -35,12 +35,12 @@ BODY = json.dumps({"trigger": "deploy", "target": "staging"}).encode("utf-8")
 def receiver_for(tmp: str, **kwargs):
     store = ReplayStore(Path(tmp) / "seen.json")
     receipts = ReceiptLog(Path(tmp) / "receipts.jsonl")
-    receiver = WebhookReceiver(kwargs.pop("secret", SECRET), store=store, receipts=receipts,
+    receiver = WebhookReceiver(kwargs.pop("secret", KEY), store=store, receipts=receipts,
                                now_ms=lambda: NOW_MS, **kwargs)
     return receiver, store, receipts
 
 
-def signed(event_id="evt-1", *, body=BODY, timestamp_s=NOW_S, secret=SECRET,
+def signed(event_id="evt-1", *, body=BODY, timestamp_s=NOW_S, secret=KEY,
            event_type=DEFAULT_EVENT_TYPE):
     return build_headers(secret, event_id=event_id, event_type=event_type, body=body,
                          timestamp_s=timestamp_s), body
@@ -49,9 +49,9 @@ class SignatureTests(unittest.TestCase):
     def test_signature_binds_timestamp_event_and_body(self):
         headers, body = signed()
         self.assertEqual(headers[HEADER_SIGNATURE], "v1=" + compute_signature(
-            SECRET, timestamp_s=NOW_S, event_id="evt-1", event_type="trigger", body=body))
+            KEY, timestamp_s=NOW_S, event_id="evt-1", event_type="trigger", body=body))
         self.assertNotEqual(headers[HEADER_SIGNATURE], "v1=" + compute_signature(
-            SECRET, timestamp_s=NOW_S, event_id="evt-2", event_type="trigger", body=body))
+            KEY, timestamp_s=NOW_S, event_id="evt-2", event_type="trigger", body=body))
         self.assertIn(b"1800000000.5:evt-1.7:trigger.", signed_message(NOW_S, "evt-1", "trigger", body))
         self.assertNotEqual(signed_message(NOW_S, "evt.1", "trigger", b"{}"),
                             signed_message(NOW_S, "evt", "1.trigger", b"{}"))
@@ -78,8 +78,8 @@ class SignatureTests(unittest.TestCase):
         headers, body = signed()
         rotated = {**headers, HEADER_SIGNATURE: "v1=" + "0" * 64 + ", " + headers[HEADER_SIGNATURE]}
         with tempfile.TemporaryDirectory() as tmp:
-            old = WebhookReceiver(SECRET, store=ReplayStore(Path(tmp) / "s1.json"), now_ms=lambda: NOW_MS)
-            new = WebhookReceiver("new-secret", store=ReplayStore(Path(tmp) / "s2.json"), now_ms=lambda: NOW_MS)
+            old = WebhookReceiver(KEY, store=ReplayStore(Path(tmp) / "s1.json"), now_ms=lambda: NOW_MS)
+            new = WebhookReceiver("new-key-00000000", store=ReplayStore(Path(tmp) / "s2.json"), now_ms=lambda: NOW_MS)
             self.assertEqual(old.verify(rotated, body).event_id, "evt-1")
             with self.assertRaises(SignatureError):
                 new.verify(rotated, body)
@@ -109,9 +109,9 @@ class VerificationTests(unittest.TestCase):
         store = ReplayStore(Path(tempfile.gettempdir()) / "never-written.json")
         for kwargs in ({"secret": ""}, {"tolerance_s": 0}, {"max_body_bytes": 0}):
             with self.assertRaises(WebhookConfigError):
-                WebhookReceiver(kwargs.pop("secret", SECRET), store=store, **kwargs)
+                WebhookReceiver(kwargs.pop("secret", KEY), store=store, **kwargs)
         with self.assertRaises(WebhookConfigError):
-            WebhookServer(WebhookReceiver(SECRET, store=store), host="0.0.0.0")
+            WebhookServer(WebhookReceiver(KEY, store=store), host="0.0.0.0")
 
 
 class DeliveryTests(unittest.TestCase):
@@ -126,7 +126,7 @@ class DeliveryTests(unittest.TestCase):
             self.assertEqual(ctx.exception.code, "webhook_replayed")
             self.assertEqual(len(seen), 1)
             log_text = (Path(tmp) / "receipts.jsonl").read_text(encoding="utf-8")
-            for needle in ("staging", "evt-1", SECRET):
+            for needle in ("staging", "evt-1", KEY):
                 self.assertNotIn(needle, log_text)
             ok, message = verify(Path(tmp) / "receipts.jsonl")
             self.assertTrue(ok, message)
@@ -193,7 +193,7 @@ class ServerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             body_file = Path(tmp) / "body.json"
             body_file.write_bytes(BODY)
-            env, out = {"SAVVY_WEBHOOK_SECRET": SECRET}, io.StringIO()
+            env, out = {"SAVVY_WEBHOOK_SECRET": KEY}, io.StringIO()
             with mock.patch.dict(os.environ, env), redirect_stdout(out):
                 code = webhook_cli(["sign", "--event-id", "evt-cli", "--timestamp", str(NOW_S),
                                     "--body-file", str(body_file)])
