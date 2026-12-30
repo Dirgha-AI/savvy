@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Session recording (timeline + frames) (`savvy.recording`, `savvy record`).** `SessionRecorder` collects frames (PNG/JPEG/GIF/WebP sniffed by magic bytes, content-addressed at `frames/<sha256>.<ext>`, bounded by count and size) and privacy-redacted step records into one hash-chained timeline, exports `manifest.json` + `timeline.jsonl`, and appends a hash-only `recording.closed` receipt (manifest digest, counts, duration). `verify_recording` recomputes every entry link, the head and every frame digest offline (fail closed). `render_video` muxes the frames to MP4 through `ffmpeg` with an injected runner and a missing tool fails closed. `savvy record verify|video` CLI. Docs: `docs/session-recording.md`. Tests: `tests/test_recording.py`.
 - **Policy-rendered overlay and timed confirm** (`savvy.overlay`):
   `OverlayHud.set_verdict` renders the exact pending action
   with its gate verdict (`ALLOW` / `REQUIRE_APPROVAL` / `DENY`,
