@@ -45,20 +45,14 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _sha256_file(path: Path) -> str:
-    try:
-        return _sha256(path.read_bytes())
-    except OSError:
-        return ""
-
-
 def _resolve_receipts(report_path: Path, raw: object) -> Path | None:
     """The gate's receipts path, or the same file relocated beside the report."""
     if not isinstance(raw, str) or not raw.strip():
         return None
+    name = re.split(r"[\\/]", raw)[-1]
     for candidate in (Path(raw), report_path.parent / raw,
                       report_path.parent / Path(raw).name,
-                      report_path.parent / "receipts.jsonl"):
+                      report_path.parent / name, report_path.parent / "receipts.jsonl"):
         try:
             if candidate.is_file():
                 return candidate
@@ -71,21 +65,19 @@ def _verify_receipts(path: Path | None) -> tuple[bool, str, int, str]:
     if path is None:
         return False, "receipts file missing", 0, ""
     try:
-        digest = _sha256_file(path)
+        digest = _sha256(path.read_bytes())
         ok, message = verify(path)
         records = sum(1 for line in path.read_text(encoding="utf-8").splitlines()
                       if line.strip())
     except Exception as exc:  # malformed JSON, bad encoding, unreadable file
         return False, f"receipts unreadable: {type(exc).__name__}: {exc}"[:200], 0, ""
-    if not ok:
-        return False, message, records, digest
-    if records == 0:
-        return False, "receipts chain is empty", 0, digest
+    if not ok or records == 0:
+        return False, message if not ok else "receipts chain is empty", records, digest
     return True, message, records, digest
 
 
 def _chain_checks(path: Path) -> Counter:
-    """Multiset of (name, status, code, evidence) live_gate.check records."""
+    """Multiset of (name, status, code, evidence, platform) live_gate.check records."""
     tuples: Counter = Counter()
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip():
@@ -95,7 +87,8 @@ def _chain_checks(path: Path) -> Counter:
             continue
         payload = rec.get("payload") if isinstance(rec.get("payload"), dict) else {}
         tuples[(str(payload.get("name", "")), str(payload.get("status", "")),
-                str(payload.get("code", "")), str(payload.get("evidence", "")))] += 1
+                str(payload.get("code", "")), str(payload.get("evidence", "")),
+                str(payload.get("platform", "")))] += 1
     return tuples
 
 
@@ -135,10 +128,15 @@ def evaluate_report(report_path: Path) -> PlatformResult:
     if report.get("passed") is not True:
         result.errors.append("report does not declare passed")
     if result.counts[FAIL]:
-        failed = [c["name"] for c in result.checks if c["status"] == FAIL]
-        result.errors.append("failed checks: " + ", ".join(failed))
+        result.errors.append("failed checks: " + ", ".join(
+            c["name"] for c in result.checks if c["status"] == FAIL))
     if result.counts[PASS] == 0:
         result.errors.append("no passing check")
+    receipts_checks = [c for c in result.checks if c["name"] == "receipts"]
+    if (len(receipts_checks) != 1 or result.checks[-1]["name"] != "receipts"
+            or receipts_checks[0]["status"] != PASS
+            or receipts_checks[0]["code"] != "receipts_verified"):
+        result.errors.append("missing or invalid receipts check")
     receipts_path = _resolve_receipts(report_path, report.get("receipts"))
     ok, message, records, receipts_digest = _verify_receipts(receipts_path)
     result.receipts_sha256, result.receipts_records = receipts_digest, records
@@ -146,12 +144,10 @@ def evaluate_report(report_path: Path) -> PlatformResult:
         result.errors.append(f"receipts: {message}")
     else:
         try:
-            report_tuples = Counter((c["name"], c["status"], c["code"], c["evidence"])
-                                    for c in result.checks)
-            expected = Counter({k: v for k, v in report_tuples.items()
-                                if k[0] != "receipts"})
-            chain = _chain_checks(receipts_path)
-            if (expected - chain) or (chain - report_tuples):
+            body = result.checks[:-1] if receipts_checks else result.checks
+            expected = Counter((c["name"], c["status"], c["code"], c["evidence"], platform)
+                               for c in body)
+            if expected != _chain_checks(receipts_path):
                 result.errors.append("report checks do not match receipt records")
         except Exception as exc:
             result.errors.append(f"receipts unreadable: {type(exc).__name__}: {exc}"[:200])
@@ -182,8 +178,7 @@ def build_bundle(directory: Path, *, required=None, metadata: dict | None = None
         results[platform] = PlatformResult(platform, errors=["missing platform report"])
     for platform, result in results.items():
         if platform not in required_set:
-            result.errors.append("unexpected platform: not in required set")
-            result.status = FAIL
+            result.errors.append("unexpected platform: not in required set"); result.status = FAIL
     entries = [asdict(results[key]) for key in sorted(results)]
     passed = (bool(entries) and not missing
               and all(entry["status"] == PASS for entry in entries))
@@ -219,8 +214,7 @@ def emit_receipts(receipts_path: Path, bundle: dict) -> tuple[bool, str]:
 def _write_bundle(path: Path, bundle: dict) -> str:
     try:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        Path(path).write_text(json.dumps(bundle, indent=2, sort_keys=True) + "\n",
-                              encoding="utf-8")
+        Path(path).write_text(json.dumps(bundle, indent=2, sort_keys=True) + "\n", "utf-8")
     except OSError as exc:
         return f"bundle write failed: {exc}"
     return ""
@@ -232,35 +226,30 @@ def verify_directory(directory: Path, *, required=None, metadata: dict | None = 
     """Check every platform report under ``directory`` and emit the bundle."""
     directory = Path(directory)
     bundle = build_bundle(directory, required=required, metadata=metadata)
+    bundle["receipts"], bundle["receipts_verified"], problem = "", False, ""
     if gate_exit not in (None, 0):
         bundle["errors"] = [f"gate exited {int(gate_exit)}"]
-        bundle["passed"], bundle["status"] = False, FAIL
-    bundle["receipts"], bundle["receipts_verified"], problem = "", False, ""
-    target = None
     if not directory.is_dir():
-        bundle["passed"], bundle["status"] = False, FAIL
-        bundle["errors"], problem = ["evidence directory missing"], "evidence directory missing"
+        bundle["errors"] = ["evidence directory missing"]
+        problem = "evidence directory missing"
     else:
-        target = (Path(receipts_path) if receipts_path is not None
-                  else directory / "live-ci-receipts.jsonl")
+        target = Path(receipts_path) if receipts_path else directory / "live-ci-receipts.jsonl"
         bundle["receipts"] = str(target)
         if out_path is not None:
             problem = _write_bundle(out_path, bundle)
-        if problem:
-            bundle["passed"], bundle["status"] = False, FAIL
-        else:
+        if not problem:
             ok, message = emit_receipts(target, bundle)
             bundle["receipts_verified"] = ok
-            if not ok:
-                bundle["passed"], bundle["status"], problem = False, FAIL, message
+            problem = "" if ok else message
+    bundle["passed"] = bundle["passed"] and not problem and not bundle.get("errors")
+    bundle["status"] = PASS if bundle["passed"] else FAIL
     bundle["receipts_message"] = problem
     if out_path is not None:
         bundle["bundle_path"] = str(out_path)
-        if problem or target is not None:
-            error = _write_bundle(out_path, bundle)
-            if error:
-                bundle["passed"], bundle["status"] = False, FAIL
-                bundle["receipts_message"] = error
+        problem = problem or _write_bundle(out_path, bundle)
+        if problem:
+            bundle["passed"], bundle["status"] = False, FAIL
+            bundle["receipts_message"] = problem
     return bundle
 
 
@@ -310,14 +299,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 2
     try:
-        required = _parse_required(args.require or None)
-        metadata = _parse_metadata(args)
+        required, metadata = _parse_required(args.require or None), _parse_metadata(args)
     except ValueError as exc:
-        if args.json:
-            print(json.dumps({"passed": False, "status": FAIL, "error": str(exc)},
-                             sort_keys=True))
-        else:
-            print(f"live-ci: error: {exc}", file=sys.stderr)
+        text = (json.dumps({"passed": False, "status": FAIL, "error": str(exc)},
+                           sort_keys=True) if args.json else f"live-ci: error: {exc}")
+        print(text, file=sys.stdout if args.json else sys.stderr)
         return 2
     bundle = verify_directory(args.dir, required=required, metadata=metadata,
                               receipts_path=args.receipts, out_path=args.out)

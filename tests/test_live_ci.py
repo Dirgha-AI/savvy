@@ -24,18 +24,23 @@ def write_gate_run(directory: Path, platform: str, *, checks=None, passed=True,
                    receipts=True, receipts_field=None, tamper=False) -> Path:
     """Write a report.json + hash-chained receipts.jsonl like savvy live-gate."""
     directory.mkdir(parents=True, exist_ok=True)
-    checks = checks or PASSING
+    rows = [{"name": n, "status": s,
+             "code": "receipts_verified" if n == "receipts" else "c", "detail": "",
+             "evidence": "" if n == "receipts" else f"evidence-{n}"}
+            for n, s in (checks or PASSING)]
     receipts_path = directory / "receipts.jsonl"
     if receipts:
         log = ReceiptLog(receipts_path)
-        for name, status in checks:
-            log.append("live_gate.check", {"name": name, "status": status,
-                                           "code": "c", "evidence": f"evidence-{name}"})
+        for row in rows:
+            if row["name"] != "receipts":
+                log.append("live_gate.check", {"name": row["name"], "status": row["status"],
+                                               "code": row["code"],
+                                               "evidence": row["evidence"],
+                                               "platform": platform})
     report = {"platform": platform, "passed": passed,
               "receipts": ("/runner/temp/live-gate-out/receipts.jsonl"
                            if receipts_field is None else receipts_field),
-              "checks": [{"name": n, "status": s, "code": "c", "detail": "",
-                          "evidence": f"evidence-{n}"} for n, s in checks]}
+              "checks": rows}
     path = directory / "report.json"
     path.write_text(json.dumps(report) + "\n", encoding="utf-8")
     if tamper and receipts:
@@ -73,11 +78,10 @@ class BundleTests(unittest.TestCase):
             self.assertEqual([p["platform"] for p in bundle["platforms"]],
                              ["linux", "macos", "windows"])
             for entry in bundle["platforms"]:
-                self.assertEqual(entry["status"], "pass")
+                self.assertEqual((entry["status"], entry["receipts_records"]), ("pass", 2))
                 self.assertEqual(entry["counts"], {"pass": 3, "fail": 0, "skip": 0})
-                self.assertEqual(len(entry["report_sha256"]), 64)
-                self.assertEqual(len(entry["receipts_sha256"]), 64)
-                self.assertEqual(entry["receipts_records"], 3)
+                self.assertEqual([len(entry[k]) for k in
+                                  ("report_sha256", "receipts_sha256")], [64, 64])
             ok, message = verify(bundle["receipts"])
             self.assertTrue(ok, message)
             lines = Path(bundle["receipts"]).read_text(encoding="utf-8").splitlines()
@@ -116,6 +120,27 @@ class BundleTests(unittest.TestCase):
             self.assertTrue(any("do not match receipt records" in e
                                 for e in by_platform(bundle)["windows"]["errors"]))
 
+    def test_relabelled_platform_and_fake_receipts_check_fail_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_all_platforms(Path(tmp) / "collected", platforms=("linux", "macos"))
+            write_gate_run(root / "live-ci-windows", "linux")
+            target = root / "live-ci-windows" / "report.json"
+            data = json.loads(target.read_text(encoding="utf-8"))
+            data["platform"] = "windows"
+            target.write_text(json.dumps(data), encoding="utf-8")
+            bundle = live_ci.verify_directory(root)
+            self.assertTrue(any("do not match receipt records" in e
+                                for e in by_platform(bundle)["windows"]["errors"]))
+            write_gate_run(root / "live-ci-windows", "windows",
+                           checks=[("preflight", "skip"), ("receipts", "pass")])
+            data = json.loads(target.read_text(encoding="utf-8"))
+            data["checks"].append(data["checks"][-1])
+            target.write_text(json.dumps(data), encoding="utf-8")
+            bundle = live_ci.verify_directory(root)
+            self.assertFalse(bundle["passed"])
+            self.assertTrue(any("receipts check" in e
+                                for e in by_platform(bundle)["windows"]["errors"]))
+
     def test_tampered_receipt_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = write_all_platforms(Path(tmp) / "collected",
@@ -135,13 +160,10 @@ class BundleTests(unittest.TestCase):
             (root / "live-ci-macos" / "report.json").write_text("{not json", encoding="utf-8")
             write_gate_run(root / "live-ci-windows", "windows",
                            checks=[("preflight", "pass"), ("odd", "maybe")])
-            bundle = live_ci.verify_directory(root)
-            self.assertFalse(bundle["passed"])
-            entries = by_platform(bundle)
-            self.assertTrue(any("receipts" in e for e in entries["linux"]["errors"]))
-            self.assertTrue(any("unreadable" in e for e in entries["unknown"]["errors"]))
-            self.assertTrue(any("invalid status" in e
-                                for e in entries["windows"]["errors"]))
+            entries = by_platform(live_ci.verify_directory(root))
+            for platform, needle in (("linux", "receipts"), ("unknown", "unreadable"),
+                                     ("windows", "invalid status")):
+                self.assertTrue(any(needle in e for e in entries[platform]["errors"]))
 
     def test_missing_directory_and_unexpected_platform_fail_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -171,8 +193,7 @@ class CliTests(unittest.TestCase):
     def test_bad_arguments_fail_closed_and_cli_registration(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = write_all_platforms(Path(tmp) / "collected")
-            self.assertEqual(run_cli(["report", "--dir", str(root),
-                                      "--commit", "zzz"])[0], 2)
+            self.assertEqual(run_cli(["report", "--dir", str(root), "--commit", "zzz"])[0], 2)
             self.assertEqual(run_cli(["report", "--dir", str(root), "--require", ""])[0], 0)
             buf = io.StringIO()
             with redirect_stdout(buf):
@@ -193,12 +214,12 @@ class WrapperTests(unittest.TestCase):
 
     def test_gate_command_per_platform(self):
         linux = live_ci_verify.gate_command("linux", Path("out"))
-        self.assertEqual(linux[0], "bash")
-        self.assertTrue(linux[1].endswith("linux_live_gate.sh"))
+        self.assertEqual((linux[0], linux[1].endswith("linux_live_gate.sh")), ("bash", True))
         for platform in ("macos", "windows"):
             argv = live_ci_verify.gate_command(platform, Path("out"))
             self.assertEqual(argv[1:4], ["-m", "savvy.live_gate", "--live"])
             self.assertEqual(argv[-2:], ["--out", "out"])
+        self.assertEqual(live_ci_verify.main(["--platform", "plan9"]), 2)
 
     def test_wrapper_runs_gate_and_verifies_bundle(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -215,9 +236,6 @@ class WrapperTests(unittest.TestCase):
             saved = json.loads((failing / "live-ci-bundle.json").read_text("utf-8"))
             self.assertFalse(saved["passed"])
             self.assertIn("gate exited 1", saved["errors"][0])
-
-    def test_wrapper_rejects_unknown_platform(self):
-        self.assertEqual(live_ci_verify.main(["--platform", "plan9"]), 2)
 
 
 if __name__ == "__main__":

@@ -31,11 +31,11 @@ def gate_command(platform: str, out_dir: Path) -> list[str]:
 
 
 def run_gate(platform: str, out_dir: Path, *, run=subprocess.run) -> tuple[int, str]:
-    out_dir.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     src = str(ROOT / "src")
     env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     try:
+        out_dir.mkdir(parents=True, exist_ok=True)
         proc = run(gate_command(platform, out_dir), cwd=str(ROOT), env=env, check=False)
         return int(proc.returncode), ""
     except OSError as exc:
