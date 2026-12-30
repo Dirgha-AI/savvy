@@ -1,15 +1,10 @@
-"""Opt-in OpenTelemetry metrics export for privacy-safe receipt snapshots.
+"""Opt-in OTLP metrics export from the privacy-safe aggregate receipt snapshot.
 
-The input is the numeric snapshot produced by :mod:`savvy.audit_export`, not
-raw receipts. The wire format is OTLP/JSON (OpenTelemetry Protocol) and the
-only labels are the already-normalized receipt kinds. No payload, receipt
-hash, task identifier or free text is exported.
-
-Importing this module performs no I/O. Network export happens only when
-:func:`export_otlp` is called with an explicit HTTP(S) collector endpoint.
+Importing performs no I/O; explicit egress transmits no raw receipt data.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import time
@@ -217,7 +212,11 @@ def _partial_success(body: bytes) -> None:
     except (TypeError, ValueError) as exc:
         raise TelemetryError("OTLP rejectedDataPoints is malformed",
                              "telemetry_response_invalid") from exc
-    if rejected_count != 0 or partial.get("errorMessage"):
+    error_message = partial.get("errorMessage")
+    if error_message is not None and not isinstance(error_message, str):
+        raise TelemetryError("OTLP errorMessage must be a string or null",
+                             "telemetry_response_invalid")
+    if rejected_count != 0 or error_message:
         raise TelemetryError("OTLP collector rejected data points", "telemetry_partial")
 
 
@@ -260,7 +259,7 @@ def export_otlp(
     except urllib.error.HTTPError as exc:
         raise TelemetryError(f"OTLP collector returned HTTP {exc.code}",
                              "telemetry_http_error") from exc
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as exc:
         raise TelemetryError(f"OTLP export failed: {type(exc).__name__}",
                              "telemetry_transport_failed") from exc
     if status != 200:

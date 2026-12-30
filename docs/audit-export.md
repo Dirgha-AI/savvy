@@ -71,11 +71,9 @@ Nothing is emitted unless the CLI or a caller asks for it.
 ## OpenTelemetry — O-06
 
 `--format otlp` produces an [OTLP/JSON](https://opentelemetry.io/docs/specs/otlp/#json-protobuf-encoding)
-metrics request on stdout. `--otlp-endpoint` explicitly sends that request
-once to `POST /v1/metrics`. The flag accepts either a collector base URL or a
-full `/v1/metrics` URL over HTTP(S), for example `http://127.0.0.1:4318` or
-`https://collector.example:4318/v1/metrics`. It does not read the OTel
-environment, so an ambient `OTEL_EXPORTER_OTLP_ENDPOINT` cannot enable egress.
+request on stdout. `--otlp-endpoint` sends it once to `POST /v1/metrics`,
+accepting an HTTP(S) base URL or full `/v1/metrics` URL. It ignores OTel
+environment variables, so an ambient endpoint cannot enable egress.
 
 The wire body carries the three aggregate metrics above, `service.name`,
 `service.version` and the observation timestamp. The only data-point label is
@@ -99,14 +97,13 @@ certificate validation for HTTPS. There are no retries, per-request custom
 headers, or cross-process accumulation state. Exactly one HTTP request is
 attempted per explicit export. Success requires HTTP 200 and no rejected points
 or partial-success error. Redirects, malformed/oversized responses, partial
-acceptance, timeouts, and transport errors produce a typed `TelemetryError`
-and a nonzero CLI exit without printing collector free text.
+acceptance, timeouts, and transport errors produce a typed `TelemetryError`.
+The CLI exits nonzero without printing collector free text.
 
 These counters are cumulative for the selected receipt log, not continuously
 sampled process runtime metrics. If the log is truncated or the selected log
 changes, the collector sees a reset. Snapshots omit `startTimeUnixNano`
 because the log's observation start is not recorded. A broken chain is
-reported as `chain_ok = 0`; a POST may be acknowledged by the collector while
-the CLI still exits 1 to signal damaged evidence. No persistence service,
-periodic exporter, tracing, or logs pipeline is installed by this opt-in
-command. Prometheus remains the stdout-only default.
+reported as `chain_ok = 0`; even after a successful POST, the CLI exits 1 for
+damaged evidence. No persistence service, periodic exporter, tracing or logs
+pipeline is installed by this opt-in command. Prometheus remains the default.

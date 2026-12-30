@@ -1,6 +1,7 @@
 """OTLP rendering and explicit, privacy-safe network export tests."""
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import sys
@@ -45,7 +46,7 @@ class FakeResponse:
         return None
 
     def read(self, limit: int) -> bytes:
-        return self.body[:limit]
+        return self.body if limit < 0 else self.body[:limit]
 
 
 class PayloadTests(unittest.TestCase):
@@ -200,11 +201,32 @@ class EndpointAndTransportTests(unittest.TestCase):
              "telemetry_response_invalid"),
             (b"x" * (MAX_RESPONSE_BYTES + 1), "telemetry_response_invalid"),
         )
+        # Empty strings are valid and absent; other non-strings are not
+        # protobuf JSON for ExportMetricsPartialSuccess.error_message.
+        for value in (False, True, 0, 1, 0.0, [], ["detail"], {}, {"detail": 1}):
+            body = json.dumps({"partialSuccess": {"errorMessage": value}}).encode()
+            responses += ((body, "telemetry_response_invalid"),)
         for body, code in responses:
-            with self.subTest(code=code), self.assertRaises(TelemetryError) as ctx:
+            with self.subTest(code=code, body=body[:50]), self.assertRaises(TelemetryError) as ctx:
                 export_otlp(SNAPSHOT, "http://127.0.0.1:4318",
                             transport=lambda *_args, body=body: FakeResponse(body=body))
             self.assertEqual(ctx.exception.code, code)
+        for body in (b'{"partialSuccess":{"errorMessage":""}}',
+                     b'{"partialSuccess":{"errorMessage":null}}'):
+            result = export_otlp(SNAPSHOT, "http://127.0.0.1:4318",
+                                 transport=lambda *_args, body=body: FakeResponse(body=body))
+            self.assertTrue(result["ok"])
+
+    def test_truncated_read_and_malformed_http_are_typed_transport_failures(self) -> None:
+        for error in (http.client.IncompleteRead(b"{}"), http.client.BadStatusLine("")):
+            with self.subTest(error=type(error).__name__), \
+                    self.assertRaises(TelemetryError) as ctx:
+                response = FakeResponse()
+                with mock.patch.object(response, "read", side_effect=error):
+                    export_otlp(SNAPSHOT, "http://127.0.0.1:4318",
+                                transport=lambda *_args: response)
+            self.assertEqual(ctx.exception.code, "telemetry_transport_failed")
+            self.assertNotIn(str(error), str(ctx.exception))
 
     def test_timeout_and_bad_endpoint_do_not_call_transport(self) -> None:
         transport = mock.Mock(side_effect=AssertionError("network must not be called"))
@@ -372,6 +394,41 @@ class CliTests(unittest.TestCase):
             {"receipts_total": 1, "by_kind": {"decision": 1}, "chain_ok": 1},
             time_unix_nano=FIXED_NS))
         self.assertNotIn(b"local-payload-never-exported", body)
+
+    def test_real_loopback_truncated_response_is_typed_without_traceback(self) -> None:
+        class TruncatedCollector(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_POST(self) -> None:
+                self.send_response(200)
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                self.wfile.write(b"a\r\n{}\r\n")
+                self.close_connection = True
+
+            def log_message(self, *_args) -> None:
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), TruncatedCollector)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                receipts = self.make_receipts(tmp)
+                out, err = io.StringIO(), io.StringIO()
+                with redirect_stdout(out), redirect_stderr(err):
+                    code = root_cli([
+                        "audit", "metrics", "--receipts", str(receipts), "--format", "otlp",
+                        "--otlp-endpoint", f"http://127.0.0.1:{server.server_port}",
+                    ])
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual((code, out.getvalue()), (2, ""))
+        self.assertIn("telemetry_transport_failed", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
 
 
 if __name__ == "__main__":
