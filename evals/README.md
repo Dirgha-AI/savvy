@@ -70,19 +70,22 @@ Each row requires:
   "image_size_px": [1920, 1080],
   "image_sha256": "64-lowercase-hex-sha256-of-source-image",
   "instruction_sha256": "64-lowercase-hex-sha256-of-UTF-8-instruction",
-  "bbox_space": "xywh_pixels",
-  "bbox": [100, 200, 80, 40],
+  "bbox_space": "xyxy_pixels",
+  "bbox": [100, 200, 180, 240],
   "prediction_space": "normalized_0_1000",
   "output_parser": "json_point_v1",
   "raw_prediction": "{\"point\":\"[447,215]\"}"
 }
 ```
 
-`bbox` is a left, top, **width, height** tuple. `xyxy` is refused rather than
-silently interpreted. `image_size_px` must enclose the target box. Hash source
-image bytes before any resizing and instruction text as UTF-8; the same input
-hashes must occur in matched checkpoint/native runs. Untrusted retained model
-responses are never executed or parsed as Python.
+ScreenSpot-Pro source boxes are absolute-pixel `xyxy` (left, top, right,
+bottom). The artifact may explicitly retain that source form or declare
+`xywh_pixels` (left, top, width, height). The scorer converts either to one
+inclusive `xywh` comparison space without guessing. `image_size_px` must
+enclose the target box. Hash source image bytes before any resizing and
+instruction text as UTF-8; the same input hashes must occur in matched
+checkpoint/native runs. Untrusted retained model responses are never executed
+or parsed as Python.
 
 `prediction_space` explicitly selects normalized `[0, 1000]` or absolute `pixels`.
 The geometry conversion is dimension-preserving: `x * image_width / 1000` and
@@ -95,15 +98,26 @@ ambiguous evidence, not an opportunity to choose a winning representation.
 The two manifest-declared parsers are first-declared-point JSON types:
 
 - `json_point_v1`: `{"point":"[x,y]"}` for the Savvy trained prompt.
-- `qwen_native_v1`: `{"point_2d":"[x,y]"}` for the Qwen native prompt.
+- `qwen_native_v1`: `{"point_2d":[x,y],"label":"target text"}` for Qwen native.
 
-Both parsers strictly consume a JSON object and finite JSON numbers expressed
-by the bracket syntax above. Missing keys, extra fields, non-JSON replies,
-bboxes, and additional coordinate candidates are misses. Never exclude them
-from the denominator, choose a later leniency-winning point, or score a
-checkpoint's bboxes through its point parser. Use only the first point. The
-native parser may transform point/json decoding specifically, not bounding-box
-grammar. Rooted, stable sample IDs come from the frozen source dataset, not from
+The structured protocol follows the raw-response contract consumed by the
+existing training harness. Native numeric vectors do not use the old stringly
+`"[x,y]"` representation. Strings and arrays are deliberately not
+interchangeable. Native `label` is retained as response grammar but is not
+spatial ground truth.
+
+Both parsers strictly consume a JSON object with finite JSON numbers. The
+trained point uses a bracketed string constrained by a JSON-number regex;
+native points are a two-number JSON array. Neither accepts exponent overflow,
+NaN/Infinity, incomplete decimals, or leading integers with a redundant zero.
+Missing keys, extra fields, non-JSON replies, bboxes, and additional coordinate
+candidates are misses. Never exclude them from the denominator or choose a
+later leniency-winning point. A native row explicitly containing the structured
+`point` contract invalidates the protocol identity rather than being relabelled
+as a native run. Other native syntax failures remain counted parse misses. Use
+only the first point; never score a checkpoint's bboxes through its point
+parser. The native parser may transform point/json decoding specifically, not
+bounding-box grammar. Rooted, stable sample IDs come from the frozen source dataset, not from
 the provider's live application ID or an unverified server-normalized project ID.
 
 ## Frozen full-split manifest
@@ -118,6 +132,7 @@ silently mix two model revisions.
 
 ```json
 {
+  "schema": "savvy.screenspot-pro-grounding-manifest/v1",
   "dataset": "ScreenSpot-Pro",
   "dataset_revision": "git-sha1:<40-lowercase-hex-immutable-revision>",
   "expected_split_counts": {
@@ -139,6 +154,13 @@ generation limits and output-parser identity. The generated training prompt
 under `modal/train_grounder.py` is not content-identical to the native LCD
 prompt bytes; comparing labels alone is not enough. Started-checkpoint metadata
 is not accepted as a GRPO full-run surrogate.
+
+Path and schema separation rejects direct prediction-file aliases; it does
+not prove which curator or policy authorized a manifest. Full-split publication
+must identify that external provenance separately. The scorer verifies covered
+IDs/counts but cannot confer dataset trust itself. Without `--expected-manifest`,
+the artifact's embedded manifest is treated as source-run coverage evidence
+only. When supplied, it must match that embedded manifest field-by-field.
 
 The digest calculation is embedded in `checkpoint_eval.py`. Sort each split and
 each of its source annotation IDs, serialize an array of
@@ -171,7 +193,14 @@ returning the status.
   Include a failed-attempt receipt separately if an earlier origin hostname denied
   an artifact-copy request; that denial is not covered as a zero measurement.
 - `checkpoint_native_paired_pp` is percentage points, not percent relative
-  improvement, and is null until both full matched results exist.
+  improvement, and is null until both full matched results exist. For partial
+  native runs, `paired_sample_count`, missing/unexpected row counts and the two
+  overlap accuracy fields report explicitly paired observations only. Rows are
+  keyed by `(split, annotation_id)`, so repeated annotation IDs in different
+  splits cannot collide.
+- Decoder settings are compared using SHA-256 of canonical, sorted, compact,
+  non-finite-free JSON. `checkpoint`, its SHA-256 and both prompt digests must
+  be present; missing metadata is a denial, not an accidental match.
 - Native rows use the same images, instructions, bbox targets and dimensions, and
   the same model/checkpoint identity, pixel budget and decoder settings.
 - Native-prompt display fields, OCR slice members, service-wall time, resume

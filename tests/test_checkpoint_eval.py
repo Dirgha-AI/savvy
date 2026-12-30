@@ -23,6 +23,7 @@ def annotation_id(index: int) -> str:
 
 def fixture_manifest() -> dict:
     return {
+        "schema": checkpoint_eval.MANIFEST_SCHEMA,
         "dataset": "ScreenSpot-Pro",
         "dataset_revision": "git-sha1:" + "e" * 40,
         "expected_split_counts": {"app_os": 2},
@@ -41,8 +42,8 @@ def row(index: int = 0, raw: str | None = None, **changes) -> dict:
         "image_size_px": [100, 60],
         "image_sha256": "c" * 64,
         "instruction_sha256": "d" * 64,
-        "bbox": [12, 14, 22, 22],
-        "bbox_space": "xywh_pixels",
+        "bbox": [12, 14, 34, 36],
+        "bbox_space": "xyxy_pixels",
         "prediction_space": "normalized_0_1000",
         "output_parser": "json_point_v1",
         "raw_prediction": raw or '{"point":"[230,400]"}',
@@ -75,8 +76,8 @@ def native_artifact(**changes) -> dict:
     rows = changes.pop("rows", None)
     if rows is None:
         rows = [
-            row(0, raw='{"point_2d":"[230,400]"}', output_parser="qwen_native_v1"),
-            row(1, raw='{"point_2d":"[230,400]"}', output_parser="qwen_native_v1"),
+            row(0, raw='{"point_2d":[230,400],"label":"target"}', output_parser="qwen_native_v1"),
+            row(1, raw='{"point_2d":[230,400],"label":"target"}', output_parser="qwen_native_v1"),
         ]
     settings = {
         "prompt_mode": "native_qwen_v1",
@@ -130,9 +131,25 @@ class CheckpointEvaluationTest(unittest.TestCase):
         self.assertEqual(scored["parse_miss_count"], 1)
         self.assertEqual(scored["accuracy_xywh_hit_rate"], 0.5)
 
-    def test_xyxy_and_undeclared_geometry_are_refused(self) -> None:
-        for field in ("bbox_space", "prediction_space"):
-            changed = row(**{field: "xyxy" if field == "bbox_space" else None})
+    def test_screen_spot_xyxy_converts_to_scoring_xywh_explicitly(self) -> None:
+        scored = self.score(artifact())
+        self.assertEqual(scored["status"], "valid")
+        for row_value in artifact()["rows"]:
+            self.assertEqual(row_value["bbox_space"], "xyxy_pixels")
+        scored_result = self.result(artifact())
+        for row_value in scored_result["_artifact"]["rows"]:
+            self.assertEqual(row_value["bbox_space"], "xywh_pixels")
+            self.assertEqual(row_value["bbox"], [12, 14, 22, 22])
+            self.assertEqual(row_value["bbox_xywh"], [12, 14, 22, 22])
+            self.assertEqual(row_value["source_bbox"], [12, 14, 34, 36])
+            self.assertEqual(row_value["source_bbox_space"], "xyxy_pixels")
+            self.assertEqual(row_value["bbox_xyxy_pixels"], [12, 14, 34, 36])
+            self.assertEqual(row_value["point_pixels"], [23, 24])
+            self.assertTrue(row_value["hit"])
+
+    def test_undeclared_geometry_and_out_of_image_boxes_are_refused(self) -> None:
+        for field, value in (("bbox_space", "xyxy"), ("prediction_space", None)):
+            changed = row(**{field: value})
             scored = checkpoint_eval.score_checkpoint_run(
                 artifact(rows=[changed, row(1)]), manifest=fixture_manifest()
             )
@@ -181,7 +198,7 @@ class CheckpointEvaluationTest(unittest.TestCase):
 
     def test_native_partial_cannot_fake_paired_delta(self) -> None:
         partial = native_artifact(rows=[
-            row(raw='{"point_2d":"[230,400]"}', output_parser="qwen_native_v1")
+            row(raw='{"point_2d":[230,400],"label":"target"}', output_parser="qwen_native_v1")
         ])
         result = checkpoint_eval.paired_native_comparison(
             self.result(artifact()), self.result(partial),
@@ -195,8 +212,8 @@ class CheckpointEvaluationTest(unittest.TestCase):
             artifact(prompt_mode="native_qwen_v1", prompt_sha256="0" * 64),
             native_artifact(prompt_sha256="f" * 64),
             native_artifact(rows=[
-                row(0, raw='{"point_2d":"[230,400]"}', output_parser="qwen_native_v1"),
-                row(1, raw='{"point_2d":"[230,400]"}', output_parser="qwen_native_v1", image_sha256="e" * 64),
+                row(0, raw='{"point_2d":[230,400],"label":"target"}', output_parser="qwen_native_v1"),
+                row(1, raw='{"point_2d":[230,400],"label":"target"}', output_parser="qwen_native_v1", image_sha256="e" * 64),
             ]),
         ):
             with self.subTest(native=bad_native["prompt_mode"]):
@@ -295,6 +312,130 @@ class CheckpointEvaluationTest(unittest.TestCase):
             )
             self.assertEqual(repeat.returncode, 2)
             self.assertFalse(json.loads(repeat.stdout)["acceptance"]["full_split_and_native_report"])
+    def test_native_json_number_array_label_and_boundary_are_supported(self) -> None:
+        target = checkpoint_eval.Protocol(
+            "xyxy_pixels", "normalized_0_1000", "qwen_native_v1",
+        )
+        self.assertEqual(checkpoint_eval.point_pixels(
+            '{"point_2d":[950,900],"label":"icon"}', target, (100, 60),
+        ), (95, 54))
+        parsed = self.score(native_artifact())
+        self.assertTrue(parsed["full_split_certified"])
+        for index, malformed in enumerate((
+            '{"point_2d":[.5,40],"label":"icon"}',
+            '{"point_2d":[01,40],"label":"icon"}',
+            '{"point_2d":[1e309,40],"label":"icon"}',
+            '{"point_2d":[230,400],"label":"icon","extra":1}',
+            '{"point_2d":[230,400]}',
+        )):
+            with self.subTest(malformed=malformed):
+                rows = [
+                    row(0, raw=malformed, output_parser="qwen_native_v1"),
+                    row(1, raw='{"point_2d":[230,400],"label":"target"}',
+                        output_parser="qwen_native_v1"),
+                ]
+                self.assertEqual(self.score(native_artifact(rows=rows))["parse_miss_count"], 1)
+
+    def test_partial_native_wrong_syntax_and_missing_prompt_denied_without_crash(self) -> None:
+        wrong_syntax = native_artifact(rows=[
+            row(0, output_parser="qwen_native_v1"),
+            row(1, output_parser="qwen_native_v1"),
+        ])
+        comparison = checkpoint_eval.paired_native_comparison(
+            self.result(artifact()), self.result(wrong_syntax),
+        )
+        self.assertEqual(comparison["status"], "invalid")
+        self.assertIsNone(comparison["checkpoint_native_paired_pp"])
+        missing_prompt = native_artifact(prompt_sha256=None)
+        incomplete = native_artifact(prompt_sha256=None, rows=[
+            row(0, raw='{"point_2d":[230,400],"label":"icon"}',
+                output_parser="qwen_native_v1"),
+        ])
+        for bad in (missing_prompt, incomplete):
+            with self.subTest(samples=len(bad["rows"])):
+                comparison = checkpoint_eval.paired_native_comparison(
+                    self.result(artifact()), self.result(bad),
+                )
+                self.assertEqual(comparison["status"], "invalid")
+                self.assertIsNone(comparison["checkpoint_native_paired_pp"])
+
+    def test_identical_ids_in_different_splits_are_not_collapsed(self) -> None:
+        native = native_artifact(rows=[
+            row(0, raw='{"point_2d":[230,400],"label":"a"}',
+                output_parser="qwen_native_v1"),
+            row(0, split="img_png", raw='{"point_2d":[230,400],"label":"b"}',
+                output_parser="qwen_native_v1"),
+        ])
+        comparison = checkpoint_eval.paired_native_comparison(
+            self.result(artifact()), self.result(native),
+        )
+        self.assertEqual(comparison["status"], "partial")
+        self.assertEqual(comparison["paired_sample_count"], 1)
+        self.assertEqual(comparison["native_missing_predictions"], 1)
+        self.assertEqual(comparison["native_unexpected_predictions"], 1)
+        self.assertIsNone(comparison["checkpoint_native_paired_pp"])
+
+    def test_compared_source_geometry_decoder_and_checkpoint_must_match(self) -> None:
+        for changed in (
+            native_artifact(rows=[
+                row(0, bbox=[10, 14, 34, 36],
+                    raw='{"point_2d":[230,400],"label":"a"}',
+                    output_parser="qwen_native_v1"),
+                row(1, raw='{"point_2d":[230,400],"label":"b"}',
+                    output_parser="qwen_native_v1"),
+            ]),
+            native_artifact(checkpoint="other-checkpoint"),
+            native_artifact(decoder={"max_tokens": 64, "temperature": 0, "seed": 7}),
+        ):
+            with self.subTest(checkpoint=changed["checkpoint"], decoder=changed["decoder"]):
+                comparison = checkpoint_eval.paired_native_comparison(
+                    self.result(artifact()), self.result(changed),
+                )
+                self.assertEqual(comparison["status"], "invalid")
+                self.assertIsNone(comparison["checkpoint_native_paired_pp"])
+        reordered = native_artifact(decoder={"max_tokens": 64, "temperature": 0})
+        left = checkpoint_eval.protocol_identity(artifact())
+        right = checkpoint_eval.protocol_identity(reordered)
+        self.assertEqual(left["decoder_sha256"], right["decoder_sha256"])
+
+    def test_manifest_cannot_alias_prediction_input_or_certify_itself(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "alias.json"
+            alias = artifact(schema=checkpoint_eval.MANIFEST_SCHEMA)
+            alias.update(fixture_manifest())
+            path.write_text(json.dumps(alias), encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(MODULE), "--checkpoint", str(path),
+                 "--expected-manifest", str(path)],
+                capture_output=True, text=True, check=False, timeout=30,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertNotIn("Traceback", result.stderr)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["status"], "invalid")
+        self_declared = artifact(schema=checkpoint_eval.MANIFEST_SCHEMA)
+        self_declared.update(fixture_manifest())
+        scored = self.score(self_declared)
+        self.assertFalse(scored["full_split_certified"])
+
+    def test_malformed_inputs_produce_invalid_json_without_traceback(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            for value in (
+                '{"schema":"savvy.grounding-predictions/v1","rows":null}',
+                '{"schema":"savvy.grounding-predictions/v1","rows":[]}',
+                '{"schema":"savvy.grounding-predictions/v1","rows":[null]}',
+                '{"schema":"savvy.grounding-predictions/v1","rows":[{}],"decoder":{"temperature":NaN}}',
+            ):
+                with self.subTest(value=value):
+                    path.write_text(value, encoding="utf-8")
+                    result = subprocess.run(
+                        [sys.executable, str(MODULE), "--checkpoint", str(path)],
+                        capture_output=True, text=True, check=False, timeout=30,
+                    )
+                    self.assertEqual(result.returncode, 2)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertEqual(json.loads(result.stdout)["status"], "invalid")
 
 
 if __name__ == "__main__":
