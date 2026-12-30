@@ -141,7 +141,7 @@ The 40-task pack (10 tasks each across chat, files, mail and settings) runs on r
 
 The state-aware loop moves the BF16 4B model from 18/40 (45.0%) to 31/40 (77.5%), a paired gain of 13 tasks with no task lost. Adding two-pass zoom lowers success to 28/40: the zoom pass agreed on 101 of 154 calls, and the arm also spends parse errors, so the zoom primitive does not pay for itself on this pack. Adding completion verification raises success to 33/40 (82.5%) with one premature done claim rejected against the server predicate. Best-of-3 sampling adds two more tasks, reaching 35/40 (87.5%) at 504 model calls against 197 for the state loop, a 2.56x call cost for the last two tasks. We report the zoom result as a negative finding.
 
-Indeed-UI-8B was run as a protocol control on the single-action and state-loop arms; its answers use a pixel-array click form (`{"action": "click", "x": [x, y]}`) that the JSON action grammar does not accept, and the run is recorded to show where a model that scores well on paired renders still fails a strict action contract.
+Indeed-UI-8B was run as a protocol control on the Base and +Preconditions arms with a 4-image server limit: it passes 2/40 and 3/40 with 281 and 287 parse errors, because its replies use a pixel-array click form (`{"action": "click", "x": [x, y]}`) that the JSON action grammar does not accept. The control is recorded to show where a model that scores 0.9125 on paired renders still fails a strict action contract; it is not an estimate of that model's live GUI ability.
 
 The earlier 27 December state loop with the Savvy 4B GRPO model reaches 35/40 (87.5%, Wilson 73.9 to 94.5%) from 18/40 (45.0%) for the same model single-action (McNemar p = 1.5e-05), with 16 precondition repairs and 20 blocks across the pack.
 
@@ -218,6 +218,8 @@ Done claims tell the same story from the other side. Under the gate, 9 tasks emi
 | Qwen3-VL-4B-Instruct BF16 vLLM (30 Dec) | +Two-pass zoom | 28/40 | 70.0% | 54.6 to 81.9% | 4.60 | 184 | 5 | 5 | verified |
 | Qwen3-VL-4B-Instruct BF16 vLLM (30 Dec) | +Completion verify | 33/40 | 82.5% | 68.1 to 91.3% | 4.75 | 190 | 3 | 3 | verified |
 | Qwen3-VL-4B-Instruct BF16 vLLM (30 Dec) | +Best-of-3 | 35/40 | 87.5% | 73.9 to 94.5% | 4.20 | 168 | 0 | 0 | verified |
+| Indeed-UI-8B BF16 vLLM (30 Dec, protocol control) | Base | 2/40 | 5.0% | 1.4 to 16.5% | 7.88 | 315 | 281 | 281 | verified |
+| Indeed-UI-8B BF16 vLLM (30 Dec, protocol control) | +Preconditions | 3/40 | 7.5% | 2.6 to 19.9% | 7.78 | 311 | 287 | 287 | verified |
 
 Paired exact McNemar against Base (40 tasks each): +Preconditions 16 gained, 3 lost, 15 both, 6 neither, p = 0.0044; +Two-pass zoom 14, 4, 14, 8, p = 0.0309; +Completion verify 16, 1, 17, 6, p = 0.00027; +Best-of-3 18, 1, 17, 4, p = 7.6e-05. Against +Preconditions: +Completion verify 3 gained, 1 lost, 30 both, 6 neither, p = 0.625; +Best-of-3 4, 0, 31, 5, p = 0.125; +Two-pass zoom 4, 7, 24, 5, p = 0.549. The 27 December single-action versus state-loop pair (Savvy 4B): both 18, loop only 17, single only 0, neither 5, p = 1.5e-05. Arm definitions are frozen in `benchmarks/gui_tasks/harness/runner.py` (`ARM_PRESETS`); every arm sits on the +Preconditions state loop and differs by one primitive. Best-of-3 spends 504 model calls and 168 executed actions; +Preconditions spends 195 model calls. Best-of-3 samples at temperature 0.7 with seeds 7, 8 and 9 per step.
 

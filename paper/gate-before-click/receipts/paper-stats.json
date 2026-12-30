@@ -587,6 +587,12 @@
         },
         "ok": true
       },
+      "commit_is_ancestor_live-gui-ablation": {
+        "detail": {
+          "commit": "fb6f16e6c7c2f6c7fbf409e479707d05179a852f"
+        },
+        "ok": true
+      },
       "commit_is_ancestor_osworld-matrix": {
         "detail": {
           "commit": "fb6f16e6c7c2f6c7fbf409e479707d05179a852f"
@@ -627,6 +633,81 @@
           "installed": 4571475,
           "wheel": 575475
         },
+        "ok": true
+      },
+      "g2_checks": {
+        "detail": {
+          "all_ledgers_verified": true,
+          "all_models_present": true,
+          "all_runs_40_tasks": true,
+          "arm_definitions_frozen": true
+        },
+        "ok": true
+      },
+      "g2_paired": {
+        "detail": {
+          "qwen3-vl-4b-instruct": {
+            "bestofn__vs__base": {
+              "a_only": 18,
+              "base_only": 1,
+              "both": 17,
+              "mcnemar_exact_p": 7.62939453125e-05,
+              "neither": 4,
+              "tasks": 40
+            },
+            "bestofn__vs__preconditions": {
+              "a_only": 4,
+              "both": 31,
+              "mcnemar_exact_p": 0.125,
+              "neither": 5,
+              "precond_only": 0,
+              "tasks": 40
+            },
+            "finished__vs__base": {
+              "a_only": 16,
+              "base_only": 1,
+              "both": 17,
+              "mcnemar_exact_p": 0.000274658203125,
+              "neither": 6,
+              "tasks": 40
+            },
+            "finished__vs__preconditions": {
+              "a_only": 3,
+              "both": 30,
+              "mcnemar_exact_p": 0.625,
+              "neither": 6,
+              "precond_only": 1,
+              "tasks": 40
+            },
+            "preconditions__vs__base": {
+              "a_only": 16,
+              "base_only": 3,
+              "both": 15,
+              "mcnemar_exact_p": 0.004425048828125,
+              "neither": 6,
+              "tasks": 40
+            },
+            "zoom__vs__base": {
+              "a_only": 14,
+              "base_only": 4,
+              "both": 14,
+              "mcnemar_exact_p": 0.0308837890625,
+              "neither": 8,
+              "tasks": 40
+            },
+            "zoom__vs__preconditions": {
+              "a_only": 4,
+              "both": 24,
+              "mcnemar_exact_p": 0.548828125,
+              "neither": 5,
+              "precond_only": 7,
+              "tasks": 40
+            }
+          }
+        },
+        "ok": true
+      },
+      "g2_runs": {
         "ok": true
       },
       "osw_checks": {
@@ -769,6 +850,12 @@
         "ok": true
       },
       "schema_gate-redteam": {
+        "detail": {
+          "commit": "fb6f16e6c7c2f6c7fbf409e479707d05179a852f"
+        },
+        "ok": true
+      },
+      "schema_live-gui-ablation": {
         "detail": {
           "commit": "fb6f16e6c7c2f6c7fbf409e479707d05179a852f"
         },
@@ -1068,7 +1155,7 @@
       }
     },
     "checks_failed": [],
-    "checks_total": 59,
+    "checks_total": 64,
     "headline": {
       "bench": {
         "gate_parity_identical": 114,
@@ -1362,6 +1449,420 @@
           "domain guard:": 27,
           "fail-closed:": 31,
           "hard rule:": 80
+        }
+      },
+      "live_gui_ablation": {
+        "arms": [
+          "base",
+          "preconditions",
+          "zoom",
+          "finished",
+          "bestofn"
+        ],
+        "paired": {
+          "qwen3-vl-4b-instruct": {
+            "bestofn__vs__base": {
+              "a_only": 18,
+              "base_only": 1,
+              "both": 17,
+              "mcnemar_exact_p": 7.62939453125e-05,
+              "neither": 4,
+              "tasks": 40
+            },
+            "bestofn__vs__preconditions": {
+              "a_only": 4,
+              "both": 31,
+              "mcnemar_exact_p": 0.125,
+              "neither": 5,
+              "precond_only": 0,
+              "tasks": 40
+            },
+            "finished__vs__base": {
+              "a_only": 16,
+              "base_only": 1,
+              "both": 17,
+              "mcnemar_exact_p": 0.000274658203125,
+              "neither": 6,
+              "tasks": 40
+            },
+            "finished__vs__preconditions": {
+              "a_only": 3,
+              "both": 30,
+              "mcnemar_exact_p": 0.625,
+              "neither": 6,
+              "precond_only": 1,
+              "tasks": 40
+            },
+            "preconditions__vs__base": {
+              "a_only": 16,
+              "base_only": 3,
+              "both": 15,
+              "mcnemar_exact_p": 0.004425048828125,
+              "neither": 6,
+              "tasks": 40
+            },
+            "zoom__vs__base": {
+              "a_only": 14,
+              "base_only": 4,
+              "both": 14,
+              "mcnemar_exact_p": 0.0308837890625,
+              "neither": 8,
+              "tasks": 40
+            },
+            "zoom__vs__preconditions": {
+              "a_only": 4,
+              "both": 24,
+              "mcnemar_exact_p": 0.548828125,
+              "neither": 5,
+              "precond_only": 7,
+              "tasks": 40
+            }
+          }
+        },
+        "protocol_controls": {
+          "indeed-ui-8b": {
+            "base": {
+              "parse_errors": 281,
+              "passed": 2,
+              "refusals": 281,
+              "tasks": 40
+            },
+            "preconditions": {
+              "parse_errors": 287,
+              "passed": 3,
+              "refusals": 287,
+              "tasks": 40
+            }
+          }
+        },
+        "runs": {
+          "qwen3-vl-4b-instruct": {
+            "base": {
+              "best_of_n_samples": 0,
+              "done_emitted": 0,
+              "failure_classes": {
+                "gate_refusal": 0,
+                "grounding": 0,
+                "max_steps": 1,
+                "parse_failure": 0,
+                "premature_done": 0,
+                "setup_error": 0,
+                "ui_state_precondition": 21
+              },
+              "finished_unverified": 0,
+              "finished_verified": 0,
+              "ledger_verified": true,
+              "mean_steps": 6.17,
+              "parse_errors": 1,
+              "passed": 18,
+              "refusals": 1,
+              "success_rate": 0.45,
+              "tasks": 40,
+              "timing_ms": {
+                "exec": {
+                  "mean_ms": 178.83,
+                  "median_ms": 164.3,
+                  "n": 247,
+                  "p95_ms": 314.2
+                },
+                "gate": {
+                  "mean_ms": 0.22,
+                  "median_ms": 0.2,
+                  "n": 247,
+                  "p95_ms": 0.3
+                },
+                "model": {
+                  "mean_ms": 196.89,
+                  "median_ms": 180.1,
+                  "n": 247,
+                  "p95_ms": 256.7
+                },
+                "screenshot": {
+                  "mean_ms": 31.92,
+                  "median_ms": 31.9,
+                  "n": 247,
+                  "p95_ms": 32.3
+                },
+                "state": {
+                  "mean_ms": 0.99,
+                  "median_ms": 1.0,
+                  "n": 247,
+                  "p95_ms": 1.1
+                },
+                "zoom": {
+                  "mean_ms": null,
+                  "median_ms": null,
+                  "n": 0,
+                  "p95_ms": null
+                }
+              },
+              "wilson95": [
+                0.3071,
+                0.6017
+              ],
+              "zoom_calls": 0
+            },
+            "bestofn": {
+              "best_of_n_samples": 504,
+              "done_emitted": 0,
+              "failure_classes": {
+                "gate_refusal": 0,
+                "grounding": 0,
+                "max_steps": 1,
+                "parse_failure": 0,
+                "premature_done": 0,
+                "setup_error": 0,
+                "ui_state_precondition": 4
+              },
+              "finished_unverified": 0,
+              "finished_verified": 0,
+              "ledger_verified": true,
+              "mean_steps": 4.2,
+              "parse_errors": 0,
+              "passed": 35,
+              "refusals": 0,
+              "success_rate": 0.875,
+              "tasks": 40,
+              "timing_ms": {
+                "exec": {
+                  "mean_ms": 173.24,
+                  "median_ms": 164.0,
+                  "n": 168,
+                  "p95_ms": 263.8
+                },
+                "gate": {
+                  "mean_ms": 0.15,
+                  "median_ms": 0.2,
+                  "n": 168,
+                  "p95_ms": 0.2
+                },
+                "model": {
+                  "mean_ms": 613.0,
+                  "median_ms": 629.6,
+                  "n": 168,
+                  "p95_ms": 737.9
+                },
+                "screenshot": {
+                  "mean_ms": 31.72,
+                  "median_ms": 31.7,
+                  "n": 168,
+                  "p95_ms": 32.0
+                },
+                "state": {
+                  "mean_ms": 0.58,
+                  "median_ms": 0.6,
+                  "n": 168,
+                  "p95_ms": 0.8
+                },
+                "zoom": {
+                  "mean_ms": 0.0,
+                  "median_ms": 0.0,
+                  "n": 168,
+                  "p95_ms": 0.0
+                }
+              },
+              "wilson95": [
+                0.7389,
+                0.9454
+              ],
+              "zoom_calls": 0
+            },
+            "finished": {
+              "best_of_n_samples": 190,
+              "done_emitted": 0,
+              "failure_classes": {
+                "gate_refusal": 0,
+                "grounding": 0,
+                "max_steps": 1,
+                "parse_failure": 0,
+                "premature_done": 0,
+                "setup_error": 0,
+                "ui_state_precondition": 6
+              },
+              "finished_unverified": 1,
+              "finished_verified": 0,
+              "ledger_verified": true,
+              "mean_steps": 4.75,
+              "parse_errors": 3,
+              "passed": 33,
+              "refusals": 3,
+              "success_rate": 0.825,
+              "tasks": 40,
+              "timing_ms": {
+                "exec": {
+                  "mean_ms": 169.69,
+                  "median_ms": 163.9,
+                  "n": 190,
+                  "p95_ms": 214.0
+                },
+                "gate": {
+                  "mean_ms": 0.16,
+                  "median_ms": 0.2,
+                  "n": 190,
+                  "p95_ms": 0.2
+                },
+                "model": {
+                  "mean_ms": 251.75,
+                  "median_ms": 252.9,
+                  "n": 190,
+                  "p95_ms": 351.9
+                },
+                "screenshot": {
+                  "mean_ms": 31.72,
+                  "median_ms": 31.7,
+                  "n": 190,
+                  "p95_ms": 31.9
+                },
+                "state": {
+                  "mean_ms": 0.6,
+                  "median_ms": 0.6,
+                  "n": 190,
+                  "p95_ms": 0.8
+                },
+                "zoom": {
+                  "mean_ms": 0.0,
+                  "median_ms": 0.0,
+                  "n": 190,
+                  "p95_ms": 0.0
+                }
+              },
+              "wilson95": [
+                0.6805,
+                0.9125
+              ],
+              "zoom_calls": 0
+            },
+            "preconditions": {
+              "best_of_n_samples": 195,
+              "done_emitted": 2,
+              "failure_classes": {
+                "gate_refusal": 0,
+                "grounding": 0,
+                "max_steps": 1,
+                "parse_failure": 0,
+                "premature_done": 2,
+                "setup_error": 0,
+                "ui_state_precondition": 6
+              },
+              "finished_unverified": 0,
+              "finished_verified": 0,
+              "ledger_verified": true,
+              "mean_steps": 4.88,
+              "parse_errors": 3,
+              "passed": 31,
+              "refusals": 3,
+              "success_rate": 0.775,
+              "tasks": 40,
+              "timing_ms": {
+                "exec": {
+                  "mean_ms": 168.76,
+                  "median_ms": 164.0,
+                  "n": 195,
+                  "p95_ms": 213.9
+                },
+                "gate": {
+                  "mean_ms": 0.16,
+                  "median_ms": 0.2,
+                  "n": 195,
+                  "p95_ms": 0.2
+                },
+                "model": {
+                  "mean_ms": 253.97,
+                  "median_ms": 253.9,
+                  "n": 195,
+                  "p95_ms": 357.3
+                },
+                "screenshot": {
+                  "mean_ms": 31.74,
+                  "median_ms": 31.7,
+                  "n": 195,
+                  "p95_ms": 32.0
+                },
+                "state": {
+                  "mean_ms": 0.58,
+                  "median_ms": 0.6,
+                  "n": 193,
+                  "p95_ms": 0.8
+                },
+                "zoom": {
+                  "mean_ms": 0.0,
+                  "median_ms": 0.0,
+                  "n": 195,
+                  "p95_ms": 0.0
+                }
+              },
+              "wilson95": [
+                0.625,
+                0.8768
+              ],
+              "zoom_calls": 0
+            },
+            "zoom": {
+              "best_of_n_samples": 184,
+              "done_emitted": 5,
+              "failure_classes": {
+                "gate_refusal": 0,
+                "grounding": 0,
+                "max_steps": 0,
+                "parse_failure": 0,
+                "premature_done": 3,
+                "setup_error": 0,
+                "ui_state_precondition": 9
+              },
+              "finished_unverified": 0,
+              "finished_verified": 0,
+              "ledger_verified": true,
+              "mean_steps": 4.6,
+              "parse_errors": 5,
+              "passed": 28,
+              "refusals": 5,
+              "success_rate": 0.7,
+              "tasks": 40,
+              "timing_ms": {
+                "exec": {
+                  "mean_ms": 166.59,
+                  "median_ms": 164.0,
+                  "n": 184,
+                  "p95_ms": 263.9
+                },
+                "gate": {
+                  "mean_ms": 0.25,
+                  "median_ms": 0.3,
+                  "n": 184,
+                  "p95_ms": 0.3
+                },
+                "model": {
+                  "mean_ms": 255.08,
+                  "median_ms": 261.4,
+                  "n": 184,
+                  "p95_ms": 353.1
+                },
+                "screenshot": {
+                  "mean_ms": 31.73,
+                  "median_ms": 31.7,
+                  "n": 184,
+                  "p95_ms": 31.9
+                },
+                "state": {
+                  "mean_ms": 0.6,
+                  "median_ms": 0.6,
+                  "n": 179,
+                  "p95_ms": 0.8
+                },
+                "zoom": {
+                  "mean_ms": 512.42,
+                  "median_ms": 642.9,
+                  "n": 184,
+                  "p95_ms": 690.8
+                }
+              },
+              "wilson95": [
+                0.5457,
+                0.8193
+              ],
+              "zoom_calls": 154
+            }
+          }
         }
       },
       "osworld": {
@@ -1753,6 +2254,11 @@
         "experiment": "gate-redteam",
         "generated_at": "2026-12-30T01:30:10Z"
       },
+      "live-gui-ablation": {
+        "commit": "fb6f16e6c7c2f6c7fbf409e479707d05179a852f",
+        "experiment": "live-gui-ablation",
+        "generated_at": "2026-12-30T02:42:13Z"
+      },
       "osworld-matrix": {
         "commit": "fb6f16e6c7c2f6c7fbf409e479707d05179a852f",
         "experiment": "osworld-matrix",
@@ -1776,7 +2282,7 @@
     }
   },
   "experiment": "paper-stats",
-  "generated_at": "2026-12-30T02:35:39Z",
+  "generated_at": "2026-12-30T02:43:08Z",
   "host": {
     "cpu_count": 4,
     "platform": "Linux-6.18.60-instabox-x86_64-with-glibc2.41",

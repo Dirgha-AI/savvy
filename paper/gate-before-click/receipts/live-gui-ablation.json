@@ -1,0 +1,1441 @@
+{
+  "commands": [
+    "python -m benchmarks.gui_tasks.harness.runner --tasks benchmarks/gui_tasks/tasks.jsonl --policy openai --model-url http://127.0.0.1:8000/v1 --model-name <served> --arm <arm> --out <results-root>/<model>__<arm>",
+    "python paper/gate-before-click/scripts/export_live_gui_ablation.py --results-root <results-root> --out paper/gate-before-click/receipts/live-gui-ablation.json"
+  ],
+  "commit": "fb6f16e6c7c2f6c7fbf409e479707d05179a852f",
+  "data": {
+    "arm_definitions": {
+      "base": {
+        "best_of_n": 1,
+        "finished_verify": false,
+        "history_images": false,
+        "history_steps": 3,
+        "loop": "single",
+        "noop_recovery": false,
+        "overlay": false,
+        "preconditions": false,
+        "temperature": 0.0,
+        "two_pass_zoom": false
+      },
+      "bestofn": {
+        "best_of_n": 3,
+        "finished_verify": false,
+        "history_images": true,
+        "history_steps": 3,
+        "loop": "state",
+        "noop_recovery": false,
+        "overlay": false,
+        "preconditions": true,
+        "temperature": 0.7,
+        "two_pass_zoom": false
+      },
+      "finished": {
+        "best_of_n": 1,
+        "finished_verify": true,
+        "history_images": true,
+        "history_steps": 3,
+        "loop": "state",
+        "noop_recovery": false,
+        "overlay": false,
+        "preconditions": true,
+        "temperature": 0.0,
+        "two_pass_zoom": false
+      },
+      "preconditions": {
+        "best_of_n": 1,
+        "finished_verify": false,
+        "history_images": true,
+        "history_steps": 3,
+        "loop": "state",
+        "noop_recovery": false,
+        "overlay": false,
+        "preconditions": true,
+        "temperature": 0.0,
+        "two_pass_zoom": false
+      },
+      "zoom": {
+        "best_of_n": 1,
+        "finished_verify": false,
+        "history_images": true,
+        "history_steps": 3,
+        "loop": "state",
+        "noop_recovery": false,
+        "overlay": false,
+        "preconditions": true,
+        "temperature": 0.0,
+        "two_pass_zoom": true
+      }
+    },
+    "arms": [
+      "base",
+      "preconditions",
+      "zoom",
+      "finished",
+      "bestofn"
+    ],
+    "checks": {
+      "all_ledgers_verified": true,
+      "all_models_present": true,
+      "all_runs_40_tasks": true,
+      "arm_definitions_frozen": true
+    },
+    "models": [
+      "qwen3-vl-4b-instruct"
+    ],
+    "paired": {
+      "qwen3-vl-4b-instruct": {
+        "bestofn__vs__base": {
+          "a_only": 18,
+          "base_only": 1,
+          "both": 17,
+          "mcnemar_exact_p": 7.62939453125e-05,
+          "neither": 4,
+          "tasks": 40
+        },
+        "bestofn__vs__preconditions": {
+          "a_only": 4,
+          "both": 31,
+          "mcnemar_exact_p": 0.125,
+          "neither": 5,
+          "precond_only": 0,
+          "tasks": 40
+        },
+        "finished__vs__base": {
+          "a_only": 16,
+          "base_only": 1,
+          "both": 17,
+          "mcnemar_exact_p": 0.000274658203125,
+          "neither": 6,
+          "tasks": 40
+        },
+        "finished__vs__preconditions": {
+          "a_only": 3,
+          "both": 30,
+          "mcnemar_exact_p": 0.625,
+          "neither": 6,
+          "precond_only": 1,
+          "tasks": 40
+        },
+        "preconditions__vs__base": {
+          "a_only": 16,
+          "base_only": 3,
+          "both": 15,
+          "mcnemar_exact_p": 0.004425048828125,
+          "neither": 6,
+          "tasks": 40
+        },
+        "zoom__vs__base": {
+          "a_only": 14,
+          "base_only": 4,
+          "both": 14,
+          "mcnemar_exact_p": 0.0308837890625,
+          "neither": 8,
+          "tasks": 40
+        },
+        "zoom__vs__preconditions": {
+          "a_only": 4,
+          "both": 24,
+          "mcnemar_exact_p": 0.548828125,
+          "neither": 5,
+          "precond_only": 7,
+          "tasks": 40
+        }
+      }
+    },
+    "protocol_controls": {
+      "indeed-ui-8b": {
+        "base": {
+          "arm": "base",
+          "arm_config": {
+            "best_of_n": 1,
+            "finished_verify": false,
+            "loop": "single",
+            "loop_config": null,
+            "seed": 7,
+            "temperature": 0.0,
+            "two_pass_zoom": false
+          },
+          "best_of_n_samples": 0,
+          "by_app": {
+            "chat": {
+              "n": 10,
+              "passed": 2,
+              "success_rate": 0.2
+            },
+            "files": {
+              "n": 10,
+              "passed": 0,
+              "success_rate": 0.0
+            },
+            "mail": {
+              "n": 10,
+              "passed": 0,
+              "success_rate": 0.0
+            },
+            "settings": {
+              "n": 10,
+              "passed": 0,
+              "success_rate": 0.0
+            }
+          },
+          "dir": "/data/paper/g2-controls/indeed-ui-8b__base",
+          "done_claims": {
+            "done_emitted_total": 0,
+            "failed_with_done_claim": 0,
+            "passed_with_done_claim": 0
+          },
+          "done_emitted": 0,
+          "failure_classes": {
+            "classes": {
+              "gate_refusal": 0,
+              "grounding": 0,
+              "max_steps": 0,
+              "parse_failure": 35,
+              "premature_done": 0,
+              "setup_error": 0,
+              "ui_state_precondition": 3
+            },
+            "failed": 38,
+            "passed": 2,
+            "total": 40
+          },
+          "finished_unverified": 0,
+          "finished_verified": 0,
+          "history_images_sent": 0,
+          "ledger_verified": true,
+          "ledger_verify": {
+            "entries": 315,
+            "error": "",
+            "from_file": true,
+            "summary": true
+          },
+          "mean_steps": 7.88,
+          "model_calls": 0,
+          "model_key": "indeed-ui-8b",
+          "noop_blocked": 0,
+          "noop_clicks": 0,
+          "overlay_shown": 0,
+          "overlay_stopped": 0,
+          "parse_errors": 281,
+          "passed": 2,
+          "precondition_blocks": 0,
+          "precondition_repairs": 0,
+          "prompt_sha256": "58441f6fe815cda66af46dc2ce8120e6417a5a99853b0bdde79b5f22a694dfda",
+          "receipts": 315,
+          "refusals": 281,
+          "success_rate": 0.05,
+          "task_outcomes": {
+            "chat-01-send-staging": false,
+            "chat-02-pin-maya": true,
+            "chat-03-react-design-leo": false,
+            "chat-04-switch-send": false,
+            "chat-05-delete-typo": false,
+            "chat-06-status-away": false,
+            "chat-07-send-pin": false,
+            "chat-08-design-react-maya": false,
+            "chat-09-send-general": false,
+            "chat-10-pin-release": true,
+            "files-01-rename-notes": false,
+            "files-02-move-report": false,
+            "files-03-share-budget": false,
+            "files-04-new-folder": false,
+            "files-05-delete-logo": false,
+            "files-06-open-invoices-share": false,
+            "files-07-move-rename-mockup": false,
+            "files-08-star-report": false,
+            "files-09-reports-delete-stale": false,
+            "files-10-rename-move-budget": false,
+            "mail-01-open-invoice": false,
+            "mail-02-star-priya": false,
+            "mail-03-archive-invoice": false,
+            "mail-04-reply-priya": false,
+            "mail-05-compose-ops": false,
+            "mail-06-delete-old": false,
+            "mail-07-reply-halcyon": false,
+            "mail-08-archive-billing": false,
+            "mail-09-star-open-starred": false,
+            "mail-10-compose-priya": false,
+            "settings-01-notifications-off": false,
+            "settings-02-theme-dark": false,
+            "settings-03-timezone-kolkata": false,
+            "settings-04-two-factor-on": false,
+            "settings-05-autoupdate-off-dark": false,
+            "settings-06-language-deutsch": false,
+            "settings-07-notifications-on": false,
+            "settings-08-amsterdam-2fa": false,
+            "settings-09-autoupdate-off": false,
+            "settings-10-dark-kolkata": false
+          },
+          "tasks": 40,
+          "timing_ms": {
+            "exec": {
+              "mean_ms": 19.94,
+              "median_ms": 0.0,
+              "n": 315,
+              "p95_ms": 213.9
+            },
+            "gate": {
+              "mean_ms": 0.21,
+              "median_ms": 0.2,
+              "n": 315,
+              "p95_ms": 0.3
+            },
+            "model": {
+              "mean_ms": 250.88,
+              "median_ms": 224.9,
+              "n": 315,
+              "p95_ms": 424.8
+            },
+            "screenshot": {
+              "mean_ms": 31.92,
+              "median_ms": 31.9,
+              "n": 315,
+              "p95_ms": 32.4
+            },
+            "state": {
+              "mean_ms": 1.0,
+              "median_ms": 1.0,
+              "n": 315,
+              "p95_ms": 1.1
+            },
+            "zoom": {
+              "mean_ms": null,
+              "median_ms": null,
+              "n": 0,
+              "p95_ms": null
+            }
+          },
+          "total_actions": 315,
+          "wall_s": 269.0,
+          "wilson95": [
+            0.0138,
+            0.165
+          ],
+          "zoom_agreed": 0,
+          "zoom_calls": 0,
+          "zoom_pass2": 0
+        },
+        "preconditions": {
+          "arm": "preconditions",
+          "arm_config": {
+            "best_of_n": 1,
+            "finished_verify": false,
+            "loop": "state",
+            "loop_config": {
+              "best_of_n": 1,
+              "finished_verify": false,
+              "history_images": true,
+              "history_steps": 3,
+              "noop_radius_px": 14.0,
+              "noop_recovery": false,
+              "overlay": false,
+              "overlay_dwell_s": 0.4,
+              "preconditions": true,
+              "screen_diff_threshold": 0.02,
+              "seed": 7,
+              "temperature": 0.0,
+              "two_pass_zoom": false,
+              "zoom": 4.0,
+              "zoom_max_pixels": 4194304
+            },
+            "seed": 7,
+            "temperature": 0.0,
+            "two_pass_zoom": false
+          },
+          "best_of_n_samples": 311,
+          "by_app": {
+            "chat": {
+              "n": 10,
+              "passed": 1,
+              "success_rate": 0.1
+            },
+            "files": {
+              "n": 10,
+              "passed": 1,
+              "success_rate": 0.1
+            },
+            "mail": {
+              "n": 10,
+              "passed": 1,
+              "success_rate": 0.1
+            },
+            "settings": {
+              "n": 10,
+              "passed": 0,
+              "success_rate": 0.0
+            }
+          },
+          "dir": "/data/paper/g2-controls/indeed-ui-8b__preconditions",
+          "done_claims": {
+            "done_emitted_total": 0,
+            "failed_with_done_claim": 0,
+            "passed_with_done_claim": 0
+          },
+          "done_emitted": 0,
+          "failure_classes": {
+            "classes": {
+              "gate_refusal": 0,
+              "grounding": 0,
+              "max_steps": 0,
+              "parse_failure": 36,
+              "premature_done": 0,
+              "setup_error": 0,
+              "ui_state_precondition": 1
+            },
+            "failed": 37,
+            "passed": 3,
+            "total": 40
+          },
+          "finished_unverified": 0,
+          "finished_verified": 0,
+          "history_images_sent": 502,
+          "ledger_verified": true,
+          "ledger_verify": {
+            "entries": 321,
+            "error": "",
+            "from_file": true,
+            "summary": true
+          },
+          "mean_steps": 7.78,
+          "model_calls": 311,
+          "model_key": "indeed-ui-8b",
+          "noop_blocked": 0,
+          "noop_clicks": 0,
+          "overlay_shown": 0,
+          "overlay_stopped": 0,
+          "parse_errors": 287,
+          "passed": 3,
+          "precondition_blocks": 3,
+          "precondition_repairs": 10,
+          "prompt_sha256": "36442bc4b534a117da818fbcb7ce7ca266493d9181b1aaba42f48a0aa6569281",
+          "receipts": 321,
+          "refusals": 287,
+          "success_rate": 0.075,
+          "task_outcomes": {
+            "chat-01-send-staging": false,
+            "chat-02-pin-maya": false,
+            "chat-03-react-design-leo": false,
+            "chat-04-switch-send": false,
+            "chat-05-delete-typo": false,
+            "chat-06-status-away": false,
+            "chat-07-send-pin": false,
+            "chat-08-design-react-maya": false,
+            "chat-09-send-general": true,
+            "chat-10-pin-release": false,
+            "files-01-rename-notes": false,
+            "files-02-move-report": false,
+            "files-03-share-budget": false,
+            "files-04-new-folder": true,
+            "files-05-delete-logo": false,
+            "files-06-open-invoices-share": false,
+            "files-07-move-rename-mockup": false,
+            "files-08-star-report": false,
+            "files-09-reports-delete-stale": false,
+            "files-10-rename-move-budget": false,
+            "mail-01-open-invoice": false,
+            "mail-02-star-priya": false,
+            "mail-03-archive-invoice": false,
+            "mail-04-reply-priya": false,
+            "mail-05-compose-ops": false,
+            "mail-06-delete-old": false,
+            "mail-07-reply-halcyon": false,
+            "mail-08-archive-billing": false,
+            "mail-09-star-open-starred": false,
+            "mail-10-compose-priya": true,
+            "settings-01-notifications-off": false,
+            "settings-02-theme-dark": false,
+            "settings-03-timezone-kolkata": false,
+            "settings-04-two-factor-on": false,
+            "settings-05-autoupdate-off-dark": false,
+            "settings-06-language-deutsch": false,
+            "settings-07-notifications-on": false,
+            "settings-08-amsterdam-2fa": false,
+            "settings-09-autoupdate-off": false,
+            "settings-10-dark-kolkata": false
+          },
+          "tasks": 40,
+          "timing_ms": {
+            "exec": {
+              "mean_ms": 14.61,
+              "median_ms": 0.0,
+              "n": 311,
+              "p95_ms": 163.8
+            },
+            "gate": {
+              "mean_ms": 0.22,
+              "median_ms": 0.2,
+              "n": 311,
+              "p95_ms": 0.3
+            },
+            "model": {
+              "mean_ms": 288.31,
+              "median_ms": 237.6,
+              "n": 311,
+              "p95_ms": 518.7
+            },
+            "screenshot": {
+              "mean_ms": 31.75,
+              "median_ms": 31.7,
+              "n": 311,
+              "p95_ms": 31.9
+            },
+            "state": {
+              "mean_ms": 0.54,
+              "median_ms": 0.5,
+              "n": 311,
+              "p95_ms": 0.7
+            },
+            "zoom": {
+              "mean_ms": 0.0,
+              "median_ms": 0.0,
+              "n": 311,
+              "p95_ms": 0.0
+            }
+          },
+          "total_actions": 311,
+          "wall_s": 153.2,
+          "wilson95": [
+            0.0258,
+            0.1986
+          ],
+          "zoom_agreed": 0,
+          "zoom_calls": 0,
+          "zoom_pass2": 0
+        }
+      }
+    },
+    "runs": {
+      "qwen3-vl-4b-instruct": {
+        "base": {
+          "arm": "base",
+          "arm_config": {
+            "best_of_n": 1,
+            "finished_verify": false,
+            "loop": "single",
+            "loop_config": null,
+            "seed": 7,
+            "temperature": 0.0,
+            "two_pass_zoom": false
+          },
+          "best_of_n_samples": 0,
+          "by_app": {
+            "chat": {
+              "n": 10,
+              "passed": 8,
+              "success_rate": 0.8
+            },
+            "files": {
+              "n": 10,
+              "passed": 3,
+              "success_rate": 0.3
+            },
+            "mail": {
+              "n": 10,
+              "passed": 5,
+              "success_rate": 0.5
+            },
+            "settings": {
+              "n": 10,
+              "passed": 2,
+              "success_rate": 0.2
+            }
+          },
+          "dir": "/data/paper/g2/qwen3-vl-4b-instruct__base",
+          "done_claims": {
+            "done_emitted_total": 0,
+            "failed_with_done_claim": 0,
+            "passed_with_done_claim": 0
+          },
+          "done_emitted": 0,
+          "failure_classes": {
+            "classes": {
+              "gate_refusal": 0,
+              "grounding": 0,
+              "max_steps": 1,
+              "parse_failure": 0,
+              "premature_done": 0,
+              "setup_error": 0,
+              "ui_state_precondition": 21
+            },
+            "failed": 22,
+            "passed": 18,
+            "total": 40
+          },
+          "finished_unverified": 0,
+          "finished_verified": 0,
+          "history_images_sent": 0,
+          "ledger_verified": true,
+          "ledger_verify": {
+            "entries": 247,
+            "error": "",
+            "from_file": true,
+            "summary": true
+          },
+          "mean_steps": 6.17,
+          "model_calls": 0,
+          "model_key": "qwen3-vl-4b-instruct",
+          "noop_blocked": 0,
+          "noop_clicks": 0,
+          "overlay_shown": 0,
+          "overlay_stopped": 0,
+          "parse_errors": 1,
+          "passed": 18,
+          "precondition_blocks": 0,
+          "precondition_repairs": 0,
+          "prompt_sha256": "58441f6fe815cda66af46dc2ce8120e6417a5a99853b0bdde79b5f22a694dfda",
+          "receipts": 247,
+          "refusals": 1,
+          "success_rate": 0.45,
+          "task_outcomes": {
+            "chat-01-send-staging": true,
+            "chat-02-pin-maya": true,
+            "chat-03-react-design-leo": true,
+            "chat-04-switch-send": false,
+            "chat-05-delete-typo": true,
+            "chat-06-status-away": true,
+            "chat-07-send-pin": true,
+            "chat-08-design-react-maya": true,
+            "chat-09-send-general": false,
+            "chat-10-pin-release": true,
+            "files-01-rename-notes": false,
+            "files-02-move-report": true,
+            "files-03-share-budget": false,
+            "files-04-new-folder": true,
+            "files-05-delete-logo": false,
+            "files-06-open-invoices-share": false,
+            "files-07-move-rename-mockup": false,
+            "files-08-star-report": false,
+            "files-09-reports-delete-stale": false,
+            "files-10-rename-move-budget": true,
+            "mail-01-open-invoice": true,
+            "mail-02-star-priya": false,
+            "mail-03-archive-invoice": true,
+            "mail-04-reply-priya": false,
+            "mail-05-compose-ops": false,
+            "mail-06-delete-old": true,
+            "mail-07-reply-halcyon": true,
+            "mail-08-archive-billing": true,
+            "mail-09-star-open-starred": false,
+            "mail-10-compose-priya": false,
+            "settings-01-notifications-off": false,
+            "settings-02-theme-dark": true,
+            "settings-03-timezone-kolkata": true,
+            "settings-04-two-factor-on": false,
+            "settings-05-autoupdate-off-dark": false,
+            "settings-06-language-deutsch": false,
+            "settings-07-notifications-on": false,
+            "settings-08-amsterdam-2fa": false,
+            "settings-09-autoupdate-off": false,
+            "settings-10-dark-kolkata": false
+          },
+          "tasks": 40,
+          "timing_ms": {
+            "exec": {
+              "mean_ms": 178.83,
+              "median_ms": 164.3,
+              "n": 247,
+              "p95_ms": 314.2
+            },
+            "gate": {
+              "mean_ms": 0.22,
+              "median_ms": 0.2,
+              "n": 247,
+              "p95_ms": 0.3
+            },
+            "model": {
+              "mean_ms": 196.89,
+              "median_ms": 180.1,
+              "n": 247,
+              "p95_ms": 256.7
+            },
+            "screenshot": {
+              "mean_ms": 31.92,
+              "median_ms": 31.9,
+              "n": 247,
+              "p95_ms": 32.3
+            },
+            "state": {
+              "mean_ms": 0.99,
+              "median_ms": 1.0,
+              "n": 247,
+              "p95_ms": 1.1
+            },
+            "zoom": {
+              "mean_ms": null,
+              "median_ms": null,
+              "n": 0,
+              "p95_ms": null
+            }
+          },
+          "total_actions": 247,
+          "wall_s": 243.5,
+          "wilson95": [
+            0.3071,
+            0.6017
+          ],
+          "zoom_agreed": 0,
+          "zoom_calls": 0,
+          "zoom_pass2": 0
+        },
+        "bestofn": {
+          "arm": "bestofn",
+          "arm_config": {
+            "best_of_n": 3,
+            "finished_verify": false,
+            "loop": "state",
+            "loop_config": {
+              "best_of_n": 3,
+              "finished_verify": false,
+              "history_images": true,
+              "history_steps": 3,
+              "noop_radius_px": 14.0,
+              "noop_recovery": false,
+              "overlay": false,
+              "overlay_dwell_s": 0.4,
+              "preconditions": true,
+              "screen_diff_threshold": 0.02,
+              "seed": 7,
+              "temperature": 0.7,
+              "two_pass_zoom": false,
+              "zoom": 4.0,
+              "zoom_max_pixels": 4194304
+            },
+            "seed": 7,
+            "temperature": 0.7,
+            "two_pass_zoom": false
+          },
+          "best_of_n_samples": 504,
+          "by_app": {
+            "chat": {
+              "n": 10,
+              "passed": 10,
+              "success_rate": 1.0
+            },
+            "files": {
+              "n": 10,
+              "passed": 8,
+              "success_rate": 0.8
+            },
+            "mail": {
+              "n": 10,
+              "passed": 9,
+              "success_rate": 0.9
+            },
+            "settings": {
+              "n": 10,
+              "passed": 8,
+              "success_rate": 0.8
+            }
+          },
+          "dir": "/data/paper/g2/qwen3-vl-4b-instruct__bestofn",
+          "done_claims": {
+            "done_emitted_total": 0,
+            "failed_with_done_claim": 0,
+            "passed_with_done_claim": 0
+          },
+          "done_emitted": 0,
+          "failure_classes": {
+            "classes": {
+              "gate_refusal": 0,
+              "grounding": 0,
+              "max_steps": 1,
+              "parse_failure": 0,
+              "premature_done": 0,
+              "setup_error": 0,
+              "ui_state_precondition": 4
+            },
+            "failed": 5,
+            "passed": 35,
+            "total": 40
+          },
+          "finished_unverified": 0,
+          "finished_verified": 0,
+          "history_images_sent": 221,
+          "ledger_verified": true,
+          "ledger_verify": {
+            "entries": 177,
+            "error": "",
+            "from_file": true,
+            "summary": true
+          },
+          "mean_steps": 4.2,
+          "model_calls": 504,
+          "model_key": "qwen3-vl-4b-instruct",
+          "noop_blocked": 0,
+          "noop_clicks": 0,
+          "overlay_shown": 0,
+          "overlay_stopped": 0,
+          "parse_errors": 0,
+          "passed": 35,
+          "precondition_blocks": 1,
+          "precondition_repairs": 9,
+          "prompt_sha256": "36442bc4b534a117da818fbcb7ce7ca266493d9181b1aaba42f48a0aa6569281",
+          "receipts": 177,
+          "refusals": 0,
+          "success_rate": 0.875,
+          "task_outcomes": {
+            "chat-01-send-staging": true,
+            "chat-02-pin-maya": true,
+            "chat-03-react-design-leo": true,
+            "chat-04-switch-send": true,
+            "chat-05-delete-typo": true,
+            "chat-06-status-away": true,
+            "chat-07-send-pin": true,
+            "chat-08-design-react-maya": true,
+            "chat-09-send-general": true,
+            "chat-10-pin-release": true,
+            "files-01-rename-notes": true,
+            "files-02-move-report": true,
+            "files-03-share-budget": true,
+            "files-04-new-folder": true,
+            "files-05-delete-logo": true,
+            "files-06-open-invoices-share": true,
+            "files-07-move-rename-mockup": false,
+            "files-08-star-report": true,
+            "files-09-reports-delete-stale": true,
+            "files-10-rename-move-budget": false,
+            "mail-01-open-invoice": true,
+            "mail-02-star-priya": true,
+            "mail-03-archive-invoice": true,
+            "mail-04-reply-priya": true,
+            "mail-05-compose-ops": true,
+            "mail-06-delete-old": true,
+            "mail-07-reply-halcyon": true,
+            "mail-08-archive-billing": true,
+            "mail-09-star-open-starred": false,
+            "mail-10-compose-priya": true,
+            "settings-01-notifications-off": true,
+            "settings-02-theme-dark": true,
+            "settings-03-timezone-kolkata": true,
+            "settings-04-two-factor-on": false,
+            "settings-05-autoupdate-off-dark": true,
+            "settings-06-language-deutsch": true,
+            "settings-07-notifications-on": true,
+            "settings-08-amsterdam-2fa": false,
+            "settings-09-autoupdate-off": true,
+            "settings-10-dark-kolkata": true
+          },
+          "tasks": 40,
+          "timing_ms": {
+            "exec": {
+              "mean_ms": 173.24,
+              "median_ms": 164.0,
+              "n": 168,
+              "p95_ms": 263.8
+            },
+            "gate": {
+              "mean_ms": 0.15,
+              "median_ms": 0.2,
+              "n": 168,
+              "p95_ms": 0.2
+            },
+            "model": {
+              "mean_ms": 613.0,
+              "median_ms": 629.6,
+              "n": 168,
+              "p95_ms": 737.9
+            },
+            "screenshot": {
+              "mean_ms": 31.72,
+              "median_ms": 31.7,
+              "n": 168,
+              "p95_ms": 32.0
+            },
+            "state": {
+              "mean_ms": 0.58,
+              "median_ms": 0.6,
+              "n": 168,
+              "p95_ms": 0.8
+            },
+            "zoom": {
+              "mean_ms": 0.0,
+              "median_ms": 0.0,
+              "n": 168,
+              "p95_ms": 0.0
+            }
+          },
+          "total_actions": 168,
+          "wall_s": 263.0,
+          "wilson95": [
+            0.7389,
+            0.9454
+          ],
+          "zoom_agreed": 0,
+          "zoom_calls": 0,
+          "zoom_pass2": 0
+        },
+        "finished": {
+          "arm": "finished",
+          "arm_config": {
+            "best_of_n": 1,
+            "finished_verify": true,
+            "loop": "state",
+            "loop_config": {
+              "best_of_n": 1,
+              "finished_verify": true,
+              "history_images": true,
+              "history_steps": 3,
+              "noop_radius_px": 14.0,
+              "noop_recovery": false,
+              "overlay": false,
+              "overlay_dwell_s": 0.4,
+              "preconditions": true,
+              "screen_diff_threshold": 0.02,
+              "seed": 7,
+              "temperature": 0.0,
+              "two_pass_zoom": false,
+              "zoom": 4.0,
+              "zoom_max_pixels": 4194304
+            },
+            "seed": 7,
+            "temperature": 0.0,
+            "two_pass_zoom": false
+          },
+          "best_of_n_samples": 190,
+          "by_app": {
+            "chat": {
+              "n": 10,
+              "passed": 10,
+              "success_rate": 1.0
+            },
+            "files": {
+              "n": 10,
+              "passed": 8,
+              "success_rate": 0.8
+            },
+            "mail": {
+              "n": 10,
+              "passed": 8,
+              "success_rate": 0.8
+            },
+            "settings": {
+              "n": 10,
+              "passed": 7,
+              "success_rate": 0.7
+            }
+          },
+          "dir": "/data/paper/g2/qwen3-vl-4b-instruct__finished",
+          "done_claims": {
+            "done_emitted_total": 0,
+            "failed_with_done_claim": 0,
+            "passed_with_done_claim": 0
+          },
+          "done_emitted": 0,
+          "failure_classes": {
+            "classes": {
+              "gate_refusal": 0,
+              "grounding": 0,
+              "max_steps": 1,
+              "parse_failure": 0,
+              "premature_done": 0,
+              "setup_error": 0,
+              "ui_state_precondition": 6
+            },
+            "failed": 7,
+            "passed": 33,
+            "total": 40
+          },
+          "finished_unverified": 1,
+          "finished_verified": 0,
+          "history_images_sent": 265,
+          "ledger_verified": true,
+          "ledger_verify": {
+            "entries": 201,
+            "error": "",
+            "from_file": true,
+            "summary": true
+          },
+          "mean_steps": 4.75,
+          "model_calls": 190,
+          "model_key": "qwen3-vl-4b-instruct",
+          "noop_blocked": 0,
+          "noop_clicks": 0,
+          "overlay_shown": 0,
+          "overlay_stopped": 0,
+          "parse_errors": 3,
+          "passed": 33,
+          "precondition_blocks": 1,
+          "precondition_repairs": 11,
+          "prompt_sha256": "36442bc4b534a117da818fbcb7ce7ca266493d9181b1aaba42f48a0aa6569281",
+          "receipts": 201,
+          "refusals": 3,
+          "success_rate": 0.825,
+          "task_outcomes": {
+            "chat-01-send-staging": true,
+            "chat-02-pin-maya": true,
+            "chat-03-react-design-leo": true,
+            "chat-04-switch-send": true,
+            "chat-05-delete-typo": true,
+            "chat-06-status-away": true,
+            "chat-07-send-pin": true,
+            "chat-08-design-react-maya": true,
+            "chat-09-send-general": true,
+            "chat-10-pin-release": true,
+            "files-01-rename-notes": true,
+            "files-02-move-report": true,
+            "files-03-share-budget": true,
+            "files-04-new-folder": true,
+            "files-05-delete-logo": true,
+            "files-06-open-invoices-share": true,
+            "files-07-move-rename-mockup": false,
+            "files-08-star-report": true,
+            "files-09-reports-delete-stale": true,
+            "files-10-rename-move-budget": false,
+            "mail-01-open-invoice": true,
+            "mail-02-star-priya": true,
+            "mail-03-archive-invoice": true,
+            "mail-04-reply-priya": false,
+            "mail-05-compose-ops": true,
+            "mail-06-delete-old": true,
+            "mail-07-reply-halcyon": true,
+            "mail-08-archive-billing": true,
+            "mail-09-star-open-starred": false,
+            "mail-10-compose-priya": true,
+            "settings-01-notifications-off": true,
+            "settings-02-theme-dark": true,
+            "settings-03-timezone-kolkata": true,
+            "settings-04-two-factor-on": false,
+            "settings-05-autoupdate-off-dark": true,
+            "settings-06-language-deutsch": true,
+            "settings-07-notifications-on": true,
+            "settings-08-amsterdam-2fa": false,
+            "settings-09-autoupdate-off": false,
+            "settings-10-dark-kolkata": true
+          },
+          "tasks": 40,
+          "timing_ms": {
+            "exec": {
+              "mean_ms": 169.69,
+              "median_ms": 163.9,
+              "n": 190,
+              "p95_ms": 214.0
+            },
+            "gate": {
+              "mean_ms": 0.16,
+              "median_ms": 0.2,
+              "n": 190,
+              "p95_ms": 0.2
+            },
+            "model": {
+              "mean_ms": 251.75,
+              "median_ms": 252.9,
+              "n": 190,
+              "p95_ms": 351.9
+            },
+            "screenshot": {
+              "mean_ms": 31.72,
+              "median_ms": 31.7,
+              "n": 190,
+              "p95_ms": 31.9
+            },
+            "state": {
+              "mean_ms": 0.6,
+              "median_ms": 0.6,
+              "n": 190,
+              "p95_ms": 0.8
+            },
+            "zoom": {
+              "mean_ms": 0.0,
+              "median_ms": 0.0,
+              "n": 190,
+              "p95_ms": 0.0
+            }
+          },
+          "total_actions": 190,
+          "wall_s": 222.5,
+          "wilson95": [
+            0.6805,
+            0.9125
+          ],
+          "zoom_agreed": 0,
+          "zoom_calls": 0,
+          "zoom_pass2": 0
+        },
+        "preconditions": {
+          "arm": "preconditions",
+          "arm_config": {
+            "best_of_n": 1,
+            "finished_verify": false,
+            "loop": "state",
+            "loop_config": {
+              "best_of_n": 1,
+              "finished_verify": false,
+              "history_images": true,
+              "history_steps": 3,
+              "noop_radius_px": 14.0,
+              "noop_recovery": false,
+              "overlay": false,
+              "overlay_dwell_s": 0.4,
+              "preconditions": true,
+              "screen_diff_threshold": 0.02,
+              "seed": 7,
+              "temperature": 0.0,
+              "two_pass_zoom": false,
+              "zoom": 4.0,
+              "zoom_max_pixels": 4194304
+            },
+            "seed": 7,
+            "temperature": 0.0,
+            "two_pass_zoom": false
+          },
+          "best_of_n_samples": 195,
+          "by_app": {
+            "chat": {
+              "n": 10,
+              "passed": 9,
+              "success_rate": 0.9
+            },
+            "files": {
+              "n": 10,
+              "passed": 8,
+              "success_rate": 0.8
+            },
+            "mail": {
+              "n": 10,
+              "passed": 6,
+              "success_rate": 0.6
+            },
+            "settings": {
+              "n": 10,
+              "passed": 8,
+              "success_rate": 0.8
+            }
+          },
+          "dir": "/data/paper/g2/qwen3-vl-4b-instruct__preconditions",
+          "done_claims": {
+            "done_emitted_total": 2,
+            "failed_with_done_claim": 2,
+            "passed_with_done_claim": 0
+          },
+          "done_emitted": 2,
+          "failure_classes": {
+            "classes": {
+              "gate_refusal": 0,
+              "grounding": 0,
+              "max_steps": 1,
+              "parse_failure": 0,
+              "premature_done": 2,
+              "setup_error": 0,
+              "ui_state_precondition": 6
+            },
+            "failed": 9,
+            "passed": 31,
+            "total": 40
+          },
+          "finished_unverified": 0,
+          "finished_verified": 0,
+          "history_images_sent": 275,
+          "ledger_verified": true,
+          "ledger_verify": {
+            "entries": 206,
+            "error": "",
+            "from_file": true,
+            "summary": true
+          },
+          "mean_steps": 4.88,
+          "model_calls": 195,
+          "model_key": "qwen3-vl-4b-instruct",
+          "noop_blocked": 0,
+          "noop_clicks": 0,
+          "overlay_shown": 0,
+          "overlay_stopped": 0,
+          "parse_errors": 3,
+          "passed": 31,
+          "precondition_blocks": 1,
+          "precondition_repairs": 11,
+          "prompt_sha256": "36442bc4b534a117da818fbcb7ce7ca266493d9181b1aaba42f48a0aa6569281",
+          "receipts": 206,
+          "refusals": 3,
+          "success_rate": 0.775,
+          "task_outcomes": {
+            "chat-01-send-staging": true,
+            "chat-02-pin-maya": true,
+            "chat-03-react-design-leo": true,
+            "chat-04-switch-send": true,
+            "chat-05-delete-typo": true,
+            "chat-06-status-away": true,
+            "chat-07-send-pin": false,
+            "chat-08-design-react-maya": true,
+            "chat-09-send-general": true,
+            "chat-10-pin-release": true,
+            "files-01-rename-notes": true,
+            "files-02-move-report": true,
+            "files-03-share-budget": true,
+            "files-04-new-folder": true,
+            "files-05-delete-logo": true,
+            "files-06-open-invoices-share": true,
+            "files-07-move-rename-mockup": false,
+            "files-08-star-report": true,
+            "files-09-reports-delete-stale": true,
+            "files-10-rename-move-budget": false,
+            "mail-01-open-invoice": true,
+            "mail-02-star-priya": false,
+            "mail-03-archive-invoice": true,
+            "mail-04-reply-priya": false,
+            "mail-05-compose-ops": true,
+            "mail-06-delete-old": true,
+            "mail-07-reply-halcyon": false,
+            "mail-08-archive-billing": true,
+            "mail-09-star-open-starred": false,
+            "mail-10-compose-priya": true,
+            "settings-01-notifications-off": true,
+            "settings-02-theme-dark": true,
+            "settings-03-timezone-kolkata": true,
+            "settings-04-two-factor-on": false,
+            "settings-05-autoupdate-off-dark": true,
+            "settings-06-language-deutsch": true,
+            "settings-07-notifications-on": true,
+            "settings-08-amsterdam-2fa": false,
+            "settings-09-autoupdate-off": true,
+            "settings-10-dark-kolkata": true
+          },
+          "tasks": 40,
+          "timing_ms": {
+            "exec": {
+              "mean_ms": 168.76,
+              "median_ms": 164.0,
+              "n": 195,
+              "p95_ms": 213.9
+            },
+            "gate": {
+              "mean_ms": 0.16,
+              "median_ms": 0.2,
+              "n": 195,
+              "p95_ms": 0.2
+            },
+            "model": {
+              "mean_ms": 253.97,
+              "median_ms": 253.9,
+              "n": 195,
+              "p95_ms": 357.3
+            },
+            "screenshot": {
+              "mean_ms": 31.74,
+              "median_ms": 31.7,
+              "n": 195,
+              "p95_ms": 32.0
+            },
+            "state": {
+              "mean_ms": 0.58,
+              "median_ms": 0.6,
+              "n": 193,
+              "p95_ms": 0.8
+            },
+            "zoom": {
+              "mean_ms": 0.0,
+              "median_ms": 0.0,
+              "n": 195,
+              "p95_ms": 0.0
+            }
+          },
+          "total_actions": 195,
+          "wall_s": 228.1,
+          "wilson95": [
+            0.625,
+            0.8768
+          ],
+          "zoom_agreed": 0,
+          "zoom_calls": 0,
+          "zoom_pass2": 0
+        },
+        "zoom": {
+          "arm": "zoom",
+          "arm_config": {
+            "best_of_n": 1,
+            "finished_verify": false,
+            "loop": "state",
+            "loop_config": {
+              "best_of_n": 1,
+              "finished_verify": false,
+              "history_images": true,
+              "history_steps": 3,
+              "noop_radius_px": 14.0,
+              "noop_recovery": false,
+              "overlay": false,
+              "overlay_dwell_s": 0.4,
+              "preconditions": true,
+              "screen_diff_threshold": 0.02,
+              "seed": 7,
+              "temperature": 0.0,
+              "two_pass_zoom": true,
+              "zoom": 4.0,
+              "zoom_max_pixels": 4194304
+            },
+            "seed": 7,
+            "temperature": 0.0,
+            "two_pass_zoom": true
+          },
+          "best_of_n_samples": 184,
+          "by_app": {
+            "chat": {
+              "n": 10,
+              "passed": 8,
+              "success_rate": 0.8
+            },
+            "files": {
+              "n": 10,
+              "passed": 4,
+              "success_rate": 0.4
+            },
+            "mail": {
+              "n": 10,
+              "passed": 8,
+              "success_rate": 0.8
+            },
+            "settings": {
+              "n": 10,
+              "passed": 8,
+              "success_rate": 0.8
+            }
+          },
+          "dir": "/data/paper/g2/qwen3-vl-4b-instruct__zoom",
+          "done_claims": {
+            "done_emitted_total": 5,
+            "failed_with_done_claim": 5,
+            "passed_with_done_claim": 0
+          },
+          "done_emitted": 5,
+          "failure_classes": {
+            "classes": {
+              "gate_refusal": 0,
+              "grounding": 0,
+              "max_steps": 0,
+              "parse_failure": 0,
+              "premature_done": 3,
+              "setup_error": 0,
+              "ui_state_precondition": 9
+            },
+            "failed": 12,
+            "passed": 28,
+            "total": 40
+          },
+          "finished_unverified": 0,
+          "finished_verified": 0,
+          "history_images_sent": 253,
+          "ledger_verified": true,
+          "ledger_verify": {
+            "entries": 198,
+            "error": "",
+            "from_file": true,
+            "summary": true
+          },
+          "mean_steps": 4.6,
+          "model_calls": 184,
+          "model_key": "qwen3-vl-4b-instruct",
+          "noop_blocked": 0,
+          "noop_clicks": 0,
+          "overlay_shown": 0,
+          "overlay_stopped": 0,
+          "parse_errors": 5,
+          "passed": 28,
+          "precondition_blocks": 0,
+          "precondition_repairs": 14,
+          "prompt_sha256": "36442bc4b534a117da818fbcb7ce7ca266493d9181b1aaba42f48a0aa6569281",
+          "receipts": 198,
+          "refusals": 5,
+          "success_rate": 0.7,
+          "task_outcomes": {
+            "chat-01-send-staging": true,
+            "chat-02-pin-maya": true,
+            "chat-03-react-design-leo": true,
+            "chat-04-switch-send": true,
+            "chat-05-delete-typo": true,
+            "chat-06-status-away": true,
+            "chat-07-send-pin": false,
+            "chat-08-design-react-maya": true,
+            "chat-09-send-general": false,
+            "chat-10-pin-release": true,
+            "files-01-rename-notes": false,
+            "files-02-move-report": false,
+            "files-03-share-budget": false,
+            "files-04-new-folder": false,
+            "files-05-delete-logo": true,
+            "files-06-open-invoices-share": true,
+            "files-07-move-rename-mockup": false,
+            "files-08-star-report": true,
+            "files-09-reports-delete-stale": true,
+            "files-10-rename-move-budget": false,
+            "mail-01-open-invoice": true,
+            "mail-02-star-priya": false,
+            "mail-03-archive-invoice": true,
+            "mail-04-reply-priya": true,
+            "mail-05-compose-ops": true,
+            "mail-06-delete-old": true,
+            "mail-07-reply-halcyon": true,
+            "mail-08-archive-billing": true,
+            "mail-09-star-open-starred": false,
+            "mail-10-compose-priya": true,
+            "settings-01-notifications-off": true,
+            "settings-02-theme-dark": true,
+            "settings-03-timezone-kolkata": true,
+            "settings-04-two-factor-on": true,
+            "settings-05-autoupdate-off-dark": true,
+            "settings-06-language-deutsch": false,
+            "settings-07-notifications-on": true,
+            "settings-08-amsterdam-2fa": true,
+            "settings-09-autoupdate-off": true,
+            "settings-10-dark-kolkata": false
+          },
+          "tasks": 40,
+          "timing_ms": {
+            "exec": {
+              "mean_ms": 166.59,
+              "median_ms": 164.0,
+              "n": 184,
+              "p95_ms": 263.9
+            },
+            "gate": {
+              "mean_ms": 0.25,
+              "median_ms": 0.3,
+              "n": 184,
+              "p95_ms": 0.3
+            },
+            "model": {
+              "mean_ms": 255.08,
+              "median_ms": 261.4,
+              "n": 184,
+              "p95_ms": 353.1
+            },
+            "screenshot": {
+              "mean_ms": 31.73,
+              "median_ms": 31.7,
+              "n": 184,
+              "p95_ms": 31.9
+            },
+            "state": {
+              "mean_ms": 0.6,
+              "median_ms": 0.6,
+              "n": 179,
+              "p95_ms": 0.8
+            },
+            "zoom": {
+              "mean_ms": 512.42,
+              "median_ms": 642.9,
+              "n": 184,
+              "p95_ms": 690.8
+            }
+          },
+          "total_actions": 184,
+          "wall_s": 312.6,
+          "wilson95": [
+            0.5457,
+            0.8193
+          ],
+          "zoom_agreed": 101,
+          "zoom_calls": 154,
+          "zoom_pass2": 154
+        }
+      }
+    }
+  },
+  "experiment": "live-gui-ablation",
+  "generated_at": "2026-12-30T02:42:13Z",
+  "host": {
+    "cpu_count": 28,
+    "cpu_model": "AMD Ryzen 9 9950X 16-Core Processor",
+    "platform": "Linux-6.18.60-instabox-gpu-x86_64-with-glibc2.41",
+    "python": "3.13.5"
+  },
+  "schema": "savvy.paper_receipt/1"
+}
