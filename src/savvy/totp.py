@@ -5,7 +5,7 @@ actuator boundary. Many enterprise logins need a time-based one-time code
 instead. This module turns a handle into a short-lived code at the moment of
 dispatch, and never stores, logs or receipts the shared secret or the code:
 
-- RFC 4648 base32 secrets, SHA-1 / SHA-256 / SHA-512, 6-10 digits, period 30s.
+- RFC 4648 base32 secrets, SHA-1 / SHA-256 / SHA-512, 6-8 digits, period 30s.
 - ``verify`` accepts a +/- ``skew`` step window with a constant-time compare.
 - ``resolve_placeholders`` replaces ``{{totp:handle}}`` in a plan or prompt
   right before dispatch, mirroring the static vault syntax; an unknown handle
@@ -146,7 +146,7 @@ class TotpProvider:
     def verify(self, handle: str, submitted: str, at_ms: int | None = None,
                skew: int = 1) -> bool:
         """Constant-time check of a submitted code within +/- ``skew`` steps."""
-        if not isinstance(submitted, str) or not submitted.isdigit():
+        if not isinstance(submitted, str) or not submitted.isascii() or not submitted.isdigit():
             return False
         moment = self._clock_ms() if at_ms is None else int(at_ms)
         secret = self._secret(handle)
@@ -170,8 +170,8 @@ def resolve_placeholders(text: str, provider: TotpProvider, *, at_ms: int | None
     """
     if not isinstance(text, str):
         raise InvalidPlaceholder("text must be a string")
-    if "{{totp:" in text:
-        for match in re.finditer(r"\{\{totp:[^}]*\}\}", text):
+    if re.search(r"\{\{totp:", text, re.IGNORECASE):
+        for match in re.finditer(r"\{\{totp:[^}]*\}\}", text, re.IGNORECASE):
             if not _PLACEHOLDER_RE.fullmatch(match.group(0)):
                 raise InvalidPlaceholder("malformed TOTP placeholder")
 
@@ -179,6 +179,6 @@ def resolve_placeholders(text: str, provider: TotpProvider, *, at_ms: int | None
         return provider.code(match.group(1), at_ms).value
 
     resolved = _PLACEHOLDER_RE.sub(substitute, text)
-    if "{{totp:" in resolved:
+    if re.search(r"\{\{totp:", resolved, re.IGNORECASE):
         raise InvalidPlaceholder("unresolved TOTP placeholder")
     return resolved

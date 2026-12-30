@@ -106,6 +106,7 @@ class ProviderTests(unittest.TestCase):
         self.assertFalse(self.provider.verify("work-sso", code, at_ms=59_000 + 30_000, skew=0))
         self.assertFalse(self.provider.verify("work-sso", "abcdef", at_ms=59_000))
         self.assertFalse(self.provider.verify("work-sso", "", at_ms=59_000))
+        self.assertFalse(self.provider.verify("work-sso", "\u0662\u0668\u0667\u0660\u0668\u0662", at_ms=59_000))
 
     def test_verify_at_step_zero_skips_negative_steps(self):
         self.assertTrue(self.provider.verify("work-sso", "287082", at_ms=0, skew=1))
@@ -139,6 +140,10 @@ class PlaceholderTests(unittest.TestCase):
             resolve_placeholders("type {{totp:bad handle}}", self.provider, at_ms=59_000)
         with self.assertRaises(UnknownHandle):
             resolve_placeholders("type {{totp:missing}}", self.provider, at_ms=59_000)
+        with self.assertRaises(InvalidPlaceholder):
+            resolve_placeholders("type {{TOTP:work-sso}}", self.provider, at_ms=59_000)
+        with self.assertRaises(InvalidPlaceholder):
+            resolve_placeholders("type {{totp:work-sso", self.provider, at_ms=59_000)
 
 
 if __name__ == "__main__":
