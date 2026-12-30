@@ -1,8 +1,8 @@
 """Live OSWorld provider: drive a real container/VM desktop through argv commands.
 
 Implements the ``osworld.OsworldProvider`` reset/evaluate/execute seam over a
-``docker``/``podman``/``ssh`` prefix and an argv-only, ``shell=False`` runner;
-dry-run unless ``--live`` or ``SAVVY_LIVE=1``; hash-only receipts.
+``docker``/``podman``/``ssh`` prefix with hash-only receipts; dry-run unless
+``--live`` or ``SAVVY_LIVE=1``.
 """
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import ast
 import hashlib
 import json
 import math
+import os
 import re
 import shlex
 import subprocess
@@ -49,8 +50,6 @@ class CommandRunner(Protocol):
 
 
 class SubprocessCommandRunner:
-    """Default runner: ``subprocess.run(argv, shell=False)``, bounded timeout."""
-
     def run(self, argv: Sequence[str], *, timeout: float = 60.0) -> CommandResult:
         vector = list(argv)
         if not vector or not all(isinstance(part, str) and part for part in vector):
@@ -176,7 +175,8 @@ class LiveOsWorldProvider(OsworldProvider):
     def live_enabled(self) -> bool:
         if self.live is not None:
             return bool(self.live)
-        return str((self.env if self.env is not None else {}).get(LIVE_ENV, "")).strip() == "1"
+        values = self.env if self.env is not None else os.environ
+        return str(values.get(LIVE_ENV, "")).strip() == "1"
 
     def _require_live(self) -> None:
         if not self.live_enabled:
@@ -192,8 +192,8 @@ class LiveOsWorldProvider(OsworldProvider):
     def _receipt(self, receipt_kind: str, digest: str, started: float, **fields) -> None:
         if self.receipts is not None:
             elapsed = max(0, int(round((self._clock() - started) * 1000)))
-            payload = {"task_sha256": digest, "duration_ms": elapsed, **fields}
-            self.receipts.append(receipt_kind, payload)
+            self.receipts.append(receipt_kind,
+                                 {"task_sha256": digest, "duration_ms": elapsed, **fields})
 
     def _wrap(self, argv: Sequence[str]) -> list[str]:
         tokens = list(argv)
@@ -232,8 +232,7 @@ class LiveOsWorldProvider(OsworldProvider):
             return [self._wrap(command) for command in inner]
         if self.transport in ("docker", "podman"):
             return [[self.transport, "restart", self.target]]
-        raise OsworldError("no reset command configured for ssh transport",
-                           "osworld_reset_unconfigured")
+        raise OsworldError("no ssh reset command configured", "osworld_reset_unconfigured")
 
     def evaluator_plan(self, task: OsworldTask) -> tuple[list[str], list[str]]:
         """(run evaluator, read result) argv vectors for ``task``."""
@@ -311,7 +310,7 @@ class LiveOsWorldProvider(OsworldProvider):
                 raise
             raise failed(exc.code, str(exc), exit_code) from exc
         self._receipt("osworld.live.evaluate", digest, started, ok=True,
-                      passed=score >= 1.0, score=round(score, 6), exit_code=0)
+                      passed=score >= 1.0, score=score, exit_code=0)
         return score
 
     def execute(self, action: str, task: OsworldTask) -> None:
@@ -341,6 +340,11 @@ class LiveOsWorldProvider(OsworldProvider):
         return self._input
 
     def _dispatch_input(self, name: str, args: list, kwargs: dict) -> None:
+        allowed = {"button"} if name in ("click", "doubleClick", "rightClick") else set()
+        unknown = sorted(set(kwargs) - allowed)
+        if unknown:
+            raise OsworldError(f"{name}: unsupported keyword(s) {unknown}",
+                               "osworld_action_invalid")
         adapter = self._input_adapter()
 
         def need(count: int) -> None:
@@ -385,6 +389,6 @@ class LiveOsWorldProvider(OsworldProvider):
             adapter.key("+".join(args))
         elif name == "scroll":
             need(1)
-            adapter.scroll(0, int(number(args[0], "amount")))
+            adapter.scroll(0, -int(number(args[0], "amount")))
         else:
             raise OsworldError(f"unsupported action {name}", "osworld_action_invalid")
