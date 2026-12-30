@@ -92,7 +92,7 @@ def _cmd_verify(args) -> int:
 
 
 def _cmd_metrics(args) -> int:
-    if args.otlp_endpoint and args.format != "otlp":
+    if args.otlp_endpoint is not None and args.format != "otlp":
         raise TelemetryError("--otlp-endpoint requires --format otlp",
                              "telemetry_config_invalid")
     snapshot = metrics_snapshot(load_records(args.receipts))
@@ -100,7 +100,7 @@ def _cmd_metrics(args) -> int:
         print(prometheus_text(snapshot), end="")
     elif args.format == "json":
         print(json.dumps(snapshot, indent=2, sort_keys=True))
-    elif args.otlp_endpoint:
+    elif args.otlp_endpoint is not None:
         result = export_otlp(
             snapshot, args.otlp_endpoint, timeout_s=args.otlp_timeout,
             service_name=args.service_name)

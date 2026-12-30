@@ -96,9 +96,7 @@ ambient proxy configuration and redirect following, and uses the platform TLS
 certificate validation for HTTPS. There are no retries, per-request custom
 headers, or cross-process accumulation state. Exactly one HTTP request is
 attempted per explicit export. Success requires HTTP 200 and no rejected points
-or partial-success error. Redirects, malformed/oversized responses, partial
-acceptance, timeouts, and transport errors produce a typed `TelemetryError`.
-The CLI exits nonzero without printing collector free text.
+Success requires HTTP 200 and no rejected points or partial-success error. The acknowledgement is an OTLP/JSON response object; `{}` carries no partial success. All protocol errors yield a typed `TelemetryError` and nonzero CLI exit.
 
 These counters are cumulative for the selected receipt log, not continuously
 sampled process runtime metrics. If the log is truncated or the selected log

@@ -186,12 +186,13 @@ def _open_no_redirect(request: urllib.request.Request, timeout_s: float):
 
 def _partial_success(body: bytes) -> None:
     if not body:
-        return
+        raise TelemetryError("OTLP response must contain an OTLP/JSON object",
+                             "telemetry_response_invalid")
     if len(body) > MAX_RESPONSE_BYTES:
         raise TelemetryError("OTLP collector response is too large", "telemetry_response_invalid")
     try:
         result = json.loads(body)
-    except (UnicodeDecodeError, ValueError) as exc:
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         raise TelemetryError("OTLP collector returned malformed JSON",
                              "telemetry_response_invalid") from exc
     if not isinstance(result, dict):

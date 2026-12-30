@@ -195,10 +195,10 @@ class EndpointAndTransportTests(unittest.TestCase):
             (b'{"partialSuccess":{"rejectedDataPoints":"1"}}', "telemetry_partial"),
             (b'{"partialSuccess":{"errorMessage":"bad point"}}', "telemetry_partial"),
             (b'not-json', "telemetry_response_invalid"),
-            (b'{"partialSuccess":{"rejectedDataPoints":true}}',
-             "telemetry_response_invalid"),
-            (b'{"partialSuccess":{"rejectedDataPoints":"9e999"}}',
-             "telemetry_response_invalid"),
+            (b"", "telemetry_response_invalid"),
+            (b'{"partialSuccess": {"rejectedDataPoints":true}}', "telemetry_response_invalid"),
+            (b'{"partialSuccess": {"rejectedDataPoints":"9e999"}}', "telemetry_response_invalid"),
+            (b"{" * 10000, "telemetry_response_invalid"),
             (b"x" * (MAX_RESPONSE_BYTES + 1), "telemetry_response_invalid"),
         )
         # Empty strings are valid and absent; other non-strings are not
@@ -211,7 +211,7 @@ class EndpointAndTransportTests(unittest.TestCase):
                 export_otlp(SNAPSHOT, "http://127.0.0.1:4318",
                             transport=lambda *_args, body=body: FakeResponse(body=body))
             self.assertEqual(ctx.exception.code, code)
-        for body in (b'{"partialSuccess":{"errorMessage":""}}',
+        for body in (b"{}", b'{"partialSuccess":{"errorMessage":""}}',
                      b'{"partialSuccess":{"errorMessage":null}}'):
             result = export_otlp(SNAPSHOT, "http://127.0.0.1:4318",
                                  transport=lambda *_args, body=body: FakeResponse(body=body))
@@ -283,6 +283,20 @@ class CliTests(unittest.TestCase):
         self.assertNotIn("local-payload-never-exported", text)
         self.assertEqual(json.loads(text)["chain_ok"], 1)
 
+    def test_invalid_exporter_config_never_reaches_transport(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            receipts = self.make_receipts(tmp)
+            cases = ((["--service-name", "bad service"], "telemetry_snapshot_invalid"),
+                     (["--otlp-endpoint", ""], "telemetry_endpoint_invalid"))
+            for extra_args, error_code in cases:
+                with mock.patch("savvy.telemetry._open_no_redirect") as transport:
+                    code, text, err = self.run_cli([
+                        "metrics", "--receipts", str(receipts), "--format", "otlp",
+                    ] + extra_args)
+                self.assertEqual((code, text), (2, ""))
+                self.assertIn(error_code, err)
+                transport.assert_not_called()
+
     def test_default_prometheus_never_calls_network_exporter(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             receipts = self.make_receipts(tmp)
@@ -301,19 +315,6 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(text, "")
         self.assertIn("telemetry_config_invalid", err)
-
-    def test_invalid_service_never_reaches_the_exporter(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            receipts = self.make_receipts(tmp)
-            with mock.patch("savvy.telemetry._open_no_redirect") as transport:
-                code, text, err = self.run_cli([
-                    "metrics", "--receipts", str(receipts), "--format", "otlp",
-                    "--otlp-endpoint", "http://collector", "--service-name", "bad service",
-                ])
-        self.assertEqual(code, 2)
-        self.assertEqual(text, "")
-        self.assertIn("telemetry_snapshot_invalid", err)
-        transport.assert_not_called()
 
     def test_typed_cli_failures_return_nonzero_without_tracebacks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
