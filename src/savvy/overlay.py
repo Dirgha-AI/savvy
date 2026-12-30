@@ -223,7 +223,10 @@ class InMemoryApprovalStore:
             if pending is None:
                 return None
             ts = self._now() if timestamp is None else float(timestamp)
-            if source == "injected":
+            if pending.expires_at > 0 and ts >= pending.expires_at:
+                effective, granted, source = "deny", False, "timeout"
+                reason = "approval window expired"
+            elif source == "injected":
                 effective, granted = "deny", False
                 reason = "injected input cannot approve"
             elif source != "human":
@@ -281,6 +284,7 @@ class OverlayHud:
         self._highlight: Rect | None = None
         self._highlight_label = ""
         self._last_decision: ApprovalDecision | None = None
+        self._decisions: dict[str, ApprovalDecision] = {}
         self._verdict: dict | None = None
         self._reduced_motion = bool(reduced_motion)
 
@@ -432,21 +436,33 @@ class OverlayHud:
                 if isinstance(record, dict) and record.get("hash"):
                     resolved = replace(resolved, receipt_hash=str(record["hash"]))
             self._last_decision = resolved
-            action = (pending.label if pending is not None else "") or resolved.label
-            self._verdict = {
-                "verdict": "ALLOW" if resolved.granted else "DENY",
-                "action": action,
-                "set_at": ts,
-            }
+            self._decisions[resolved.approval_id] = resolved
+            remaining = self.store.pending()
+            if remaining:
+                current = remaining[-1]
+                self._verdict = {
+                    "verdict": "REQUIRE_APPROVAL",
+                    "action": current.label,
+                    "set_at": ts,
+                }
+            else:
+                action = (pending.label if pending is not None else "") or resolved.label
+                self._verdict = {
+                    "verdict": "ALLOW" if resolved.granted else "DENY",
+                    "action": action,
+                    "set_at": ts,
+                }
         return resolved
 
-    def _decision_for(self, approval_id: str) -> ApprovalDecision | None:
+    def _decision_for(
+        self, approval_id: str, exclude: frozenset[int] = frozenset()
+    ) -> ApprovalDecision | None:
         with self._lock:
-            last = self._last_decision
-        if last is not None and last.approval_id == approval_id:
-            return last
+            recorded = self._decisions.get(approval_id)
+        if recorded is not None and id(recorded) not in exclude:
+            return recorded
         for decision in reversed(self.store.decisions()):
-            if decision.approval_id == approval_id:
+            if decision.approval_id == approval_id and id(decision) not in exclude:
                 return decision
         return None
 
@@ -461,15 +477,23 @@ class OverlayHud:
 
         A window that runs out resolves as a fail-closed timeout deny (never a
         grant) and appends the same ``overlay.approval`` receipt a human answer
-        would. Returns ``None`` only for an unknown approval id.
+        would. Decisions already recorded before the wait are ignored, so a
+        reused approval id cannot return an earlier grant. Returns ``None``
+        only for an unknown approval id.
         """
         pending = self.store.get(approval_id)
         if pending is None:
             return self._decision_for(approval_id)
+        prior = {id(d) for d in self.store.decisions() if d.approval_id == approval_id}
+        with self._lock:
+            recorded = self._decisions.get(approval_id)
+        if recorded is not None:
+            prior.add(id(recorded))
+        prior_ids = frozenset(prior)
         start = float(self._now())
         limit = None if timeout_s is None else float(timeout_s)
         while True:
-            decision = self._decision_for(approval_id)
+            decision = self._decision_for(approval_id, prior_ids)
             if decision is not None:
                 return decision
             now = float(self._now())
@@ -480,7 +504,10 @@ class OverlayHud:
                 window_left = pending.expires_at - now
                 wait_left = window_left if wait_left is None else min(wait_left, window_left)
             if wait_left is not None and wait_left <= 0:
-                return self.decide(approval_id, "deny", source="timeout", timestamp=now)
+                resolved = self.decide(approval_id, "deny", source="timeout", timestamp=now)
+                if resolved is not None:
+                    return resolved
+                return self._decision_for(approval_id, prior_ids)
             self._sleep(poll_s if wait_left is None else min(poll_s, wait_left))
 
     def approve(self, approval_id: str, source: str = "human",

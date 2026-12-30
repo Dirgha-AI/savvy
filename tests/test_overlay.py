@@ -597,6 +597,65 @@ class WaitForDecisionTests(unittest.TestCase):
         self.assertEqual(record["payload"]["source"], "timeout")
         self.assertEqual(hud.state_dict()["verdict"]["verdict"], "DENY")
         self.assertIsNone(hud.current_approval())
+        stored = hud.store.decisions()[-1]
+        self.assertEqual(stored.source, "timeout")
+        self.assertEqual(stored.reason, "approval window expired")
+        self.assertFalse(stored.granted)
+        peer = OverlayHud(store=hud.store, now=self.clock)
+        self.assertFalse(peer.wait_for_decision("ap-to").granted)
+
+    def test_reused_approval_id_cannot_return_an_earlier_grant(self):
+        class ReuseStore(InMemoryApprovalStore):
+            def put(self, pending):
+                self._pending[pending.approval_id] = pending
+
+        hud = OverlayHud(receipts=self.log, store=ReuseStore(now=self.clock),
+                         now=self.clock, sleep=self._sleep())
+        hud.request_approval(1, "First", approval_id="dup", timeout_s=10)
+        self.assertTrue(hud.approve("dup").granted)
+        hud.request_approval(2, "Second", approval_id="dup", timeout_s=5)
+        decision = hud.wait_for_decision("dup", timeout_s=5, poll_s=0.02)
+        self.assertFalse(decision.granted)
+        self.assertEqual(decision.source, "timeout")
+        self.assertEqual(decision.reason, "approval window expired")
+        self.assertEqual(decision.step, 2)
+
+    def test_wait_for_decision_keeps_human_grant_racing_the_timeout(self):
+        answered = []
+
+        class RacingClock:
+            def __init__(self, t: float = 1000.0) -> None:
+                self.t = t
+
+            def __call__(self) -> float:
+                self.t += 1.0
+                if self.t >= 1005.0 and not answered:
+                    answered.append(True)
+                    hud.decide("race", "approve", source="human", timestamp=1004.5)
+                return self.t
+
+        hud = OverlayHud(receipts=self.log, now=RacingClock())
+        hud.request_approval(1, "Send?", approval_id="race", timeout_s=5, now=1000.0)
+        decision = hud.wait_for_decision("race", timeout_s=4, poll_s=0.001)
+        self.assertTrue(decision.granted)
+        self.assertEqual(decision.source, "human")
+        self.assertEqual(decision.timestamp, 1004.5)
+        self.assertEqual(hud.state_dict()["verdict"]["verdict"], "ALLOW")
+
+    def test_resolving_old_prompt_keeps_newer_pending_verdict(self):
+        hud = OverlayHud(receipts=self.log, now=self.clock)
+        hud.request_approval(1, "A", approval_id="ap-a", timeout_s=5)
+        self.clock.t = 1002.0
+        hud.request_approval(2, "B", approval_id="ap-b", timeout_s=60)
+        self.clock.t = 1006.0
+        self.assertEqual([d.approval_id for d in hud.expire_pending()], ["ap-a"])
+        verdict = hud.state_dict()["verdict"]
+        self.assertEqual(verdict["verdict"], "REQUIRE_APPROVAL")
+        self.assertEqual(verdict["action"], "B")
+        self.assertTrue(hud.approve("ap-b").granted)
+        verdict = hud.state_dict()["verdict"]
+        self.assertEqual(verdict["verdict"], "ALLOW")
+        self.assertEqual(verdict["action"], "B")
 
     def test_wait_for_decision_unknown_id_returns_none(self):
         hud = OverlayHud(now=self.clock)
