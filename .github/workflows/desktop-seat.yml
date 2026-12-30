@@ -1,0 +1,41 @@
+# Savvy disposable isolated desktop seat: build the container desktop, run the
+# live acceptance gate inside it, destroy it again, and keep the receipts.
+name: Savvy desktop seat
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'docker/desktop/Dockerfile'
+      - 'src/savvy/desktop_seat.py'
+      - 'scripts/linux_live_gate.sh'
+      - 'tests/test_desktop_seat.py'
+      - '.github/workflows/desktop-seat.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-seat-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  seat:
+    name: Disposable desktop seat (container live gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build, run and destroy a disposable seat (receipted)
+        env:
+          PYTHONPATH: src
+        run: python3 -m savvy.desktop_seat up --live --id ci --out "$RUNNER_TEMP/seat-out"
+      - name: Upload seat evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-seat-evidence
+          path: ${{ runner.temp }}/seat-out/
+          if-no-files-found: warn
