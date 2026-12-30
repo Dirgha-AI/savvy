@@ -78,8 +78,10 @@ alone before treating a failure as a regression.
   open a microphone or touch a real device. Use fake transports, fake capture sources,
   scripted runners and temp directories.
 - **Live perception is opt-in.** `tests/test_live_perception.py` skips itself unless
-  `SAVVY_LIVE=1` is set on Windows. CI never sets it. Set it only on your own machine when
-  you mean to read the real screen, and clean up any state you create.
+  `SAVVY_LIVE=1` is set on Windows. Ordinary CI never sets it; only the
+  macOS/Windows acceptance workflows opt in, and they use the strict live-test
+  runner below. Set it only on your own machine when you mean to read the real
+  screen, and clean up any state you create.
 - **No network.** Never construct real HTTP/SSE/WebSocket transports in unit tests; use
   `FakeTransport`, `FakeAxTransport`, `FakeAtspiTransport`, `FakeDuplexTransport`, or a
   loopback fake server. Browser tests use fakes; the optional CDP/extension tests use
@@ -144,7 +146,17 @@ alone before treating a failure as a regression.
 ## Acceptance scripts and evidence
 
 Acceptance scripts perform real OS automation on a disposable runner or a host you control.
-They are not part of the default test suite.
+They are not part of the default test suite. The macOS/Windows workflows also
+run `scripts/live_desktop_tests.py` with `SAVVY_LIVE=1`. That runner imports only
+its platform's named live-test modules, runs real display enumeration, and on
+Windows runs the existing screen-capture smoke through the repository's opt-in
+tests. It writes `report.json` and `live-tests.txt` under `gate-out/live-tests/`;
+the `savvy-live-desktop-<platform>-<run>` artifacts are retained for seven days.
+Missing tests, a zero-test run or any skip, failure or unsupported platform
+fails acceptance rather than silently passing an absent host prerequisite.
+Ordinary Python discovery never enables live mode. Live-desktop evidence covers
+attended macOS/Windows hosts only; physical-device farms and OS architectures
+without a recorded run remain open.
 
 **Linux AT-SPI** (`scripts/linux_atspi_acceptance.sh [out-dir]`):
 
