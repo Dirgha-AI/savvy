@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **TOTP one-time code provider (`savvy.totp`).** RFC 6238 / RFC 4226 codes from base32 secrets (SHA-1/256/512, 6-8 digits, 30 s period), constant-time `verify` with +/- skew, redacted `OneTimeCode` repr, and `{{totp:handle}}` placeholder resolution at the dispatch boundary mirroring the static vault syntax. Docs: `docs/totp.md`. Tests: `tests/test_totp.py`.
+- **Perception and action wire schema behind the gate** (`savvy.protocol`):
+  versioned `savvy.perception.v1` payloads (frame metadata only, element table
+  with refs/bounds/source/interactable, channels, judge flags, secret
+  redaction) and `savvy.action.v1` actions (element-ref or normalized-point
+  targets, per-kind text/keys/direction/amount, observation-id staleness
+  check). `bind_action` maps each action to the gate, classifies it and applies
+  the actuation-mode allowlist; malformed, unknown or stale payloads fail
+  closed to `BLOCK`. `bind_batch` validates a whole batch before any step runs.
+  Docs: `docs/computer-use/PROTOCOL.md`. Tests: `tests/test_protocol.py`.
 - **InstaBox offload integration (`savvy.instabox`, `savvy instabox`, `sandbox/instabox` plug).** Clean-room client for the InstaBox REST API (`https://api.instabox.sh`, `X-API-Key` auth): list/get/create machines, run a command (`cmd` or `argv`), suspend/resume/stop/start, delete (`X-Confirm-Delete`), usage, operations. Injectable transport (`UrllibInstaboxTransport`, redirects refused so the key never leaves the origin, per-request read deadline for long execs), typed fail-closed errors, gate-first `InstaboxPlug` (dry-run default, approval for mutating operations, command classified by the gate, non-2xx never reported as executed, bounded `wait_ready`, hash-only receipts) and `savvy instabox machines|get|usage|create|exec|suspend|resume|stop|start|delete|offload` CLI (`offload` uses the create `machineId`, starts/resumes and waits for `running` before exec). Docs: `docs/instabox.md`. Tests: `tests/test_instabox.py`.
 - **Precondition and state checks in the native loop** (`savvy.preconditions`,
   `PreconditionChecker`): `empty_type`, `disabled_target`, `type_without_focus`,
@@ -26,6 +35,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sentinels `default`/`8b`/`laptop`/`laptop-fallback`/`fallback`/`4b`),
   `savvy models default` prints the resolved model and source, and
   `SavvyConfig.grounder_model` exposes the setting to library callers.
+
+### Fixed
+- **macOS AX acceptance runner pool and walk budget**: `.github/workflows/acceptance-macos.yml`
+  now runs on the `macos-15-intel` hosted pool by default. The arm64 pool (`macos-latest`)
+  failed to acquire a runner on three consecutive runs on 28 Dec (`job was not acquired by
+  Runner of type hosted`); `workflow_dispatch` accepts `runner: macos-15` to target the arm64
+  pool. `scripts/macos_ax_acceptance.sh` also caps the TextEdit walk at `--depth 4 --max-nodes
+  200` (overridable with `SAVVY_AX_DEPTH`/`SAVVY_AX_NODES`), since the default depth-8 /
+  800-node walk exceeded 180 s on the Intel runner while depth 4 still yields all 22 elements;
+  the capped walk passed on the Intel runner in 1m35s (run 52662934421).
 
 ## [0.2.1] - 2026-12-28
 
