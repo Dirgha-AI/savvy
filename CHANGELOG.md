@@ -8,11 +8,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-<<<<<<< HEAD
+- **Continuous perception stream** (`savvy.perception_stream`): one background
+  `LoopbackFrameSource` polls the focused window (default 4 fps, 1 fps floor),
+  diffs frames with the perception block rule and emits only change-gated
+  events; bursts coalesce (newest pending wins), a bounded ring keeps the last
+  frames and step records, and `AudioTokens` merges bounded text-only voice
+  transcripts into the prompt (no raw audio retained). `NativeLoop` accepts
+  `perception_stream=` / `audio_tokens=` / `overlay=`, plans from the latest
+  event instead of screenshot-per-step, receipts each event by frame digest
+  (never pixels), and fails closed on a stale stream (`stream.stale` receipt,
+  `STREAM_STALE` overlay verdict). Screenshot observation remains the fallback
+  when no stream is configured. Tests: `tests/test_perception_stream.py`.
 - **Per-OS permission preflight (`savvy.preflight`, `savvy preflight`).** Injectable-probe readiness checks for Windows, macOS and Linux: Accessibility trust and Screen Recording on macOS, display session + AT-SPI/DBus bus + `xdotool`/`ydotool` on Linux, interactive session + profile + PowerShell capture path on Windows. Typed `pass`/`warn`/`fail` checks with fixes, `ready` true only when nothing failed, JSON output. Docs: `docs/preflight.md`. Tests: `tests/test_preflight.py`.
-=======
 - **Durable recurring schedules (`savvy.scheduler`, `savvy schedule`).** Five-field UTC cron parser (lists, ranges, steps, month/weekday names, Vixie day-field OR), fail-closed validation, atomic `0600` schedule store, dry-run-by-default `tick` that only executes through a caller-supplied runner, hash-chained `schedule.fire` receipts (instruction hash + length, never text), and `savvy schedule add|list|remove|tick` CLI. Docs: `docs/schedule.md`. Tests: `tests/test_scheduler.py`.
->>>>>>> origin/main
 - **Perception and action wire schema behind the gate** (`savvy.protocol`):
   versioned `savvy.perception.v1` payloads (frame metadata only, element table
   with refs/bounds/source/interactable, channels, judge flags, secret
