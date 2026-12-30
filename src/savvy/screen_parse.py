@@ -19,6 +19,7 @@ missing or failing OCR binary degrades to icons only and is reported in
 """
 from __future__ import annotations
 
+import math
 import os
 import shutil
 import struct
@@ -160,7 +161,7 @@ def detect_icons(frame: bytes, width: int, height: int, *, delta: int = 24,
 
 def parse_ocr_tsv(text: str, *, min_confidence: float = DEFAULT_OCR_CONFIDENCE
                   ) -> list[ParsedElement]:
-    """Tesseract TSV rows -> text elements (header and low-confidence words dropped)."""
+    """Tesseract TSV rows -> text elements; ``min_confidence`` is on Tesseract's 0-100 scale."""
     out: list[ParsedElement] = []
     for line in str(text or "").splitlines():
         parts = line.split("\t")
@@ -172,7 +173,7 @@ def parse_ocr_tsv(text: str, *, min_confidence: float = DEFAULT_OCR_CONFIDENCE
         except (ValueError, OverflowError):
             continue
         word = parts[11].strip()
-        if not word or confidence < min_confidence:
+        if not word or not math.isfinite(confidence) or confidence < min_confidence:
             continue
         if width <= 0 or height <= 0:
             continue
@@ -232,7 +233,7 @@ def render_set_of_marks(frame: bytes, width: int, height: int,
             put(max(0, x), py)
             put(x1, py)
         label_x, label_y = max(0, x) + 1, max(0, y) + 1
-        for digit in str(index + 1)[:3]:
+        for digit in str(index + 1):
             glyph = _DIGITS[digit]
             for gy, row in enumerate(glyph):
                 for gx, bit in enumerate(row):
@@ -248,8 +249,11 @@ def tesseract_tsv(png: bytes, *, binary: str = "tesseract", timeout: float = 30.
     run = runner or _default_tesseract_runner
     with tempfile.TemporaryDirectory(prefix="savvy-ocr-") as tmp:
         path = os.path.join(tmp, "frame.png")
-        with open(path, "wb") as handle:
-            handle.write(png)
+        try:
+            with open(path, "wb") as handle:
+                handle.write(png)
+        except OSError as exc:
+            raise ScreenParseError(f"cannot write the OCR frame: {exc}") from exc
         try:
             proc = run([binary, path, "stdout", "--psm", "11", "tsv"], timeout)
         except Exception as exc:
@@ -301,13 +305,20 @@ class ScreenParser:
         """Capture the screen, OCR it when Tesseract is present, return marks."""
         if self.require_live and not live_enabled(self.env):
             raise ScreenParseError(f"live screen parsing requires {LIVE_ENV}=1")
+        if width <= 0 or height <= 0:
+            raise ScreenParseError(f"width and height must be positive, got {width}x{height}")
         capture = self._capture
         if capture is None:
             from .drivers import screen as screen_driver
 
             capture = lambda w, h: screen_driver.capture_with(  # noqa: E731
                 w, h, gate=False)
-        result = capture(width, height)
+        try:
+            result = capture(width, height)
+        except ScreenParseError:
+            raise
+        except Exception as exc:
+            raise ScreenParseError(f"screen capture failed: {exc}") from exc
         frame = getattr(result, "frame", result)
         tool = getattr(result, "tool", "injected")
         if not isinstance(frame, (bytes, bytearray)) or len(frame) != width * height:
@@ -328,7 +339,7 @@ class ScreenParser:
             try:
                 ocr_tsv = str(ocr_fn() or "")
                 ocr_used = bool(ocr_tsv.strip())
-            except ScreenParseError as exc:
+            except Exception as exc:
                 ocr_error = str(exc)
         parsed = self.elements(frame_bytes, width, height, ocr_tsv=ocr_tsv)
         marks_png = self._render_fn()(frame_bytes, width, height, parsed)
@@ -374,8 +385,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"parse-screen failed: {exc}", file=sys.stderr)
         return 1
     if args.out:
-        with open(args.out, "wb") as handle:
-            handle.write(result["marks_png"])
+        try:
+            with open(args.out, "wb") as handle:
+                handle.write(result["marks_png"])
+        except OSError as exc:
+            print(f"parse-screen failed: cannot write {args.out}: {exc}", file=sys.stderr)
+            return 1
     summary = {"width": result["width"], "height": result["height"],
                "capture": result["capture"], "ocr_used": result["ocr_used"],
                "ocr_error": result["ocr_error"], "count": len(result["elements"]),

@@ -118,6 +118,8 @@ class OcrTests(unittest.TestCase):
         self.assertEqual(parse_ocr_tsv("bad\trow"), [])
         inf_row = "5\t1\t1\t1\t1\t1\tinf\t10\t40\t18\t95\tNo\n"
         self.assertEqual(parse_ocr_tsv(inf_row), [])
+        nan_row = "5\t1\t1\t1\t1\t1\t10\t10\t40\t18\tnan\tNan\n"
+        self.assertEqual(parse_ocr_tsv(nan_row), [])
 
     def test_tesseract_runner_argv_and_failures(self):
         argv_seen = []
@@ -150,6 +152,9 @@ class MarksTests(unittest.TestCase):
         self.assertEqual(max(gray), 255)
         self.assertEqual(gray[8 * W + 8], 255)          # mark border drawn
         self.assertEqual(gray[10 * W + 10], 255)        # mark digit drawn
+        dense = [ParsedElement("ocr", "text", str(i), (1, 1, 2, 2))
+                 for i in range(1001)]
+        self.assertTrue(render_set_of_marks(frame, W, H, dense).startswith(b"\x89PNG"))
         self.assertEqual(legend(elements)[1],
                          {"mark": 2, "source": "ocr", "role": "text",
                           "name": "Save", "bounds": [40, 20, 10, 6]})
@@ -226,6 +231,16 @@ class ParserTests(unittest.TestCase):
         parser = ScreenParser(env={"SAVVY_LIVE": "1"}, capture=lambda w, h: b"\x01")
         with self.assertRaises(ScreenParseError):
             parser.parse_live(W, H)
+
+        def exploding(w, h):
+            raise RuntimeError("no display")
+
+        parser = ScreenParser(env={"SAVVY_LIVE": "1"}, capture=exploding)
+        with self.assertRaises(ScreenParseError) as ctx:
+            parser.parse_live(W, H)
+        self.assertIn("no display", str(ctx.exception))
+        with self.assertRaises(ScreenParseError):
+            ScreenParser(env={"SAVVY_LIVE": "1"}, capture=exploding).parse_live(0, H)
 
 
 class CliTests(unittest.TestCase):
