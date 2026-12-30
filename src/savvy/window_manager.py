@@ -181,6 +181,16 @@ def _window_from_row(item: Any, topology: DisplayTopology, here: int) -> WindowI
     except Exception as exc:
         raise WindowProviderError(f"window {here} bounds invalid: {type(exc).__name__}") from None
     display_id: str | None = None
+    supplied_display = item.get("display_id")
+    if supplied_display is not None:
+        if not isinstance(supplied_display, str) or not supplied_display.strip():
+            raise WindowProviderError(f"window {here} display_id must be a string or null")
+        try:
+            topology.get(supplied_display)
+        except TopologyError:
+            raise WindowProviderError(f"window {here} names an unknown display") from None
+        display_id = supplied_display
+    observed_display = None
     if bounds.w > 0 and bounds.h > 0:
         cx, cy = bounds.x + bounds.w // 2, bounds.y + bounds.h // 2
         hit = topology.display_for_point(cx, cy)
@@ -190,11 +200,20 @@ def _window_from_row(item: Any, topology: DisplayTopology, here: int) -> WindowI
             except TopologyError:
                 hit = None
         display_id = hit.display_id if hit is not None else None
+        observed_display = display_id
+    if supplied_display is not None and observed_display is not None:
+        if supplied_display != observed_display:
+            raise WindowProviderError(f"window {here} display_id contradicts its geometry")
+    if supplied_display is not None:
+        display_id = supplied_display
+    flags = {name: item.get(name, {"visible": True, "minimized": False, "focused": False}[name])
+             for name in ("visible", "minimized", "focused")}
+    if any(not isinstance(value, bool) for value in flags.values()):
+        raise WindowProviderError(f"window {here} visibility/focus state must be boolean")
     return WindowInfo(
         window_id=window_id.strip(), title=title, app=app, bounds=bounds,
-        display_id=display_id, visible=bool(item.get("visible", True)),
-        minimized=bool(item.get("minimized", False)),
-        focused=bool(item.get("focused", False)),
+        display_id=display_id, visible=flags["visible"],
+        minimized=flags["minimized"], focused=flags["focused"],
     )
 
 
@@ -300,7 +319,11 @@ class WindowManager:
         else:
             ax, ay = x, y
         rect = Rect(ax, ay, window.bounds.w, window.bounds.h)
-        if clamp:
+        if clamp and (
+            display is not None
+            or self.topology.display_for_point(rect.x + rect.w // 2, rect.y + rect.h // 2)
+            is not None
+        ):
             rect = self._clamp(rect, display_id)
         return self._run("move", window, rect, approval_id=approval_id)
 
@@ -363,7 +386,10 @@ class WindowManager:
                 display_id=self._display_for(after) or window.display_id))
         plan = WindowPlan(
             action=action, window_id=window.window_id,
-            title_sha256=window.title_sha256, display_id=window.display_id,
+            title_sha256=window.title_sha256,
+            display_id=self._display_for(after) or (
+                window.display_id if action in {"focus", "minimize"} else None
+            ),
             before=before, after=after_dict, decision=decision.value,
             status=status, reason=detail)
         self._receipt(plan)
@@ -382,14 +408,15 @@ class WindowManager:
         except Exception as exc:
             return "refused", f"dispatcher error: {type(exc).__name__}"
         if isinstance(outcome, Mapping):
-            raw_ok = outcome.get("ok", True)
+            raw_ok = outcome.get("ok")
             if not isinstance(raw_ok, bool):
                 return "refused", "dispatcher outcome ok must be a bool"
             ok = raw_ok
             detail = str(outcome.get("detail", ""))[:200]
-        elif outcome is False:
-            ok, detail = False, "dispatcher refused"
-        elif outcome is True or outcome is None:
+        elif outcome is False or outcome is None:
+            # Returning nothing is not evidence that a physical mutation ran.
+            ok, detail = False, "dispatcher did not acknowledge execution"
+        elif outcome is True:
             ok, detail = True, "dispatched"
         else:
             ok, detail = False, f"dispatcher returned {type(outcome).__name__}"

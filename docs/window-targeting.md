@@ -16,12 +16,16 @@ optional dispatcher:
   `savvy.gate.classify` as a focused-window write. A block raises
   `WindowActionDenied`; a confirmation without `approval_id` returns
   `needs_approval`; with no dispatcher the result is a `planned` dry run. Only
-  when a dispatcher is supplied does the action execute, and a dispatcher error
-  or non-`ok` outcome is recorded as `refused`.
+  when a dispatcher is supplied does the action execute. Exceptions, missing
+  or false `ok`, and invalid results are recorded as `refused`; a dispatcher
+  returning `None` is never an execution acknowledgement.
 
-Geometry is clamped into the target display by default. `move(..., display_id=)`
+Geometry is clamped into the target display by default when one is explicit,
+or when the destination intersects a known display. `move(..., display_id=)`
 interprets `x`/`y` relative to that display's origin and clamps the window fully
-inside it; without `display_id`, coordinates are absolute virtual-desktop pixels.
+inside it; its plan names the destination display. Without `display_id`,
+coordinates are absolute virtual-desktop pixels. A far-off absolute destination
+is preserved rather than pulled back onto the primary display.
 `resize(..., display_id=)` clamps width and height to the target display (the
 window's current display when omitted).
 
@@ -41,9 +45,66 @@ live.focus("w1").status                                  # "executed" | "refused
 ```
 
 A dispatcher receives a `WindowRequest(action, window_id, bounds, display_id)`
-and returns `{"ok": True}` (or a bool); it never receives the raw window title.
+and must return `True` or `{"ok": True}`; it never receives the raw window title.
+Prefer the verified native dispatcher below over a bare acknowledgement.
 
-## Live OS window probe (`SAVVY_LIVE=1`)
+## Explicit live dispatch and CLI
+
+The live CLI uses complete native snapshots, including active/minimized state,
+then re-resolves the canonical window id immediately before mutation. It checks
+that the same id, title and application still exist afterwards and verifies the
+requested state. An `executed` plan means this readback succeeded, not merely
+that an OS command exited without an error. There is no implicit live dispatcher.
+
+```bash
+# Observation is opt-in; this does not authorize window mutation.
+SAVVY_LIVE=1 savvy window list
+
+# Still a dry-run mutation; the gate decision and optional hash-only receipt apply.
+SAVVY_LIVE=1 savvy window focus 'Inbox - Mail'
+
+# A separate explicit process opt-in enables physical dispatch.
+SAVVY_LIVE=1 SAVVY_WINDOW_DISPATCH=1 savvy window focus 'Inbox - Mail'
+SAVVY_LIVE=1 SAVVY_WINDOW_DISPATCH=1 savvy window move w1 --display right --x 100 --y 100
+SAVVY_LIVE=1 SAVVY_WINDOW_DISPATCH=1 savvy window resize w1 --display right --width 1200 --height 800
+SAVVY_LIVE=1 SAVVY_WINDOW_DISPATCH=1 savvy window minimize w1
+```
+
+Add `--receipts FILE` for chained, hash-only `window.action` receipts.
+`WindowPlan.display_id` is the destination for move/resize and unchanged for
+focus/minimize. `--approval-id` forwards an existing action-bound gate approval;
+neither environment switch bypasses the gate.
+
+- **Linux / X11:** `wmctrl` plus `xprop` for active-window and state readback.
+  Requires an EWMH-compatible X11 window manager. Native Wayland, a compositor
+  that ignores these protocols, or a monitor id inconsistent with the canonical
+  display topology refuses rather than reporting execution.
+- **Windows:** a fixed PowerShell `user32` script using `EnumWindows`,
+  `GetForegroundWindow`, `IsIconic`, `SetForegroundWindow`, `ShowWindow`,
+  `SetWindowPos` and monitor APIs. Handles are validated as positive
+  pointer-sized decimal integers, never parsed as source code. The helper
+  process requests system DPI awareness so observed coordinates are physical.
+- **macOS:** a fixed JXA/System Events `osascript` reads ids, bounds, AX focus
+  and AX minimized state, then performs `AXRaise`/attribute writes. Native
+  mutations require an explicit 1× topology because AX logical coordinates
+  cannot safely be inferred as physical pixels on a mixed-DPI desktop. Scaled
+  topologies refuse until native screen-coordinate calibration is available.
+  Requires Accessibility permission. Hermetic tests do not prove a live OS success.
+
+Native commands use argv-only invocation with `shell=False`, `DEVNULL` stdin,
+an eight-second timeout and a 1 MB output limit. Native failures do not echo
+command stderr or raw titles into dispatcher outcomes. A missing tool,
+malformed observation, unknown display, changed identity or failed readback
+does not produce an `executed` plan.
+
+**Live verification boundary:** `tests/test_native_window.py` scripts all three
+native command surfaces and readbacks and exercises the Python and CLI paths;
+it does not move a real desktop window.
+
+  `tests/test_native_window.py` use injected listers/dispatchers and scripted
+  native command runners only (no real desktop).
+
+## Live OS window read probe (`SAVVY_LIVE=1`)
 
 `WindowManager(topology)` without a lister uses the real OS window probe only
 when `SAVVY_LIVE=1` is set; otherwise construction fails closed with a clear

@@ -5,10 +5,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from savvy.display_topology import Display, DisplayTopology  # noqa: E402
+from savvy.gate import GateDecision, Risk  # noqa: E402
 from savvy.perception import Rect  # noqa: E402
 from savvy.receipts import ReceiptLog, verify  # noqa: E402
 from savvy.window_manager import (  # noqa: E402
@@ -140,7 +142,7 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(moved.after, {"x": 1920 + 1500, "y": 100, "w": 800, "h": 600})
         pushed = wm.move("w1", 2000, 900, display_id="right")
         self.assertEqual(pushed.after, {"x": 1920 + 1760, "y": 840, "w": 800, "h": 600})
-        self.assertEqual(moved.display_id, "left")
+        self.assertEqual(moved.display_id, "right")
         negative = wm.move("w1", -50, -50, display_id="left")
         self.assertEqual(negative.after, {"x": 0, "y": 0, "w": 800, "h": 600})
 
@@ -158,10 +160,24 @@ class ActionTests(unittest.TestCase):
         with self.assertRaises(Exception):
             wm.move("w2", "10", 0)
 
-    def test_clamp_falls_back_to_primary_and_rejects_unknown_display(self):
+    def test_omitted_dispatcher_acknowledgement_is_refused(self):
+        for outcome in (None, {}, {"ok": None}, {"ok": 1}, {"detail": "done"}):
+            with self.subTest(outcome=outcome):
+                wm = WindowManager(topology(), rows, dispatcher=lambda req: outcome)
+                plan = wm.focus("w1")
+                self.assertEqual(plan.status, "refused")
+                self.assertNotEqual(plan.status, "executed")
+
+    def test_partial_virtual_move_is_clamped_to_intersecting_display_not_primary(self):
+        wm = WindowManager(topology(), rows)
+        plan = wm.move("w1", 4000, 50)
+        self.assertEqual(plan.after, {"x": 3680, "y": 50, "w": 800, "h": 600})
+        self.assertEqual(plan.display_id, "right")
+
+    def test_clamp_preserves_virtual_coordinates_and_rejects_unknown_display(self):
         wm = WindowManager(topology(), rows)
         far = wm.move("w1", 999999, 999999)
-        self.assertEqual(far.after, {"x": 1120, "y": 480, "w": 800, "h": 600})
+        self.assertEqual(far.after, {"x": 999999, "y": 999999, "w": 800, "h": 600})
         with self.assertRaises(WindowError):
             wm.move("w1", 10, 10, display_id="nope")
         with self.assertRaises(WindowError):
@@ -189,7 +205,35 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(plan.status, "refused")
         self.assertIn("bool", plan.reason)
 
-    def test_minimize_plans_without_moving_bounds(self):
+    def test_confirmation_never_executes_without_approval_id(self):
+        dispatched = []
+        decision = (Risk.WRITE, GateDecision.CONFIRM, "confirm this window mutation")
+        manager = WindowManager(topology(), rows,
+                                dispatcher=lambda req: dispatched.append(req) or {"ok": True})
+        with patch("savvy.window_manager.classify", return_value=decision):
+            self.assertEqual(manager.focus("w1").status, "needs_approval")
+            self.assertEqual(dispatched, [])
+            self.assertEqual(manager.focus("w1", approval_id="ticket-1").status, "executed")
+            self.assertEqual(len(dispatched), 1)
+
+    def test_reported_display_must_match_topology_and_geometry(self):
+        base = {"id": "w1", "title": "window", "app": "app", "bounds": [0, 0, 10, 10]}
+        for display_id in ("missing", "right", "", 7):
+            with self.subTest(display_id=display_id):
+                row = {**base, "display_id": display_id}
+                with self.assertRaises(WindowProviderError):
+                    WindowManager(topology(), lambda: [row]).list_windows()
+        row = {**base, "display_id": "left"}
+        self.assertEqual(WindowManager(topology(), lambda: [row]).list_windows()[0].display_id,
+                         "left")
+
+    def test_native_state_strings_are_not_boolean_truth(self):
+        for field in ("visible", "minimized", "focused"):
+            row = {"id": "w1", "title": "window", "app": "app",
+                   "bounds": [0, 0, 10, 10], field: "false"}
+            with self.subTest(field=field), self.assertRaises(WindowProviderError):
+                WindowManager(topology(), lambda: [row]).list_windows()
+
         wm = WindowManager(topology(), rows)
         plan = wm.minimize("w1")
         self.assertEqual(plan.status, "planned")

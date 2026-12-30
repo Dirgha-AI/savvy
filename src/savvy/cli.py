@@ -184,6 +184,10 @@ def main(argv: list[str] | None = None) -> int:
         from .recording_cli import main as recording_main
 
         return recording_main(args[1:])
+    if args[0] == "window":
+        from .window_cli import main as window_main
+
+        return window_main(args[1:])
     if args[0] == "clipboard":
         from .clipboard_cli import main as clipboard_main
 
@@ -224,6 +228,7 @@ def main(argv: list[str] | None = None) -> int:
         print("       savvy audit verify BUNDLE [--public-key HEX] | metrics --receipts FILE")
         print("       savvy pool plan --jobs FILE [--workers N] [--json]")
         print("       savvy record verify DIR | video DIR --out FILE [--fps N] [--json]")
+        print("       savvy window list|focus|move|resize|minimize [target] [--receipts FILE]")
         print("       savvy clipboard read|write|notify [--live] [--receipts FILE] [--json]")
         print("       savvy evaluate-pair --pair-id ID --base ANSWER --twin ANSWER [--json]")
         return 0
