@@ -35,12 +35,11 @@ with CdpSession(port=9222, target_url="example.test") as session:
 ```
 
 - `read_version` / `list_pages` read `/json/version` and `/json/list` (stdlib
-  urllib, proxies disabled); `pick_page` matches a URL substring, else fails.
-- `CdpSession` requires `SAVVY_LIVE=1` unless behind `--live`.
+  urllib, proxies disabled); `CdpSession` requires `SAVVY_LIVE=1` unless `--live`.
 - Fail closed: any endpoint, target, CDP or payload failure raises
   `CdpLiveError` naming the step (`gate`, `version`, `targets`, `connect`,
   `snapshot`, `fill`, `click`, `press`, `navigate`); `navigate` requires an
   acknowledged `Page.navigate` and polls the page URL back before updating
   `info['page_url']`.
 
-Tests: `tests/test_cdp_live.py` (hermetic; no browser needed).
+Tests: `tests/test_cdp_live.py`.
