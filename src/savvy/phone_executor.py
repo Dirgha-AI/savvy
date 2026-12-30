@@ -656,7 +656,7 @@ class WdaPhoneExecutor(_PhoneExecutorBase):
     """Gate-first iOS executor over an injectable WDA ``HttpTransport``."""
 
     supported_kinds = frozenset({
-        "tap", "swipe", "type", "screenshot", "observe", "source", "launch",
+        "tap", "swipe", "type", "screenshot", "observe", "source", "launch", "home", "back",
     })
 
     def __init__(self, transport: HttpTransport | None = None, *,
@@ -696,6 +696,12 @@ class WdaPhoneExecutor(_PhoneExecutorBase):
             bundle = _parse_launch(action, _IOS_BUNDLE_RE, "bundle id")
             return {"kind": kind, "bundle_id": bundle,
                     "preview": f"wda launch {bundle}"}
+        if kind in ("home", "back"):
+            if action.text.strip() or action.target.strip():
+                raise InvalidTargetError(f"{kind} takes no text or target")
+            preview = ("wda home" if kind == "home" else
+                       "wda back (best-effort left-edge swipe)")
+            return {"kind": kind, "preview": preview}
         raise UnsupportedActionError(f"unsupported action kind {kind!r}")
 
     # -- live dispatch -----------------------------------------------------
@@ -753,6 +759,14 @@ class WdaPhoneExecutor(_PhoneExecutorBase):
             client.launch_app(bundle)
             return {"bundle_id": bundle}, [], \
                 f"wda POST /session/{sid}/wda/apps/launch"
+        if kind == "home":
+            client.home()
+            return {"navigation": "home"}, [], f"wda POST /session/{sid}/wda/pressButton"
+        if kind == "back":
+            client.back()
+            return {"navigation": "back", "gesture": "left-edge-swipe",
+                    "semantics": "best_effort"}, [], \
+                f"wda POST /session/{sid}/wda/dragfromandto"
         raise UnsupportedActionError(f"unsupported action kind {kind!r}")
 
     def _tap(self, client: WdaClient, target_text: str,
