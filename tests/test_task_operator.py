@@ -22,7 +22,7 @@ from savvy.task_http import (  # noqa: E402
 )
 from savvy.task_service import TaskService  # noqa: E402
 
-TOKEN = "test-token-0123456789abcdef"
+TOKEN = "test-op-token"
 FRAME = b"\x89PNG\r\n\x1a\nfake-frame"
 
 
