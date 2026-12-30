@@ -149,14 +149,19 @@ def _rect_dict(rect: Rect) -> dict:
 
 
 def _window_from_row(item: Any, topology: DisplayTopology, here: int) -> WindowInfo:
-    if isinstance(item, WindowInfo):
-        return item
     if not isinstance(item, Mapping):
+        raw_bounds = getattr(item, "bounds", None)
+        if raw_bounds is None and all(
+                hasattr(item, name) for name in ("x", "y", "width", "height")):
+            raw_bounds = {
+                "x": getattr(item, "x"), "y": getattr(item, "y"),
+                "w": getattr(item, "width"), "h": getattr(item, "height"),
+            }
         item = {
             "id": getattr(item, "window_id", getattr(item, "id", None)),
             "title": getattr(item, "title", ""),
             "app": getattr(item, "app", ""),
-            "bounds": getattr(item, "bounds", None),
+            "bounds": raw_bounds,
             "visible": getattr(item, "visible", True),
             "minimized": getattr(item, "minimized", False),
             "focused": getattr(item, "focused", False),
@@ -275,7 +280,10 @@ class WindowManager:
         window = self.resolve(target)
         _int(x, "x")
         _int(y, "y")
-        display = self.topology.get(display_id) if display_id is not None else None
+        try:
+            display = self.topology.get(display_id) if display_id is not None else None
+        except TopologyError as exc:
+            raise WindowError(str(exc)) from None
         if display is not None:
             ax, ay = display.x + x, display.y + y
         else:
@@ -300,11 +308,16 @@ class WindowManager:
         return self._run("resize", window, rect, approval_id=approval_id)
 
     def _clamp(self, rect: Rect, display_id: str | None) -> Rect:
-        try:
-            display = (self.topology.get(display_id) if display_id is not None
-                       else self.topology.display_for_rect(rect))
-        except TopologyError:
-            return rect
+        if display_id is not None:
+            try:
+                display = self.topology.get(display_id)
+            except TopologyError as exc:
+                raise WindowError(str(exc)) from None
+        else:
+            try:
+                display = self.topology.display_for_rect(rect)
+            except TopologyError:
+                display = self.topology.primary
         w = max(1, min(rect.w, display.width))
         h = max(1, min(rect.h, display.height))
         x = max(display.x, min(rect.x, display.x + display.width - w))
@@ -327,7 +340,8 @@ class WindowManager:
                 before=before, after=after_dict, decision=decision.value,
                 status="blocked", reason=reason))
             raise WindowActionDenied(f"gate blocked window {action}: {reason}")
-        elif decision is GateDecision.CONFIRM and not approval_id:
+        elif decision is GateDecision.CONFIRM and not (
+                isinstance(approval_id, str) and approval_id.strip()):
             status = "needs_approval"
         elif self.dispatcher is None:
             status = "planned"
@@ -357,7 +371,10 @@ class WindowManager:
         except Exception as exc:
             return "refused", f"dispatcher error: {type(exc).__name__}"
         if isinstance(outcome, Mapping):
-            ok = bool(outcome.get("ok", True))
+            raw_ok = outcome.get("ok", True)
+            if not isinstance(raw_ok, bool):
+                return "refused", "dispatcher outcome ok must be a bool"
+            ok = raw_ok
             detail = str(outcome.get("detail", ""))[:200]
         elif outcome is False:
             ok, detail = False, "dispatcher refused"

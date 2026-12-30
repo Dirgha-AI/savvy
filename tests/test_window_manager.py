@@ -158,6 +158,37 @@ class ActionTests(unittest.TestCase):
         with self.assertRaises(Exception):
             wm.move("w2", "10", 0)
 
+    def test_clamp_falls_back_to_primary_and_rejects_unknown_display(self):
+        wm = WindowManager(topology(), rows)
+        far = wm.move("w1", 999999, 999999)
+        self.assertEqual(far.after, {"x": 1120, "y": 480, "w": 800, "h": 600})
+        with self.assertRaises(WindowError):
+            wm.move("w1", 10, 10, display_id="nope")
+        with self.assertRaises(WindowError):
+            wm.resize("w1", 100, 100, display_id="nope")
+
+    def test_object_provider_with_flat_attributes(self):
+        class Win:
+            window_id = "obj1"
+            title = "Object Window"
+            app = "demo"
+            x, y, width, height = 10, 20, 300, 200
+            visible = True
+            minimized = False
+            focused = False
+
+        wm = WindowManager(topology(), lambda: [Win()])
+        window = wm.list_windows()[0]
+        self.assertEqual(window.window_id, "obj1")
+        self.assertEqual(window.bounds, Rect(10, 20, 300, 200))
+        self.assertEqual(window.display_id, "left")
+
+    def test_non_bool_dispatcher_ok_is_refused(self):
+        wm = WindowManager(topology(), rows, dispatcher=lambda req: {"ok": "false"})
+        plan = wm.focus("w1")
+        self.assertEqual(plan.status, "refused")
+        self.assertIn("bool", plan.reason)
+
     def test_minimize_plans_without_moving_bounds(self):
         wm = WindowManager(topology(), rows)
         plan = wm.minimize("w1")
