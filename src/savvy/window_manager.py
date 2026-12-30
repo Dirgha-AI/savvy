@@ -12,6 +12,7 @@ window titles never enter a receipt.
 from __future__ import annotations
 
 import hashlib
+import os
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
@@ -203,14 +204,24 @@ class WindowManager:
     def __init__(
         self,
         topology: DisplayTopology,
-        lister: Callable[[], Sequence[Any]],
+        lister: Callable[[], Sequence[Any]] | None = None,
         *,
         dispatcher: Callable[[WindowRequest], Any] | None = None,
         receipts: ReceiptLog | None = None,
         live_reason: str = "no window dispatcher configured; dry-run plan only",
+        env: Mapping[str, str] | None = None,
+        live_runner: Callable[[Sequence[str]], Any] | None = None,
     ) -> None:
         if not isinstance(topology, DisplayTopology):
             raise WindowError("topology must be a DisplayTopology")
+        if lister is None:
+            environ = os.environ if env is None else env
+            if str(environ.get("SAVVY_LIVE", "")).strip() != "1":
+                raise WindowError(
+                    "lister is required unless SAVVY_LIVE=1 enables the OS "
+                    "window probe")
+            from .live_probe import probe_windows
+            lister = lambda: probe_windows(env=environ, runner=live_runner)  # noqa: E731
         if not callable(lister):
             raise WindowError("lister must be callable")
         if dispatcher is not None and not callable(dispatcher):
