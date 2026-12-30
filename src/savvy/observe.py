@@ -36,10 +36,10 @@ def _error(source: str, exc: BaseException) -> str:
 
 
 def _default_capture(width: int, height: int) -> bytes:
-    """Real screen capture, imported lazily so importing this module stays cheap."""
-    from .drivers.screen_win import capture_raw
+    """Real screen capture on the current OS; lazily imported, gated by SAVVY_LIVE=1."""
+    from .drivers import screen
 
-    return capture_raw(width, height)
+    return screen.capture_live(width, height)
 
 
 def _rect(value) -> Rect:
