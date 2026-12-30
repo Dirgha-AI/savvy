@@ -192,6 +192,14 @@ def main(argv: list[str] | None = None) -> int:
         from .bridge_cli import main as bridge_main
 
         return bridge_main(args[1:])
+    if args[0] == "cdp":
+        from .cdp_cli import main as cdp_main
+
+        return cdp_main(args[1:])
+    if args[0] == "a11y":
+        from .a11y_cli import main as a11y_main
+
+        return a11y_main(args[1:])
     if args[0] == "capture":
         from .screen_cli import main as capture_main
 
