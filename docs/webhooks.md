@@ -1,12 +1,12 @@
 # Signed webhook triggers
 
 `savvy.webhooks` (`savvy webhook`) authenticates inbound webhook deliveries for
-the unattended loop: HMAC-SHA256 over a canonical message, a replay window and a
-durable idempotency store so a replayed or retried `event_id` never fires twice.
+the unattended loop: HMAC-SHA256 over a canonical message, a replay window and
+a durable idempotency store so a replayed or retried `event_id` never fires twice.
 
 ## Signed headers
 
-Senders sign `"{timestamp_s}.{event_id}.{event_type}." + body` and send
+Senders sign `"{timestamp_s}.{len(id)}:{id}.{len(type)}:{type}." + body` and send
 `X-Savvy-Timestamp` (unix seconds, inside the default +/- 300 s window),
 `X-Savvy-Signature: v1=<hex HMAC-SHA256>` (comma-separated values allow
 rotation), `X-Savvy-Event-Id` (idempotency key, 1-128 chars of
@@ -28,7 +28,6 @@ deliveries append a hash-only `webhook.delivery` receipt: event id hash, event
 type, body SHA-256, timestamp, outcome and payload key count.
 
 ## CLI and loopback server
-
 ```bash
 export SAVVY_WEBHOOK_SECRET=...        # never passed on the command line
 savvy webhook sign --event-id evt-1 --body-file body.json

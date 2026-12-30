@@ -45,7 +45,6 @@ def signed(event_id="evt-1", *, body=BODY, timestamp_s=NOW_S, secret=SECRET,
     return build_headers(secret, event_id=event_id, event_type=event_type, body=body,
                          timestamp_s=timestamp_s), body
 
-
 class SignatureTests(unittest.TestCase):
     def test_signature_binds_timestamp_event_and_body(self):
         headers, body = signed()
@@ -53,7 +52,9 @@ class SignatureTests(unittest.TestCase):
             SECRET, timestamp_s=NOW_S, event_id="evt-1", event_type="trigger", body=body))
         self.assertNotEqual(headers[HEADER_SIGNATURE], "v1=" + compute_signature(
             SECRET, timestamp_s=NOW_S, event_id="evt-2", event_type="trigger", body=body))
-        self.assertIn(b"1800000000.evt-1.trigger.", signed_message(NOW_S, "evt-1", "trigger", body))
+        self.assertIn(b"1800000000.5:evt-1.7:trigger.", signed_message(NOW_S, "evt-1", "trigger", body))
+        self.assertNotEqual(signed_message(NOW_S, "evt.1", "trigger", b"{}"),
+                            signed_message(NOW_S, "evt", "1.trigger", b"{}"))
 
     def test_verify_accepts_valid_and_rejects_tampering(self):
         with tempfile.TemporaryDirectory() as tmp:

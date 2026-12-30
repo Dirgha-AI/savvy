@@ -1,7 +1,8 @@
 """Signed webhook triggers for the unattended loop.
 
 Inbound webhook deliveries are authenticated with HMAC-SHA256 over
-``"{timestamp}.{event_id}.{event_type}." + body`` carried in the headers
+``"{timestamp}.{len(event_id)}:{event_id}.{len(event_type)}:{event_type}." + body``
+(length-prefixed so fields cannot be re-split) carried in the headers
 ``X-Savvy-Timestamp``, ``X-Savvy-Signature: v1=<hex>``, ``X-Savvy-Event-Id``
 (idempotency key) and optional ``X-Savvy-Event-Type``. Every delivery is checked
 against a replay window (default +/- 300 s), a constant-time signature compare,
@@ -77,9 +78,9 @@ def _secret_bytes(secret: object) -> bytes:
 
 def signed_message(timestamp_s: int, event_id: str, event_type: str,
                    body: bytes) -> bytes:
-    """Canonical signed bytes: timestamp, event id, event type, then the body."""
-    head = f"{int(timestamp_s)}.{event_id}.{event_type}.".encode("utf-8")
-    return head + bytes(body)
+    """Canonical signed bytes: timestamp, length-prefixed id and type, body."""
+    head = f"{int(timestamp_s)}.{len(event_id)}:{event_id}.{len(event_type)}:{event_type}."
+    return head.encode("utf-8") + bytes(body)
 
 
 def compute_signature(secret: str | bytes, *, timestamp_s: int, event_id: str,
