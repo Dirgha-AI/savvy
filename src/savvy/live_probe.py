@@ -128,15 +128,16 @@ def parse_windows_rows(text: str, *, kind: str) -> list[dict[str, Any]]:
             continue
         try:
             width, height = int(item["width"]), int(item["height"])
-        except (KeyError, TypeError, ValueError):
-            continue
+            x, y = int(item.get("x", 0)), int(item.get("y", 0))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise LiveProbeError(
+                f"{kind} probe row has non-integer geometry: {exc}") from None
         if width <= 0 or height <= 0:
             continue
         row: dict[str, Any] = {
             "id": str(item.get("id", "")), "title": str(item.get("title", "")),
             "app": str(item.get("app", "")),
-            "x": int(item.get("x", 0)), "y": int(item.get("y", 0)),
-            "width": width, "height": height,
+            "x": x, "y": y, "width": width, "height": height,
         }
         if kind == "display":
             row["name"] = str(item.get("name", row["id"]))
@@ -267,7 +268,7 @@ def _macos_displays() -> list[dict[str, Any]]:
     lib.CGDisplayPixelsHigh.argtypes = [ctypes.c_uint32]
     lib.CGDisplayPixelsHigh.restype = ctypes.c_size_t
     lib.CGDisplayIsMain.argtypes = [ctypes.c_uint32]
-    lib.CGDisplayIsMain.restype = ctypes.c_bool
+    lib.CGDisplayIsMain.restype = ctypes.c_uint32  # boolean_t is int-sized
 
     ids = (ctypes.c_uint32 * MAX_DISPLAYS)()
     count = ctypes.c_uint32(0)

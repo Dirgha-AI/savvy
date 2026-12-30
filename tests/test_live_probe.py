@@ -108,6 +108,10 @@ class DisplayProbeTests(unittest.TestCase):
     def test_windows_rows_reject_malformed(self):
         with self.assertRaises(LiveProbeError):
             parse_windows_rows("not json", kind="display")
+        with self.assertRaises(LiveProbeError):
+            parse_windows_rows(
+                json.dumps({"id": "x", "x": "bad", "y": 0,
+                            "width": 10, "height": 10}), kind="display")
         self.assertEqual(parse_windows_rows("[]", kind="display"), [])
         self.assertEqual(parse_windows_rows(
             json.dumps({"id": "x", "width": 0, "height": 10}), kind="display"), [])
