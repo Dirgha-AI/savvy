@@ -4,11 +4,10 @@ Windows delegates to the PowerShell BGRA driver in ``screen_win.py``. Linux
 tries ImageMagick ``import`` (raw gray on stdout at the exact size), ``grim``
 (Wayland, PNG on stdout), ``scrot`` and ``gnome-screenshot`` (PNG to a temp
 file); macOS runs ``screencapture -x -t bmp`` and decodes the BMP in Python.
-The first candidate that yields a frame is sampled to ``width`` x ``height``
-gray bytes for ``perception.changed_regions``. Nothing runs unless
-``SAVVY_LIVE=1`` (callers behind ``--live`` pass ``gate=False``); commands are
-argv lists with ``shell=False`` and a bounded timeout, and the runner, tool
-lookup and platform are injectable so tests stay hermetic.
+The first working candidate is sampled to ``width`` x ``height`` gray bytes for
+``perception.changed_regions``. Requires ``SAVVY_LIVE=1`` unless the caller is
+behind ``--live``; commands are argv lists (``shell=False``, bounded timeout)
+with injectable runner, tool lookup and platform.
 """
 from __future__ import annotations
 
