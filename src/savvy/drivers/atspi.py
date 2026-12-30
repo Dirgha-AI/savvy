@@ -12,9 +12,15 @@ dirgha-server.
 """
 from __future__ import annotations
 
+import json
 import math
-from collections.abc import Iterator
+import os
+import subprocess
+import sys
+import tempfile
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 from ..locate import BASE_SCORE, Element
@@ -293,3 +299,76 @@ class FakeAtspiTransport:
         if self.error is not None:
             raise self.error
         return self.current
+
+
+class AtspiLiveError(RuntimeError):
+    """The live AT-SPI dump could not be read; the transport refuses to guess."""
+
+    code = "atspi_live_unavailable"
+
+
+def live_enabled(env: Mapping[str, str] | None = None) -> bool:
+    environ = os.environ if env is None else env
+    return str(environ.get("SAVVY_LIVE", "")).strip() == "1"
+
+
+class LiveAtspiTransport:
+    """Run the bounded, read-only gi/AT-SPI dump and parse its saved tree."""
+
+    def __init__(self, *, python: str = sys.executable, runner=None,
+                 timeout: float = 90.0, max_depth: int = 16, max_nodes: int = 5000,
+                 require_live: bool = True, env: Mapping[str, str] | None = None,
+                 script: str | Path | None = None) -> None:
+        self.python = python
+        self.runner = runner or _default_runner
+        self.timeout = float(timeout)
+        self.max_depth = int(max_depth)
+        self.max_nodes = int(max_nodes)
+        self.require_live = bool(require_live)
+        self.env = env
+        self.script = Path(script) if script is not None else (
+            Path(__file__).resolve().parents[3] / "scripts" / "atspi_smoke.py")
+        self.calls = 0
+
+    def argv(self, dump_path: Path) -> list[str]:
+        return [self.python, str(self.script), "--live", "--save", str(dump_path),
+                "--limit", "0", "--depth", str(self.max_depth),
+                "--max-nodes", str(self.max_nodes)]
+
+    def snapshot(self) -> AtspiSnapshot:
+        self.calls += 1
+        if self.require_live and not live_enabled(self.env):
+            raise AtspiLiveError("live AT-SPI dump requires SAVVY_LIVE=1")
+        with tempfile.TemporaryDirectory(prefix="savvy-atspi-") as tmp:
+            dump_path = Path(tmp) / "dump.json"
+            try:
+                proc = self.runner(self.argv(dump_path), self.timeout)
+            except Exception as exc:
+                raise AtspiLiveError(
+                    f"live AT-SPI dump did not run: {type(exc).__name__}: {exc}") from exc
+            if getattr(proc, "returncode", 1) != 0:
+                detail = _output_tail(proc)
+                raise AtspiLiveError(
+                    f"live AT-SPI dump exited {proc.returncode}"
+                    + (f": {detail}" if detail else ""))
+            if not dump_path.is_file():
+                raise AtspiLiveError("live AT-SPI dump wrote no file")
+            try:
+                data = json.loads(dump_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise AtspiLiveError(f"live AT-SPI dump is unreadable: {exc}") from exc
+        try:
+            return parse_atspi_dump(data)
+        except Exception as exc:
+            raise AtspiLiveError(f"live AT-SPI dump did not parse: {exc}") from exc
+
+
+def _default_runner(argv: list[str], timeout: float):
+    return subprocess.run(list(argv), capture_output=True, text=True,
+                          timeout=timeout, shell=False, check=False)
+
+
+def _output_tail(proc) -> str:
+    text = (getattr(proc, "stderr", "") or getattr(proc, "stdout", "") or "").strip()
+    lines = str(text).splitlines()
+    return lines[-1][:200] if lines else ""
