@@ -286,11 +286,60 @@ fn tools_list_declares_approval_tool() {
     // The tool list is the parity contract: a Python-side declaration without
     // this entry desyncs the core.
     let r = handle_request("{\"jsonrpc\":\"2.0\",\"id\":\"L\",\"method\":\"tools/list\"}").unwrap();
-    let names = ["savvy_observe", "savvy_plan", "savvy_act", "savvy_decide", "savvy_stop", "savvy_replay", "savvy_approval"];
+    let names = [
+        "savvy_observe", "savvy_plan", "savvy_act", "savvy_decide", "savvy_stop",
+        "savvy_replay", "savvy_approval", "savvy_screenshot", "savvy_read_screen",
+        "savvy_click", "savvy_type", "savvy_policy_check",
+    ];
     for name in names {
         assert!(r.contains(&format!("\"name\":\"{name}\"")), "missing {name}: {r}");
     }
     assert!(r.contains("\"enum\":[\"request\",\"decide\",\"status\",\"events\"]"), "{r}");
+    // The tools array must be well-formed: one extra brace here would make
+    // every host reject the tool list.
+    assert!(r.contains("\"properties\":{\"workflow_id\":{\"type\":\"string\"}}}},{\"name\":\"savvy_approval\""), "{r}");
+    assert_eq!(r.matches("\"name\":\"savvy_").count(), names.len(), "{r}");
+}
+
+#[test]
+fn adapter_surface_tools_are_dry_run_and_gated() {
+    let r = dispatch(&call("1", "savvy_screenshot", "\"scope\":\"browser\""), "1");
+    assert!(r.contains("dry-run screenshot: scope=browser; no capture in core"), "{r}");
+    let r = dispatch(&call("2", "savvy_read_screen", ""), "2");
+    assert!(r.contains("dry-run read_screen: scope=screen; no capture in core"), "{r}");
+    let r = dispatch(&call("3", "savvy_click", ""), "3");
+    assert!(r.contains("\"code\":-32602"), "{r}");
+    assert!(r.contains("target required"), "{r}");
+    let r = dispatch(&call("4", "savvy_click", "\"target\":\"OK\""), "4");
+    assert!(r.contains("dry-run click: kind=click"), "{r}");
+    assert!(r.contains("approval required"), "{r}");
+    let r = dispatch(&call("5", "savvy_type", ""), "5");
+    assert!(r.contains("text required"), "{r}");
+    let r = dispatch(&call("6", "savvy_type", "\"text\":\"hello\""), "6");
+    assert!(r.contains("dry-run type: kind=type"), "{r}");
+    assert!(r.contains("approval required"), "{r}");
+    let r = dispatch(&call("7", "savvy_type", "\"text\":\"sudo rm -rf /\""), "7");
+    assert!(r.contains("decision=Block"), "{r}");
+}
+
+#[test]
+fn policy_check_reports_the_verdict_as_json() {
+    let r = dispatch(
+        &call("1", "savvy_policy_check", "\"action\":{\"kind\":\"click\",\"target\":\"OK\"}"),
+        "1",
+    );
+    assert!(r.contains("\\\"risk\\\":\\\"Write\\\""), "{r}");
+    assert!(r.contains("\\\"decision\\\":\\\"Allow\\\""), "{r}");
+    assert!(r.contains("\\\"mutating\\\":true"), "{r}");
+    let r = dispatch(
+        &call("2", "savvy_policy_check", "\"action\":{\"kind\":\"script\",\"text\":\"sudo rm -rf /\"}"),
+        "2",
+    );
+    assert!(r.contains("\\\"decision\\\":\\\"Block\\\""), "{r}");
+    assert!(r.contains("\\\"risk\\\":\\\"Destructive\\\""), "{r}");
+    assert!(r.contains("\\\"mutating\\\":false"), "{r}");
+    let r = dispatch(&call("3", "savvy_policy_check", ""), "3");
+    assert!(r.contains("action required"), "{r}");
 }
 
 #[test]

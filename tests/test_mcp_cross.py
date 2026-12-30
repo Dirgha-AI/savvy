@@ -25,6 +25,11 @@ TOOL_NAMES = [
     "savvy_stop",
     "savvy_replay",
     "savvy_approval",
+    "savvy_screenshot",
+    "savvy_read_screen",
+    "savvy_click",
+    "savvy_type",
+    "savvy_policy_check",
 ]
 
 # Minimal arguments that satisfy each tool's required fields.
@@ -36,6 +41,11 @@ TOOL_ARGS = {
     "savvy_stop": {},
     "savvy_replay": {"workflow_id": "wf-cross-test"},
     "savvy_approval": {"verb": "status", "approval_id": "ap-none"},
+    "savvy_screenshot": {},
+    "savvy_read_screen": {},
+    "savvy_click": {"target": "OK"},
+    "savvy_type": {"text": "hello"},
+    "savvy_policy_check": {"action": {"kind": "click", "target": "OK"}},
 }
 
 
