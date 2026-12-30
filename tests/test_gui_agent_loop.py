@@ -726,6 +726,13 @@ class TestBaselinePrompt(unittest.TestCase):
         self.assertIn("NO-OP", STATE_SYSTEM_PROMPT)
 
 
+try:
+    import PIL as _PIL  # noqa: F401
+    HAVE_PIL = True
+except Exception:  # noqa: BLE001
+    HAVE_PIL = False
+
+
 def _png(w=1280, h=800):
     import io
     from PIL import Image
@@ -781,6 +788,7 @@ class TestAblationArms(unittest.TestCase):
         self.assertEqual(desktop.executed[0].action, "click")
         self.assertEqual(result["model_calls"], 3)
 
+    @unittest.skipUnless(HAVE_PIL, "Pillow not installed")
     def test_two_pass_zoom_refines_click(self):
         png = _png()
         server = FakeServer()
@@ -806,6 +814,7 @@ class TestAblationArms(unittest.TestCase):
         self.assertEqual(result["zoom_pass2"], 1)
         self.assertEqual(gate.calls[0]["extra"]["zoom_source"], "pass2")
 
+    @unittest.skipUnless(HAVE_PIL, "Pillow not installed")
     def test_two_pass_zoom_unparseable_keeps_pass1(self):
         png = _png()
         server = FakeServer()
