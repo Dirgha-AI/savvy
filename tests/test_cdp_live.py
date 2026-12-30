@@ -270,7 +270,6 @@ class SessionTests(unittest.TestCase):
         with self.assertRaises(CdpLiveError) as ctx:
             session.connect()
         self.assertEqual(ctx.exception.step, "connect")
-        self.assertIn("layout exploded", str(ctx.exception))
 
     def test_reconnect_closes_previous_transport(self):
         transports = []

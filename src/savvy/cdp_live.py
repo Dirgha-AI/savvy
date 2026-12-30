@@ -1,17 +1,12 @@
 """Live CDP path against an already-running Chrome/Chromium, gated.
 
-``live_browser`` launches its own throwaway Chrome. This module attaches to a
-Chrome you started with ``--remote-debugging-port`` (for example your real,
-logged-in profile), so Savvy's stdlib CDP transport and ``DomDriver`` can work
-the live page: discover targets over ``/json/version`` and ``/json/list``,
-connect, snapshot the DOM, then navigate, fill, click or press with readback.
-
-Every session is gated behind ``SAVVY_LIVE=1`` unless the caller is already
-behind an opt-in live flag (``require_live=False``, used by ``savvy cdp
---live``). Fail closed: an unreachable endpoint, missing target, CDP error or
-bad payload raises :class:`CdpLiveError` naming the step. HTTP discovery is
-stdlib only (``urllib`` with proxies disabled) and the transport, opener and
-factories are injectable so tests stay hermetic.
+Attaches to a Chrome started with ``--remote-debugging-port`` (e.g. a real
+logged-in profile): discover targets over ``/json/version`` and ``/json/list``,
+connect, then snapshot/navigate/fill/click/press the page with readback.
+Requires ``SAVVY_LIVE=1`` unless behind ``--live`` (``require_live=False``).
+Fail closed: any endpoint, target, CDP or payload failure raises
+:class:`CdpLiveError` naming the step; opener and transport factory are
+injectable so tests stay hermetic.
 """
 from __future__ import annotations
 
