@@ -48,3 +48,6 @@ permission prompt sits on top of it.
 
 No environment variable or host flag weakens the gate: a host can only add a
 prompt, not skip the ticket.
+
+Verified hosts: OpenCode 1.19.6 (`opencode mcp list`) and Hermes Agent v1.1.0
+(`hermes mcp test`) both connect to `savvy mcp` and list all twelve tools.
