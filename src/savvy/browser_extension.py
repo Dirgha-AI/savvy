@@ -33,8 +33,11 @@ import time
 from collections import deque
 from typing import TYPE_CHECKING, Iterator
 
+from .browser_cdp import CdpError, CdpTransport
+
 __all__ = [
     "ExtensionBridge",
+    "ExtensionCdpTransport",
     "ExtensionCommandError",
     "ExtensionError",
     "ExtensionNotConnected",
@@ -528,3 +531,34 @@ class ExtensionBridge:
         if cause is not None:
             raise error from cause
         raise error
+
+
+class ExtensionCdpTransport(CdpTransport):
+    """``DomDriver`` transport that forwards CDP through the extension bridge.
+
+    The extension runs ``chrome.debugger.sendCommand`` on the active tab, so the
+    full CDP vocabulary ``CdpTransport`` already speaks (``snapshot``,
+    ``click``, ``fill``, ``press``, ``navigate``, a11y, screenshot) works
+    through it unchanged: only ``send_cdp`` is rerouted to the bridge.
+    """
+
+    def __init__(self, bridge: ExtensionBridge, *, timeout: float = 10.0,
+                 egress: "EgressGuard | None" = None) -> None:
+        super().__init__(timeout=timeout, egress=egress)
+        self.bridge = bridge
+
+    def send_cdp(self, method: str, params: dict | None = None) -> dict:
+        if self._closed:
+            raise CdpError(method, "transport is closed")
+        try:
+            result = self.bridge.send(method, dict(params or {}), timeout=self.timeout)
+        except ExtensionError as exc:
+            raise CdpError(method, str(exc)) from exc
+        return result if isinstance(result, dict) else {"value": result}
+
+    def close(self) -> None:
+        self._closed = True
+        try:
+            self.bridge.close()
+        except Exception:
+            pass

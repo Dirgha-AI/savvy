@@ -1,0 +1,303 @@
+"""Extension bridge live path tests: transport forwarding, CLI, socket roundtrip."""
+import base64
+import io
+import json
+import os
+import socket
+import struct
+import sys
+import threading
+import time
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from savvy import bridge_cli  # noqa: E402
+from savvy.browser_cdp import CdpError  # noqa: E402
+from savvy.browser_dom import DomDriver  # noqa: E402
+from savvy.browser_extension import (  # noqa: E402
+    ExtensionBridge, ExtensionCdpTransport, ExtensionCommandError,
+    ExtensionNotConnected,
+)
+
+GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+ELEMENTS = [
+    {"role": "textbox", "name": "Savvy name", "value": ""},
+    {"role": "button", "name": "Press Me"},
+]
+PAGE = {"url": "http://127.0.0.1:8000/fixture.html", "title": "Fixture",
+        "readyState": "complete"}
+
+
+def script_reply(method, params):
+    """Answer the CDP commands DomDriver + the status probe send."""
+    if method == "Runtime.evaluate":
+        expression = str(params.get("expression", ""))
+        if "document.readyState" in expression:
+            return {"result": {"value": dict(PAGE)}}
+        if "window.__savvy.snapshot()" in expression:
+            return {"result": {"value": [dict(item) for item in ELEMENTS]}}
+        if "window.__savvy.center(" in expression:
+            return {"result": {"value": {"x": 12, "y": 34}}}
+        if "window.__savvy.fill(" in expression:
+            return {"result": {"value": {"value": "ada"}}}
+    if method in ("Input.dispatchMouseEvent", "Input.dispatchKeyEvent"):
+        return {}
+    if method == "Page.navigate":
+        return {"frameId": "frame-1"}
+    raise ExtensionCommandError(method, "unexpected command")
+
+
+class FakeBridge:
+    """In-process stand-in for ExtensionBridge used by the CLI tests."""
+
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+        self.port = 9223
+        self.calls = []
+        self.closed = False
+        self.connected = True
+
+    def connect(self, timeout_s=0):
+        return self
+
+    def send(self, method, params=None, *, timeout=None):
+        self.calls.append((method, params))
+        return script_reply(method, params or {})
+
+    def close(self):
+        self.closed = True
+
+
+class TransportTests(unittest.TestCase):
+    def test_transport_forwards_domdriver_calls_through_bridge(self):
+        bridge = FakeBridge()
+        transport = ExtensionCdpTransport(bridge, timeout=5.0)
+        driver = DomDriver(transport)
+        elements = driver.snapshot()
+        self.assertEqual([e["name"] for e in elements], ["Savvy name", "Press Me"])
+        filled = driver.fill(elements[0]["ref"], "ada")
+        self.assertEqual(filled["value"], "ada")
+        clicked = driver.click(elements[1]["ref"])
+        self.assertEqual(clicked["ok"], True)
+        self.assertEqual(clicked["x"], 12)
+        driver.press("Enter")
+        transport.call("navigate", {"url": "https://example.test/next"})
+        methods = [method for method, _ in bridge.calls]
+        self.assertIn("Page.navigate", methods)
+        self.assertIn("Input.dispatchMouseEvent", methods)
+        self.assertIn("Input.dispatchKeyEvent", methods)
+
+    def test_transport_wraps_extension_errors_and_closes(self):
+        class FailingBridge:
+            def __init__(self):
+                self.closed = False
+
+            def send(self, method, params=None, *, timeout=None):
+                raise ExtensionCommandError(method, "no active tab")
+
+            def close(self):
+                self.closed = True
+
+        bridge = FailingBridge()
+        transport = ExtensionCdpTransport(bridge)
+        with self.assertRaises(CdpError) as ctx:
+            transport.send_cdp("Runtime.evaluate", {"expression": "1"})
+        self.assertIn("no active tab", str(ctx.exception))
+        transport.close()
+        self.assertTrue(bridge.closed)
+        with self.assertRaises(CdpError):
+            transport.send_cdp("Runtime.evaluate", {"expression": "1"})
+
+
+class CliTests(unittest.TestCase):
+    def test_dry_run_is_default(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = bridge_cli.main(["snapshot"])
+        self.assertEqual(code, 0)
+        self.assertIn("dry run", out.getvalue())
+        self.assertIn("ws://127.0.0.1:9223", out.getvalue())
+
+    def test_live_verbs(self):
+        with mock.patch.object(bridge_cli, "ExtensionBridge", FakeBridge):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = bridge_cli.main(["status", "--live", "--json"])
+            self.assertEqual(code, 0)
+            status = json.loads(out.getvalue())
+            self.assertEqual(status["title"], "Fixture")
+            self.assertTrue(status["connected"])
+
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = bridge_cli.main(["snapshot", "--live", "--json"])
+            self.assertEqual(code, 0)
+            payload = json.loads(out.getvalue())
+            self.assertEqual(payload["count"], 2)
+            self.assertEqual(payload["elements"][1]["name"], "Press Me")
+
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = bridge_cli.main(["fill", "1", "ada", "--live"])
+            self.assertEqual(code, 0)
+            self.assertIn("fill ok", out.getvalue())
+
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = bridge_cli.main(["click", "2", "--live"])
+            self.assertEqual(code, 0)
+            self.assertIn("click ok", out.getvalue())
+
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = bridge_cli.main(["navigate", "https://example.test", "--live"])
+            self.assertEqual(code, 0)
+            self.assertIn("navigated", out.getvalue())
+
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = bridge_cli.main(["press", "Enter", "--live"])
+            self.assertEqual(code, 0)
+            self.assertIn("press ok", out.getvalue())
+
+    def test_connect_failure_exits_nonzero(self):
+        class Never:
+            def __init__(self, **kwargs):
+                self.port = 9223
+
+            def connect(self, timeout_s=0):
+                raise ExtensionNotConnected("the extension did not connect")
+
+            def close(self):
+                pass
+
+        err = io.StringIO()
+        with redirect_stderr(err), mock.patch.object(bridge_cli, "ExtensionBridge", Never):
+            code = bridge_cli.main(["status", "--live"])
+        self.assertEqual(code, 1)
+        self.assertIn("bridge failed", err.getvalue())
+        self.assertIn("did not connect", err.getvalue())
+
+    def test_cli_dispatch(self):
+        from savvy import cli
+
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = cli.main(["bridge", "status"])
+        self.assertEqual(code, 0)
+        self.assertIn("bridge status", out.getvalue())
+
+
+# -- real loopback socket roundtrip -----------------------------------------
+
+def _recv_exact(conn, count):
+    data = b""
+    while len(data) < count:
+        chunk = conn.recv(count - len(data))
+        if not chunk:
+            raise ConnectionError("closed")
+        data += chunk
+    return data
+
+
+def _read_frame(conn):
+    header = _recv_exact(conn, 2)
+    opcode = header[0] & 0x0F
+    masked = bool(header[1] & 0x80)
+    length = header[1] & 0x7F
+    if length == 126:
+        length = struct.unpack("!H", _recv_exact(conn, 2))[0]
+    elif length == 127:
+        length = struct.unpack("!Q", _recv_exact(conn, 8))[0]
+    mask = _recv_exact(conn, 4) if masked else None
+    payload = _recv_exact(conn, length) if length else b""
+    if mask:
+        payload = bytes(byte ^ mask[i % 4] for i, byte in enumerate(payload))
+    return opcode, payload
+
+
+def _write_text(conn, payload):
+    data = payload.encode("utf-8")
+    assert len(data) < 65536
+    mask = os.urandom(4)
+    masked = bytes(byte ^ mask[i % 4] for i, byte in enumerate(data))
+    conn.sendall(bytes([0x81, 0x80 | 126]) + struct.pack("!H", len(data)) + mask + masked)
+
+
+def fake_extension(port, stop):
+    """Dial the bridge like the MV3 service worker and answer CDP commands."""
+    deadline = time.time() + 10
+    conn = None
+    while time.time() < deadline:
+        try:
+            conn = socket.create_connection(("127.0.0.1", port), timeout=1.0)
+            break
+        except OSError:
+            time.sleep(0.02)
+    if conn is None:
+        return
+    with conn:
+        conn.settimeout(5.0)
+        key = base64.b64encode(os.urandom(16)).decode("ascii")
+        conn.sendall((f"GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+                      "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                      f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+        head = b""
+        while not head.endswith(b"\r\n\r\n"):
+            chunk = conn.recv(1)
+            if not chunk:
+                return
+            head += chunk
+        while not stop.is_set():
+            try:
+                opcode, payload = _read_frame(conn)
+            except (OSError, ConnectionError):
+                return
+            if opcode == 0x8:
+                return
+            if opcode != 0x1:
+                continue
+            message = json.loads(payload.decode("utf-8"))
+            try:
+                result = script_reply(message.get("method", ""), message.get("params") or {})
+                reply = {"id": message["id"], "result": result}
+            except ExtensionCommandError as exc:
+                reply = {"id": message["id"], "error": str(exc)}
+            _write_text(conn, json.dumps(reply))
+
+
+def _free_port():
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    return port
+
+
+class SocketRoundTripTests(unittest.TestCase):
+    def test_cli_snapshot_over_a_real_loopback_socket(self):
+        port = _free_port()
+        stop = threading.Event()
+        thread = threading.Thread(target=fake_extension, args=(port, stop), daemon=True)
+        thread.start()
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = bridge_cli.main(["snapshot", "--live", "--port", str(port),
+                                    "--wait", "5", "--json"])
+        stop.set()
+        thread.join(timeout=5)
+        self.assertEqual(code, 0)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["page_url"], PAGE["url"])
+        self.assertEqual(payload["count"], 2)
+        self.assertEqual([e["name"] for e in payload["elements"]],
+                         ["Savvy name", "Press Me"])
+
+
+if __name__ == "__main__":
+    unittest.main()
