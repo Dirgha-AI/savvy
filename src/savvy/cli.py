@@ -148,6 +148,10 @@ def main(argv: list[str] | None = None) -> int:
         from .live_gate import main as live_gate_main
 
         return live_gate_main(args[1:])
+    if args[0] == "live-browser":
+        from .live_browser import main as live_browser_main
+
+        return live_browser_main(args[1:])
     if args[0] == "desktop-seat":
         from .desktop_seat import main as desktop_seat_main
 
@@ -183,10 +187,11 @@ def main(argv: list[str] | None = None) -> int:
         print("       savvy instabox machines|get|usage|create|exec|suspend|resume|stop|start|delete|offload ...")
         print("       savvy preflight [--json]")
         print("       savvy live-gate [--live] [--out DIR] [--json]")
+        print("       savvy live-browser [--live] [--profile DIR] [--out DIR] [--json]")
         print("       savvy desktop-seat [up|down] [--live] [--id ID] [--out DIR]")
         print("       savvy evaluate-pair --pair-id ID --base ANSWER --twin ANSWER [--json]")
         return 0
-    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, schedule, run, models, parse, instabox, preflight, live-gate, desktop-seat, evaluate-pair)")
+    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, schedule, run, models, parse, instabox, preflight, live-gate, live-browser, desktop-seat, evaluate-pair)")
     return 2
 
 

@@ -296,14 +296,20 @@ def macos_steps(out_dir: Path, *, run=subprocess.run) -> list[Callable[[], Check
 
 
 def steps_for(platform: str, out_dir: Path, *, timeout: float = DEFAULT_TIMEOUT_S,
-              run=subprocess.run) -> list[Callable[[], Check]]:
+              run=subprocess.run, browser: bool = False) -> list[Callable[[], Check]]:
     if platform == "linux":
-        return LinuxDesktop(timeout=timeout).steps()
-    if platform == "windows":
-        return [preflight_step("windows"), *windows_steps(out_dir, run=run)]
-    if platform == "macos":
-        return [preflight_step("macos"), *macos_steps(out_dir, run=run)]
-    return []
+        steps = LinuxDesktop(timeout=timeout).steps()
+    elif platform == "windows":
+        steps = [preflight_step("windows"), *windows_steps(out_dir, run=run)]
+    elif platform == "macos":
+        steps = [preflight_step("macos"), *macos_steps(out_dir, run=run)]
+    else:
+        steps = []
+    if browser:
+        from .live_browser import build_steps
+
+        steps = [*steps, *build_steps(timeout=timeout)]
+    return steps
 
 
 def run_gate(platform: str, steps: list[Callable[[], Check]], *,
@@ -339,11 +345,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_S,
                         help="seconds to wait for each UI state")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
+    parser.add_argument("--browser", action="store_true",
+                        help="also run the live Chrome CDP browser checks")
     args = parser.parse_args(argv)
 
     platform = platform_name()
     out_dir = Path(args.out)
-    steps = steps_for(platform, out_dir, timeout=args.timeout)
+    steps = steps_for(platform, out_dir, timeout=args.timeout, browser=args.browser)
     if not args.live:
         print(f"live gate: {platform}: dry run (pass --live to run)")
         for step in steps:
