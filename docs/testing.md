@@ -194,3 +194,8 @@ They are not part of the default test suite.
   and caveats live in [benchmarks.md](benchmarks.md).
 - Release `doctor` logs and checksums live in the build output under `dist/` and are
   attached to releases; see [RELEASE.md](../RELEASE.md).
+
+- **Live OS display/window probes are opt-in.** `savvy.live_probe` (used by
+  `detect_topology()` and `WindowManager(topology)` defaults) refuses to run
+  unless `SAVVY_LIVE=1` is set, and its parsers accept an injected runner so
+  `tests/test_live_probe.py` stays hermetic.

@@ -42,3 +42,18 @@ live.focus("w1").status                                  # "executed" | "refused
 
 A dispatcher receives a `WindowRequest(action, window_id, bounds, display_id)`
 and returns `{"ok": True}` (or a bool); it never receives the raw window title.
+
+## Live OS window probe (`SAVVY_LIVE=1`)
+
+`WindowManager(topology)` without a lister uses the real OS window probe only
+when `SAVVY_LIVE=1` is set; otherwise construction fails closed with a clear
+`WindowError`:
+
+```bash
+SAVVY_LIVE=1 python3 -c 'from savvy.display_topology import detect_topology; from savvy.window_manager import WindowManager; print([w.to_dict() for w in WindowManager(detect_topology()).list_windows()])'
+```
+
+- Linux: parses `wmctrl -lpGx` rows (hidden/minimized geometry is skipped).
+- Windows: one PowerShell script reads process main-window rectangles through `user32` (`GetWindowRect`, `IsWindowVisible`, `GetForegroundWindow`).
+- macOS: `osascript` walks visible System Events processes/windows (position and size; needs Accessibility permission).
+- A missing tool or failed probe raises `WindowProviderError`; injected lister, dispatcher and `live_runner` remain available for tests.
