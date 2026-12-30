@@ -33,8 +33,11 @@ import time
 from collections import deque
 from typing import TYPE_CHECKING, Iterator
 
+from .browser_cdp import CdpError, CdpTransport
+
 __all__ = [
     "ExtensionBridge",
+    "ExtensionCdpTransport",
     "ExtensionCommandError",
     "ExtensionError",
     "ExtensionNotConnected",
@@ -97,7 +100,7 @@ def _read_http_head(sock: socket.socket) -> tuple[bytes, bytes]:
     return head, rest
 
 
-def _accept_handshake(sock: socket.socket) -> bytes:
+def _accept_handshake(sock: socket.socket, require_extension_origin: bool = False) -> bytes:
     """Server side: read the extension's upgrade request, answer 101."""
     head, rest = _read_http_head(sock)
     lines = head.decode("latin-1").split("\r\n")
@@ -105,6 +108,12 @@ def _accept_handshake(sock: socket.socket) -> bytes:
     if not request.startswith("GET "):
         raise ExtensionNotConnected(f"unexpected WebSocket request line {request!r}")
     headers = _headers(lines[1:])
+    if require_extension_origin:
+        origin = headers.get("origin", "")
+        if not origin.startswith("chrome-extension://"):
+            raise ExtensionNotConnected(
+                f"rejected WebSocket client: Origin {origin or '(none)'!r} "
+                "is not a Chrome extension")
     if headers.get("upgrade", "").lower() != "websocket":
         raise ExtensionNotConnected("extension did not ask to upgrade to WebSocket")
     version = headers.get("sec-websocket-version")
@@ -175,7 +184,8 @@ class ExtensionBridge:
 
     def __init__(self, host: str = "127.0.0.1", port: int = 9223,
                  request_timeout: float = 10.0, role: str = "server",
-                 egress: "EgressGuard | None" = None) -> None:
+                 egress: "EgressGuard | None" = None,
+                 require_extension_origin: bool = False) -> None:
         if not isinstance(port, int) or not 0 <= port <= 65535:
             raise ValueError(f"port must be 0-65535, got {port!r}")
         if role not in ("server", "client"):
@@ -185,6 +195,7 @@ class ExtensionBridge:
         if request_timeout <= 0:
             raise ValueError("request_timeout must be > 0")
         self.egress = egress
+        self.require_extension_origin = bool(require_extension_origin)
         self.host = host
         self.port = port
         self.request_timeout = float(request_timeout)
@@ -245,7 +256,7 @@ class ExtensionBridge:
         server.close()
         try:
             sock.settimeout(timeout_s)
-            leftover = _accept_handshake(sock)
+            leftover = _accept_handshake(sock, self.require_extension_origin)
         except (ExtensionError, OSError):
             sock.close()
             raise
@@ -528,3 +539,39 @@ class ExtensionBridge:
         if cause is not None:
             raise error from cause
         raise error
+
+
+class ExtensionCdpTransport(CdpTransport):
+    """``DomDriver`` transport that forwards CDP through the extension bridge.
+
+    The extension runs ``chrome.debugger.sendCommand`` on the active tab, so the
+    full CDP vocabulary ``CdpTransport`` already speaks (``snapshot``,
+    ``click``, ``fill``, ``press``, ``navigate``, a11y, screenshot) works
+    through it unchanged: only ``send_cdp`` is rerouted to the bridge.
+    """
+
+    def __init__(self, bridge: ExtensionBridge, *, timeout: float = 10.0,
+                 egress: "EgressGuard | None" = None) -> None:
+        super().__init__(timeout=timeout, egress=egress)
+        self.bridge = bridge
+
+    def send_cdp(self, method: str, params: dict | None = None) -> dict:
+        if self._closed:
+            raise CdpError(method, "transport is closed")
+        data = dict(params or {})
+        if self.egress is not None:
+            url = data.get("url")
+            if isinstance(url, str) and url.strip():
+                self.egress.enforce(url.strip())
+        try:
+            result = self.bridge.send(method, data, timeout=self.timeout)
+        except ExtensionError as exc:
+            raise CdpError(method, str(exc)) from exc
+        return result if isinstance(result, dict) else {"value": result}
+
+    def close(self) -> None:
+        self._closed = True
+        try:
+            self.bridge.close()
+        except Exception:
+            pass
