@@ -16,6 +16,14 @@ Endpoints (also available under ``/v1/task/...``)::
     POST /task/action         POST /task/approval
     POST /task/request-input  GET  /task/events/stream  (SSE)
 
+Operator view (mounted :class:`~savvy.operator_view.OperatorView`)::
+
+    GET  /task/operator/status     GET  /task/operator/events
+    GET  /task/operator/stream     (SSE ``operator.frame``)
+    POST /task/operator/frame      POST /task/operator/acquire
+    POST /task/operator/heartbeat  POST /task/operator/release
+    POST /task/operator/inject     (gate + ApprovalAuthority-checked)
+
 Request bodies are JSON objects bounded by ``MAX_REQUEST_BYTES``; no shell,
 subprocess or arbitrary file read exists anywhere in this module. Errors are
 JSON ``{"error": ..., "code": ...}`` with a stable machine code. Unsupported
@@ -38,6 +46,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Mapping
 
+from .gate import GateDecision, classify
+from .operator_view import (
+    DEFAULT_TTL_S,
+    CursorExpired,
+    OperatorError,
+    OperatorView,
+    parse_action,
+)
 from .task_service import TaskError, TaskService
 
 MAX_REQUEST_BYTES = 64 * 1024
@@ -220,6 +236,15 @@ _OUTCOME_HTTP = {
     "error": 500,
 }
 
+_OPERATOR_HTTP = {
+    "frame_capture_failed": 501,
+    "cursor_expired": 410,
+    "takeover_required": 409,
+    "takeover_conflict": 409,
+    "lease_expired": 409,
+    "takeover_denied": 403,
+}
+
 
 class TaskRequestHandler(BaseHTTPRequestHandler):
     server_version = "SavvyTask/1"
@@ -328,6 +353,22 @@ class TaskRequestHandler(BaseHTTPRequestHandler):
             raise _BadRequest(400, "invalid_request", f"{name} must be an integer") from None
         return parsed
 
+    def _bool_flag(self, value: Any, name: str) -> bool:
+        if value is None or value == "":
+            return False
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            lowered = value.strip().lower()
+            if lowered in ("1", "true", "yes", "on"):
+                return True
+            if lowered in ("0", "false", "no", "off"):
+                return False
+        raise _BadRequest(400, "invalid_request", f"{name} must be a boolean")
+
+    def _operator(self) -> OperatorView:
+        return self.server.operator_view  # type: ignore[attr-defined]
+
     # -- verbs --------------------------------------------------------------
     def do_GET(self) -> None:  # noqa: N802
         self._dispatch("GET")
@@ -363,6 +404,9 @@ class TaskRequestHandler(BaseHTTPRequestHandler):
                             {"Allow": "GET, POST"})
         except _BadRequest as exc:
             self._error(exc.status, exc.code, str(exc))
+        except OperatorError as exc:
+            code = getattr(exc, "code", "operator_error")
+            self._error(_OPERATOR_HTTP.get(code, 400), code, str(exc))
         except TaskError as exc:
             status = int(getattr(exc, "http_status", 400) or 400)
             self._error(status, getattr(exc, "code", "task_error"), str(exc))
@@ -389,9 +433,34 @@ class TaskRequestHandler(BaseHTTPRequestHandler):
             task_id = self._param({}, query, "task_id")
             self._json(200, service.screenshots(task_id))
             return
+        if path == "/task/operator/status":
+            self._json(200, self._operator().status())
+            return
+        if path == "/task/operator/events":
+            after = self._optional_int(self._param({}, query, "after"), "after")
+            limit = self._optional_int(self._param({}, query, "limit"), "limit")
+            include = self._bool_flag(
+                self._param({}, query, "include_bytes"), "include_bytes")
+            view = self._operator()
+            kwargs: dict[str, Any] = {"include_bytes": include}
+            if after is not None:
+                kwargs["after"] = after
+            if limit is not None:
+                kwargs["limit"] = limit
+            self._json(200, {
+                "events": view.events(**kwargs),
+                "latest_seq": view.latest_seq,
+            })
+            return
+        if path == "/task/operator/stream":
+            self._stream_operator(query)
+            return
         if path in ("/task/start", "/task/pause", "/task/resume", "/task/stop",
                     "/task/inject", "/task/respond", "/task/action",
-                    "/task/approval", "/task/request-input"):
+                    "/task/approval", "/task/request-input",
+                    "/task/operator/frame", "/task/operator/acquire",
+                    "/task/operator/heartbeat", "/task/operator/release",
+                    "/task/operator/inject"):
             self._error(405, "method_not_allowed",
                         "use POST for this endpoint", {"Allow": "POST"})
             return
@@ -513,6 +582,68 @@ class TaskRequestHandler(BaseHTTPRequestHandler):
                 source=source,
             ))
             return
+        if path.startswith("/task/operator/"):
+            self._route_operator_post(path, body, query)
+            return
+        self._error(404, "not_found", "not found")
+
+    def _route_operator_post(self, path: str, body: Mapping[str, Any],
+                             query: Mapping[str, list[str]]) -> None:
+        service: TaskService = self.server.service  # type: ignore[attr-defined]
+        view = self._operator()
+        if path == "/task/operator/frame":
+            width = self._optional_int(self._param(body, query, "width"), "width")
+            height = self._optional_int(self._param(body, query, "height"), "height")
+            record = view.grab(960 if width is None else width,
+                               540 if height is None else height)
+            self._json(200, {"frame": record.to_event(), "latest_seq": view.latest_seq})
+            return
+        if path == "/task/operator/acquire":
+            operator = body.get("operator")
+            if not isinstance(operator, str) or not operator.strip():
+                raise _BadRequest(400, "invalid_request", "operator is required")
+            ttl_s = self._optional_int(body.get("ttl_s"), "ttl_s")
+            lease = view.acquire(operator, DEFAULT_TTL_S if ttl_s is None else ttl_s)
+            self._json(200, {"lease_id": lease.lease_id, "status": view.status()})
+            return
+        if path == "/task/operator/heartbeat":
+            lease_id = self._required_str(body, query, "lease_id")
+            extend_s = self._optional_int(body.get("extend_s"), "extend_s")
+            view.heartbeat(lease_id, extend_s=extend_s)
+            self._json(200, view.status())
+            return
+        if path == "/task/operator/release":
+            lease_id = self._required_str(body, query, "lease_id")
+            view.release(lease_id)
+            self._json(200, view.status())
+            return
+        if path == "/task/operator/inject":
+            lease_id = self._required_str(body, query, "lease_id")
+            if isinstance(body.get("action"), Mapping):
+                action_payload: Any = body["action"]
+            else:
+                action_payload = {
+                    key: body[key] for key in ("kind", "text", "target")
+                    if key in body
+                }
+            action = parse_action(action_payload)
+            approval_id = body.get("approval_id")
+            if approval_id is not None and (
+                    not isinstance(approval_id, str) or not approval_id.strip()):
+                raise _BadRequest(400, "invalid_request",
+                                  "approval_id must be a non-empty string")
+            _risk, decision, _reason = classify(action)
+            if decision is GateDecision.CONFIRM and approval_id:
+                # Validate the lease before burning a single-use approval.
+                view.heartbeat(lease_id)
+                denial = service.consume_approval(action, approval_id)
+                if denial:
+                    self._error(403, "approval_denied",
+                                f"approval rejected: {denial}")
+                    return
+            plan = view.inject(lease_id, action, approval_id=approval_id)
+            self._json(200, plan.to_dict())
+            return
         self._error(404, "not_found", "not found")
 
     # -- SSE ----------------------------------------------------------------
@@ -576,6 +707,68 @@ class TaskRequestHandler(BaseHTTPRequestHandler):
                     return
                 last_heartbeat = time.monotonic()
 
+    def _stream_operator(self, query: Mapping[str, list[str]]) -> None:
+        view = self._operator()
+        after_value = self._param({}, query, "after")
+        if after_value is None:
+            after_value = self.headers.get("Last-Event-ID")
+        after = self._optional_int(after_value, "after")
+        if after is None:
+            after = -1
+        if after < -1:
+            raise _BadRequest(400, "invalid_request", "after must be >= -1")
+        include = self._bool_flag(
+            self._param({}, query, "include_bytes"), "include_bytes")
+        # Validate the cursor before headers so errors stay JSON.
+        try:
+            view.events(after=after, limit=0, include_bytes=include)
+        except CursorExpired as exc:
+            raise _BadRequest(410, "cursor_expired", str(exc)) from None
+
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        try:
+            self.wfile.flush()
+        except OSError:
+            return
+        last = after
+        last_heartbeat = time.monotonic()
+        stopping = self.server.stopping  # type: ignore[attr-defined]
+        while not stopping.is_set():
+            try:
+                events = view.events(after=last, limit=50, include_bytes=include)
+            except CursorExpired:
+                return
+            if not events:
+                if time.monotonic() - last_heartbeat >= 15.0:
+                    try:
+                        self.wfile.write(b": keepalive\n\n")
+                        self.wfile.flush()
+                    except OSError:
+                        return
+                    last_heartbeat = time.monotonic()
+                else:
+                    time.sleep(0.1)
+                continue
+            for event in events:
+                payload = json.dumps(event, sort_keys=True, ensure_ascii=True)
+                chunk = (
+                    f"id: {int(event['seq'])}\n"
+                    f"event: operator.frame\n"
+                    f"data: {payload}\n\n"
+                )
+                try:
+                    self.wfile.write(chunk.encode("utf-8"))
+                    self.wfile.flush()
+                except OSError:
+                    return
+                last = int(event["seq"])
+            last_heartbeat = time.monotonic()
+
 
 class TaskHTTPServer(ThreadingHTTPServer):
     """Loopback-only threaded HTTP server carrying a :class:`TaskService`."""
@@ -584,9 +777,13 @@ class TaskHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
 
     def __init__(self, address: tuple[str, int], service: TaskService,
-                 auth: TokenAuth) -> None:
+                 auth: TokenAuth, operator_view: OperatorView | None = None) -> None:
         self.service = service
         self.auth = auth
+        self.operator_view = (
+            operator_view if operator_view is not None
+            else OperatorView(receipts=service.receipts)
+        )
         self.stopping = threading.Event()
         super().__init__(address, TaskRequestHandler)
 
@@ -595,9 +792,12 @@ class TaskServer:
     """Start/stop the authenticated loopback task HTTP API."""
 
     def __init__(self, service: TaskService, token_file: str | Path,
-                 host: str = "127.0.0.1", port: int = 0) -> None:
+                 host: str = "127.0.0.1", port: int = 0,
+                 operator_view: OperatorView | None = None) -> None:
         if not isinstance(service, TaskService):
             raise TypeError("service must be a TaskService")
+        if operator_view is not None and not isinstance(operator_view, OperatorView):
+            raise TypeError("operator_view must be an OperatorView")
         self.service = service
         self.host = validate_listen_host(host)
         self.port = int(port)
@@ -605,6 +805,10 @@ class TaskServer:
             raise ValueError(f"invalid port {port!r}")
         self.auth = TokenAuth(token_file)
         self.token_file = Path(token_file)
+        self.operator_view = (
+            operator_view if operator_view is not None
+            else OperatorView(receipts=service.receipts)
+        )
         self._httpd: TaskHTTPServer | None = None
         self._thread: threading.Thread | None = None
 
@@ -620,7 +824,7 @@ class TaskServer:
         if self._httpd is not None:
             return self
         self._httpd = TaskHTTPServer(
-            (self.host, self.port), self.service, self.auth
+            (self.host, self.port), self.service, self.auth, self.operator_view
         )
         self.port = int(self._httpd.server_address[1])
         self._thread = threading.Thread(
@@ -819,3 +1023,44 @@ class TaskHttpClient:
         if task_id is not None:
             body["task_id"] = task_id
         return self._request("POST", "/task/approval", body=body)
+
+    # -- operator view -------------------------------------------------------
+    def operator_status(self) -> dict[str, Any]:
+        return self._request("GET", "/task/operator/status")
+
+    def operator_events(self, *, after: int | None = None,
+                        limit: int | None = None,
+                        include_bytes: bool = False) -> dict[str, Any]:
+        query: dict[str, Any] = {"after": after, "limit": limit}
+        if include_bytes:
+            query["include_bytes"] = 1
+        return self._request("GET", "/task/operator/events", query=query)
+
+    def operator_frame(self, width: int = 960, height: int = 540) -> dict[str, Any]:
+        return self._request("POST", "/task/operator/frame",
+                             body={"width": width, "height": height})
+
+    def operator_acquire(self, operator: str, *,
+                         ttl_s: int | None = None) -> dict[str, Any]:
+        body: dict[str, Any] = {"operator": operator}
+        if ttl_s is not None:
+            body["ttl_s"] = ttl_s
+        return self._request("POST", "/task/operator/acquire", body=body)
+
+    def operator_heartbeat(self, lease_id: str, *,
+                           extend_s: int | None = None) -> dict[str, Any]:
+        body: dict[str, Any] = {"lease_id": lease_id}
+        if extend_s is not None:
+            body["extend_s"] = extend_s
+        return self._request("POST", "/task/operator/heartbeat", body=body)
+
+    def operator_release(self, lease_id: str) -> dict[str, Any]:
+        return self._request("POST", "/task/operator/release",
+                             body={"lease_id": lease_id})
+
+    def operator_inject(self, lease_id: str, action: Mapping[str, Any], *,
+                        approval_id: str | None = None) -> dict[str, Any]:
+        body: dict[str, Any] = {"lease_id": lease_id, "action": dict(action)}
+        if approval_id is not None:
+            body["approval_id"] = approval_id
+        return self._request("POST", "/task/operator/inject", body=body)

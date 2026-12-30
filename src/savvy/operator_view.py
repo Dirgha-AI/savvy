@@ -73,6 +73,23 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:16]
 
 
+def parse_action(action: Action | Mapping[str, Any]) -> Action:
+    """Validate an operator action (an ``Action`` or ``{kind, text, target}``)."""
+    if isinstance(action, Action):
+        return action
+    if not isinstance(action, Mapping):
+        raise OperatorError("action must be an Action or an object")
+    unknown = set(action) - {"kind", "text", "target"}
+    if unknown:
+        raise OperatorError(f"action has unknown fields: {sorted(unknown)}")
+    kind, text, target = action.get("kind"), action.get("text", ""), action.get("target", "")
+    if not isinstance(kind, str) or not isinstance(text, str) or not isinstance(target, str):
+        raise OperatorError("action kind, text and target must be strings")
+    if not kind.strip():
+        raise OperatorError("action kind must be a non-empty string")
+    return Action(kind=kind.strip(), text=text, target=target)
+
+
 @dataclass(frozen=True)
 class FrameRecord:
     seq: int
@@ -338,17 +355,7 @@ class OperatorView:
 
     @staticmethod
     def _parse_action(action: Action | Mapping[str, Any]) -> Action:
-        if isinstance(action, Action):
-            return action
-        if not isinstance(action, Mapping):
-            raise OperatorError("action must be an Action or an object")
-        unknown = set(action) - {"kind", "text", "target"}
-        if unknown:
-            raise OperatorError(f"action has unknown fields: {sorted(unknown)}")
-        kind, text, target = action.get("kind"), action.get("text", ""), action.get("target", "")
-        if not isinstance(kind, str) or not isinstance(text, str) or not isinstance(target, str):
-            raise OperatorError("action kind, text and target must be strings")
-        return Action(kind=kind.strip(), text=text, target=target)
+        return parse_action(action)
 
     def _dispatch(self, action: Action) -> tuple[str, str]:
         assert self.dispatcher is not None
