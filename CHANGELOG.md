@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **TOTP one-time code provider (`savvy.totp`).** RFC 6238 / RFC 4226 codes from base32 secrets (SHA-1/256/512, 6-8 digits, 30 s period), constant-time `verify` with +/- skew, redacted `OneTimeCode` repr, and `{{totp:handle}}` placeholder resolution at the dispatch boundary mirroring the static vault syntax. Docs: `docs/totp.md`. Tests: `tests/test_totp.py`.
 - **InstaBox offload integration (`savvy.instabox`, `savvy instabox`, `sandbox/instabox` plug).** Clean-room client for the InstaBox REST API (`https://api.instabox.sh`, `X-API-Key` auth): list/get/create machines, run a command (`cmd` or `argv`), suspend/resume/stop/start, delete (`X-Confirm-Delete`), usage, operations. Injectable transport (`UrllibInstaboxTransport`, redirects refused so the key never leaves the origin, per-request read deadline for long execs), typed fail-closed errors, gate-first `InstaboxPlug` (dry-run default, approval for mutating operations, command classified by the gate, non-2xx never reported as executed, bounded `wait_ready`, hash-only receipts) and `savvy instabox machines|get|usage|create|exec|suspend|resume|stop|start|delete|offload` CLI (`offload` uses the create `machineId`, starts/resumes and waits for `running` before exec). Docs: `docs/instabox.md`. Tests: `tests/test_instabox.py`.
 - **Precondition and state checks in the native loop** (`savvy.preconditions`,
   `PreconditionChecker`): `empty_type`, `disabled_target`, `type_without_focus`,
