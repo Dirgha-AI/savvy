@@ -19,7 +19,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import re
 import subprocess
 import sys
@@ -84,12 +83,6 @@ class SeatReport:
                 "stages": [stage.to_dict() for stage in self.stages]}
 
 
-def _uid_pair() -> str:
-    uid = os.getuid() if hasattr(os, "getuid") else 1000
-    gid = os.getgid() if hasattr(os, "getgid") else 1000
-    return f"{uid}:{gid}"
-
-
 def seat_spec(seat_id: str | None = None, *, image: str = DEFAULT_IMAGE,
               out: str = "", dockerfile: str = DEFAULT_DOCKERFILE) -> SeatSpec:
     """Validated spec: ids and image tags are argv tokens, never shell text."""
@@ -110,7 +103,7 @@ def plan(spec: SeatSpec, *, root: Path | None = None) -> list[Stage]:
                         "--file", str(base / spec.dockerfile), str(base))),
         Stage("create", ("docker", "create", "--name", spec.name, "--network", "none",
                          "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-                         "--user", _uid_pair(), "--cpus", "2", "--memory", "2g",
+                         "--cpus", "2", "--memory", "2g",
                          "--volume", f"{out_dir}:/out", spec.image,
                          "bash", "scripts/linux_live_gate.sh", "/out")),
         Stage("run", ("docker", "start", "--attach", spec.name)),
@@ -215,6 +208,7 @@ def main(argv: list[str] | None = None) -> int:
 
     out_dir = Path(spec.out)
     out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir.chmod(0o777)  # the unprivileged container writes evidence here
     receipts_path = Path(args.receipts) if args.receipts else out_dir / "seat-receipts.jsonl"
     report = run_lifecycle(spec, runner=_docker, receipts_path=receipts_path)
     (out_dir / "seat.json").write_text(json.dumps(report.to_dict()) + "\n", encoding="utf-8")

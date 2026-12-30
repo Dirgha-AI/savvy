@@ -52,8 +52,9 @@ class PlanTests(unittest.TestCase):
             create = stages[1].argv
             self.assertEqual(create[:4], ("docker", "create", "--name", "savvy-seat-alpha"))
             for flag in ("--network", "none", "--cap-drop", "ALL",
-                         "--security-opt", "no-new-privileges", "--user"):
+                         "--security-opt", "no-new-privileges"):
                 self.assertIn(flag, create)
+            self.assertNotIn("--user", create)
             self.assertIn(b"none", b" ".join(arg.encode() for arg in create))
             self.assertIn("scripts/linux_live_gate.sh", create)
             self.assertTrue(all(isinstance(arg, str) for stage in stages
