@@ -1,24 +1,10 @@
 """Signed audit bundle export, SIEM records and opt-in metrics from receipt logs.
 
-Savvy's receipt log is a hash-chained JSONL file (``savvy.receipts``). This
-module turns a verified log into three audit/enterprise outputs without adding
-a dependency and without touching the receipt contract:
-
-* **Signed audit bundle** — the records, their count, chain head, per-kind
-  counts and a digest of the record list, signed with the same Ed25519 key
-  discipline as receipt v1 (domain-separated canonical JCS preimage,
-  ``ed25519:<sha256(pub)>`` key id). ``verify_bundle`` is offline and
-  fail-closed: a broken chain, a mismatched digest or a missing/incorrect
-  signature is rejected.
-* **SIEM export** — one JSON event per receipt (ECS-shaped keys, plus the
-  original payload and chain hashes) or CEF lines for a collector that takes
-  the common event format.
-* **Opt-in metrics** — Prometheus text exposition (totals, per-kind counters,
-  chain-verified gauge) and a JSON snapshot. Nothing is emitted unless the
-  caller asks for it; no network call is made.
-
-Every export first verifies the source chain and fails closed if it does not
-verify, so a tampered log is never shipped to a SIEM.
+Turns a verified hash-chained receipt log (``savvy.receipts``) into a signed
+``savvy.audit.bundle.v1`` bundle (Ed25519, domain-separated canonical JCS
+preimage, ``ed25519:<sha256(pub)>`` key id), ECS-shaped or CEF SIEM records,
+and opt-in Prometheus/JSON metrics. Every export verifies the source chain
+first and fails closed; no network call is made.
 """
 from __future__ import annotations
 
@@ -40,6 +26,7 @@ BUNDLE_DOMAIN = b"savvy-audit-bundle-v1\x00"
 SIGNATURE_ALG = "Ed25519"
 _KIND_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")
 _CEF_RE = re.compile(r"[\\|=\r\n]")
+_CEF_REPL = {"\\": "\\\\", "|": "\\|", "=": "\\=", "\r": "\\r", "\n": "\\n"}
 
 __all__ = [
     "AuditExportError", "SCHEMA", "load_records", "verify_records",
@@ -98,17 +85,10 @@ def verify_records(records: Iterable[dict]) -> tuple[bool, str]:
         if rec["prev"] != prev:
             return False, f"prev mismatch at seq {expected}"
         body = {k: rec[k] for k in ("seq", "prev", "kind", "payload")}
-        line = json.dumps(rec, sort_keys=True)
         ok = any(hashlib.sha256(raw).hexdigest() == rec["hash"] for raw in (
             json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode(),
             json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(),
         ))
-        if not ok:
-            marker = '"payload":'
-            start, end = line.find(marker), line.rfind(',"hash":')
-            if start >= 0 and end > start + len(marker):
-                legacy = f'{rec["seq"]}|{rec["prev"]}|{rec["kind"]}|{line[start + len(marker):end]}'
-                ok = hashlib.sha256(legacy.encode()).hexdigest() == rec["hash"]
         if not ok:
             return False, f"hash mismatch at seq {expected}"
         prev, expected = rec["hash"], expected + 1
@@ -179,6 +159,9 @@ def verify_bundle(bundle: object, public_key: bytes | str | None = None) -> tupl
             return False, f"missing field {key}"
     if bundle["schema"] != SCHEMA:
         return False, f"unsupported bundle schema {bundle['schema']!r}"
+    extra = set(bundle) - set(required) - {"signature"}
+    if extra:
+        return False, f"unexpected bundle field {sorted(extra)[0]!r}"
     records = bundle["records"]
     if not isinstance(records, list):
         return False, "records is not a list"
@@ -193,6 +176,11 @@ def verify_bundle(bundle: object, public_key: bytes | str | None = None) -> tupl
     digest = hashlib.sha256(canonical_jcs(records)).hexdigest()
     if bundle["record_digest"] != digest:
         return False, "record digest mismatch"
+    kinds: dict[str, int] = {}
+    for rec in records:
+        kinds[rec["kind"]] = kinds.get(rec["kind"], 0) + 1
+    if bundle["kinds"] != kinds:
+        return False, "kinds mismatch"
     signature = bundle.get("signature")
     if signature is None:
         return True, f"bundle ok ({len(records)} records, unsigned)"
@@ -242,14 +230,30 @@ def _safe_kind(kind: object) -> str:
     return text if _KIND_RE.match(text) else "other"
 
 
+def _forbidden_key(node: object) -> str | None:
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if any(bad in str(key).lower() for bad in _FORBIDDEN_KEYS):
+                return str(key)
+            hit = _forbidden_key(value)
+            if hit:
+                return hit
+    elif isinstance(node, list):
+        for item in node:
+            hit = _forbidden_key(item)
+            if hit:
+                return hit
+    return None
+
+
 def siem_events(records: Iterable[dict], *, timestamp: str | None = None) -> list[dict]:
     """One ECS-shaped event per receipt, with the payload and chain hashes kept."""
     when = timestamp or _now()
     events: list[dict] = []
     for rec in records:
-        for key in rec["payload"]:
-            if any(bad in str(key).lower() for bad in _FORBIDDEN_KEYS):
-                raise AuditExportError(f"forbidden payload key {key!r}", "audit_source_invalid")
+        hit = _forbidden_key(rec["payload"])
+        if hit:
+            raise AuditExportError(f"forbidden payload key {hit!r}", "audit_source_invalid")
         kind = _safe_kind(rec["kind"])
         events.append({
             "@timestamp": when,
@@ -266,13 +270,16 @@ def siem_jsonl(records: Iterable[dict], *, timestamp: str | None = None) -> str:
 
 
 def _cef_escape(value: object) -> str:
-    return _CEF_RE.sub(lambda m: "\\" + m.group(0), str(value))
+    return _CEF_RE.sub(lambda m: _CEF_REPL[m.group(0)], str(value))
 
 
 def siem_cef(records: Iterable[dict]) -> str:
     """SIEM export as Common Event Format lines (ArcSight/CNA)."""
     lines: list[str] = []
     for rec in records:
+        hit = _forbidden_key(rec["payload"])
+        if hit:
+            raise AuditExportError(f"forbidden payload key {hit!r}", "audit_source_invalid")
         kind = _safe_kind(rec["kind"])
         payload = json.dumps(rec["payload"], sort_keys=True, separators=(",", ":"))
         extension = (f"seq={rec['seq']} hash={rec['hash']} prev={rec['prev']} "
@@ -287,7 +294,9 @@ def metrics_snapshot(records: Iterable[dict]) -> dict:
     ok, _message = verify_records(rows)
     kinds: dict[str, int] = {}
     for rec in rows:
-        kind = _safe_kind(rec["kind"])
+        if not isinstance(rec, dict):
+            continue
+        kind = _safe_kind(rec.get("kind"))
         kinds[kind] = kinds.get(kind, 0) + 1
     return {"receipts_total": len(rows), "by_kind": dict(sorted(kinds.items())),
             "chain_ok": 1 if ok else 0}

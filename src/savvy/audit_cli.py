@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .audit_export import (
     AuditExportError, build_bundle, load_records, metrics_snapshot, prometheus_text,
-    siem_cef, siem_jsonl, signer_from_seed, verify_bundle, write_bundle,
+    siem_cef, siem_jsonl, signer_from_seed, verify_bundle, verify_records, write_bundle,
 )
 
 DEFAULT_KEY_ENV = "SAVVY_AUDIT_SIGNING_KEY"
@@ -29,15 +29,30 @@ def _seed(env_name: str) -> bytes | None:
     return seed
 
 
+def _write(path: str, text: str) -> None:
+    try:
+        Path(path).write_text(text, encoding="utf-8")
+    except OSError as exc:
+        raise AuditExportError(f"cannot write {path}: {exc}", "audit_write_failed") from exc
+
+
 def _cmd_export(args) -> int:
     records = load_records(args.receipts)
+    ok, message = verify_records(records)
+    if not ok:
+        raise AuditExportError(f"receipt chain does not verify: {message}",
+                               "audit_chain_invalid")
     fmt = args.format
     if fmt == "bundle":
         seed = _seed(args.key_env)
         signer = signer_from_seed(seed) if seed is not None else None
         bundle = build_bundle(args.receipts, generated_at=args.generated_at, signer=signer)
         if args.out:
-            write_bundle(bundle, args.out)
+            try:
+                write_bundle(bundle, args.out)
+            except OSError as exc:
+                raise AuditExportError(f"cannot write {args.out}: {exc}",
+                                       "audit_write_failed") from exc
             payload = {"ok": True, "written": str(args.out), "count": bundle["count"],
                        "signed": "signature" in bundle, "head": bundle["head"]}
         else:
@@ -45,12 +60,12 @@ def _cmd_export(args) -> int:
     elif fmt == "jsonl":
         payload = siem_jsonl(records, timestamp=args.generated_at)
         if args.out:
-            Path(args.out).write_text(payload, encoding="utf-8")
+            _write(args.out, payload)
             payload = {"ok": True, "written": str(args.out), "count": len(records)}
     elif fmt == "cef":
         payload = siem_cef(records)
         if args.out:
-            Path(args.out).write_text(payload, encoding="utf-8")
+            _write(args.out, payload)
             payload = {"ok": True, "written": str(args.out), "count": len(records)}
     else:
         raise AuditExportError(f"unknown export format {fmt!r}", "audit_format_invalid")

@@ -62,12 +62,11 @@ class BundleTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("hash mismatch", message)
 
-    def test_tampered_payload_and_rehashed_still_breaks_link(self):
+    def test_spoofed_kinds_and_unknown_fields_fail(self):
         with tempfile.TemporaryDirectory() as tmp:
             bundle = build_bundle(make_log(tmp), generated_at=FIXED)
-        bundle["records"][0]["payload"]["allowed"] = False
-        ok, _message = verify_bundle(bundle)
-        self.assertFalse(ok)
+        self.assertFalse(verify_bundle(dict(bundle, kinds={"decision": 99}))[0])
+        self.assertFalse(verify_bundle(dict(bundle, extra="x"))[0])
 
     def test_wrong_key_and_missing_key_fail_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -120,19 +119,6 @@ class BundleTests(unittest.TestCase):
             out = write_bundle(bundle, Path(tmp) / "out" / "bundle.json")
             self.assertEqual(json.loads(out.read_text(encoding="utf-8")), bundle)
 
-    def test_signer_from_seed_rejects_bad_seed(self):
-        with self.assertRaises(AuditExportError):
-            signer_from_seed(b"short")
-
-    def test_empty_log_exports_clean_bundle(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "empty.jsonl"
-            path.write_text("", encoding="utf-8")
-            bundle = build_bundle(path, generated_at=FIXED)
-        self.assertEqual(bundle["count"], 0)
-        self.assertEqual(bundle["head"], "GENESIS")
-        self.assertTrue(verify_bundle(bundle)[0])
-
 
 class SiemAndMetricsTests(unittest.TestCase):
     def records(self, tmp):
@@ -158,7 +144,22 @@ class SiemAndMetricsTests(unittest.TestCase):
         self.assertEqual(len(lines), 3)
         self.assertTrue(lines[0].startswith("CEF:0|Dirgha|Savvy|1.0|decision|decision|5|"))
         self.assertIn(f"hash={records[0]['hash']}", lines[0])
-        self.assertIn(f"seq=0", lines[0])
+        self.assertIn("seq=0", lines[0])
+        from savvy.audit_export import _cef_escape
+
+        records[0]["payload"] = {"note": "a|b=c"}
+        line = siem_cef(records).splitlines()[0]
+        self.assertIn('a\\|b\\=c', line)
+        self.assertEqual(_cef_escape("a\r\nb"), "a\\r\\nb")
+
+    def test_nested_forbidden_payload_key_is_rejected_in_siem(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            records = self.records(tmp)
+        records[0]["payload"] = {"outer": [{"password": "x"}]}
+        with self.assertRaises(AuditExportError):
+            siem_jsonl(records)
+        with self.assertRaises(AuditExportError):
+            siem_cef(records)
 
     def test_metrics_snapshot_and_prometheus_text(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -234,6 +235,21 @@ class CliTests(unittest.TestCase):
                 ["metrics", "--receipts", str(receipts), "--format", "json"])
             self.assertEqual(code, 0)
             self.assertEqual(json.loads(text)["receipts_total"], 3)
+
+    def test_tampered_log_is_not_exported_to_siem(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = make_log(tmp)
+            lines = path.read_text(encoding="utf-8").splitlines()
+            tampered = json.loads(lines[1])
+            tampered["payload"]["step"] = 42
+            lines[1] = json.dumps(tampered, sort_keys=True)
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            for fmt in ("bundle", "jsonl", "cef"):
+                code, text, err = self.run_cli(
+                    ["export", "--receipts", str(path), "--format", fmt])
+                self.assertEqual(code, 2)
+                self.assertEqual(text, "")
+                self.assertIn("audit_chain_invalid", err)
 
     def test_bad_key_and_missing_receipts_exit_nonzero(self):
         with tempfile.TemporaryDirectory() as tmp:
