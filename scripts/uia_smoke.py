@@ -1,24 +1,11 @@
 #!/usr/bin/env python
 """Windows UIA smoke: one UI Automation dump through the driver, offline or live.
 
-Offline (any OS, no Windows desktop needed):
+    python scripts/uia_smoke.py --dump-file dump.json [--limit 10]   (any OS)
+    python scripts/uia_smoke.py --live [--save dump.json]            (Windows)
 
-    python scripts/uia_smoke.py --dump-file dump.json [--limit 10]
-
-Live (Windows with an interactive desktop):
-
-    python scripts/uia_smoke.py --live [--save dump.json] [--limit 10]
-                                [--depth 6] [--timeout 30] [--print-script]
-
-Offline mode reads a saved JSON dump, parses it with
-``savvy.drivers.uia.parse_dump`` and prints the summary and the first N
-elements. Live mode runs the driver's PowerShell walker
-(``System.Windows.Automation``) against the desktop, optionally saves the raw
-dump, and prints the same summary.
-
-Exit codes: 0 when the dump parsed (offline) or parsed with at least one
-element (live); 1 when the file was unreadable or malformed, or the live dump
-produced no elements; 2 when ``--live`` is used off Windows.
+Exit 0 when parsed (live: with at least one element); 1 unreadable/malformed
+or empty live dump; 2 when --live is used off Windows.
 """
 from __future__ import annotations
 
@@ -33,11 +20,11 @@ if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
 from savvy.drivers.uia import (  # noqa: E402
-    MAX_ELEMENTS, _PS_SCRIPT, dump_text, parse_dump,
+    MAX_ELEMENTS, _PS_SCRIPT, _extract_json, dump_text, parse_dump,
 )
 
 DEFAULT_LIMIT = 10
-DEFAULT_DEPTH = 6
+DEFAULT_DEPTH = 4
 DEFAULT_TIMEOUT = 30
 
 
@@ -49,11 +36,6 @@ def format_report(elements: list[dict], limit: int = DEFAULT_LIMIT) -> str:
             f"#{element['ref']} {element['role']} {element['name']!r} "
             f"bounds={element['bounds']} enabled={element['enabled']}")
     return "\n".join(lines)
-
-
-def load_dump(path: Path) -> list[dict]:
-    """Read one JSON dump and parse it with the UIA driver."""
-    return parse_dump(Path(path).read_text(encoding="utf-8"))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -103,9 +85,10 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         try:
             json.loads(raw)
-        except json.JSONDecodeError as exc:
-            print(f"malformed UIA dump {args.dump_file}: {exc}", file=sys.stderr)
-            return 1
+        except json.JSONDecodeError:
+            if _extract_json(raw) is None:  # parse_dump tolerates a PowerShell banner
+                print(f"malformed UIA dump {args.dump_file}", file=sys.stderr)
+                return 1
 
     elements = parse_dump(raw)
     print(format_report(elements, min(args.limit, MAX_ELEMENTS)))

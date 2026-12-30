@@ -1,11 +1,8 @@
 #!/usr/bin/env python
 """Windows browser acceptance: real Chrome through Savvy's CDP transport + DomDriver.
 
-Serves a deterministic local fixture page on loopback, launches Chrome with
-remote debugging, then works the page with Savvy's own drivers: CdpTransport
--> DomDriver finds the labelled text box and the button, fills "ada", clicks
-and waits for the status element to read "clicked:ada".
-Usage: python scripts/windows_browser_acceptance.py [--out DIR] [--chrome PATH]
+Serves a fixture page on loopback, launches Chrome, fills "Savvy name" with
+"ada", clicks "Press Me" and waits for the status element to read clicked:ada.
 """
 from __future__ import annotations
 
@@ -80,8 +77,8 @@ def _serve_fixture() -> tuple[ThreadingHTTPServer, int]:
 
 
 def find_chrome(override: str | None = None) -> str | None:
-    if override and os.path.isfile(override):
-        return override
+    if override:
+        return override if os.path.isfile(override) else None
     override = os.environ.get("SAVVY_CHROMIUM", "").strip()
     if override and os.path.isfile(override):
         return override
@@ -128,11 +125,15 @@ def main(argv: list[str] | None = None) -> int:
 
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
+
+    def fail(message: str) -> int:
+        print(f"FAIL: {message}", file=sys.stderr)
+        (out_dir / "smoke.txt").write_text(f"FAIL: {message}\n", encoding="utf-8")
+        return 1
+
     chrome = find_chrome(args.chrome)
     if not chrome:
-        print("FAIL: no Chrome/Chromium binary found (set SAVVY_CHROMIUM or --chrome)",
-              file=sys.stderr)
-        return 1
+        return fail("no Chrome/Chromium binary found (set SAVVY_CHROMIUM or --chrome)")
 
     server, port = _serve_fixture()
     url = f"http://127.0.0.1:{port}/fixture.html"
@@ -150,17 +151,13 @@ def main(argv: list[str] | None = None) -> int:
                     args.timeout)
                 textbox = _find(elements, TEXTBOX_NAME, "textbox")
                 if textbox is None:
-                    print("FAIL: textbox %r not in DOM snapshot" % TEXTBOX_NAME,
-                          file=sys.stderr)
-                    return 1
+                    return fail("textbox %r not in DOM snapshot" % TEXTBOX_NAME)
                 print(f"step 3/5: filling textbox #{textbox['ref']} with {TYPED!r}")
                 dom.fill(textbox["ref"], TYPED)
                 elements = dom.snapshot()
                 button = _find(elements, BUTTON_NAME, "button")
                 if button is None:
-                    print("FAIL: button %r not in DOM snapshot" % BUTTON_NAME,
-                          file=sys.stderr)
-                    return 1
+                    return fail("button %r not in DOM snapshot" % BUTTON_NAME)
                 print(f"step 4/5: clicking button #{button['ref']}")
                 dom.click(button["ref"])
                 elements = _wait_for_snapshot(
@@ -169,9 +166,7 @@ def main(argv: list[str] | None = None) -> int:
                 (out_dir / "dom-snapshot.json").write_text(
                     json.dumps(elements, indent=2), encoding="utf-8")
                 if not any(CLICKED in el["name"] for el in elements):
-                    print(f"FAIL: DOM did not show {CLICKED!r} after the click",
-                          file=sys.stderr)
-                    return 1
+                    return fail("DOM did not show %r after the click" % CLICKED)
                 print(f"step 5/5: PASS: DOM shows {CLICKED!r}")
                 (out_dir / "smoke.txt").write_text(
                     "\n".join([f"elements: {len(elements)}",

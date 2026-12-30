@@ -224,6 +224,8 @@ def dump_text(max_depth: int = 4, timeout_s: int = 30) -> str:
         )
     except (OSError, subprocess.SubprocessError):
         return ""
+    if proc.returncode != 0:
+        return ""
     return proc.stdout or ""
 
 

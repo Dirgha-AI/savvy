@@ -20,35 +20,34 @@ from savvy.drivers import uia  # noqa: E402
 
 DUMP = [
     {"ref": 1, "role": "Window", "name": "Savvy UIA Acceptance Fixture",
-     "bounds": [0, 0, 440, 260], "enabled": True, "offscreen": False},
-    {"ref": 2, "role": "Button", "name": "Press Me",
-     "bounds": [16, 96, 120, 30], "enabled": True, "offscreen": False},
+     "bounds": [10, 10, 440, 260], "enabled": True, "offscreen": False},
+    {"ref": 2, "role": "Pane", "name": "Press Me",
+     "bounds": [26, 106, 120, 30], "enabled": True, "offscreen": False},
 ]
 
 
 class UiaSmokeTests(unittest.TestCase):
-    def test_offline_dump_file_reports_elements(self):
+    def _dump(self, text):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "dump.json"
-            path.write_text(json.dumps(DUMP), encoding="utf-8")
-            code = uia_smoke.main(["--dump-file", str(path), "--limit", "5"])
-        self.assertEqual(code, 0)
+            path.write_text(text, encoding="utf-8")
+            return uia_smoke.main(["--dump-file", str(path), "--limit", "5"])
+
+    def test_offline_dump_file_reports_elements(self):
+        self.assertEqual(self._dump(json.dumps(DUMP)), 0)
+
+    def test_banner_prefixed_dump_still_parses(self):
+        self.assertEqual(self._dump("Windows PowerShell\n" + json.dumps(DUMP)), 0)
 
     def test_missing_dump_file_returns_1(self):
-        code = uia_smoke.main(["--dump-file", "/nonexistent/uia-dump.json"])
-        self.assertEqual(code, 1)
+        self.assertEqual(uia_smoke.main(["--dump-file", "/nonexistent/d.json"]), 1)
 
     def test_malformed_dump_file_returns_1(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "dump.json"
-            path.write_text("not json at all", encoding="utf-8")
-            code = uia_smoke.main(["--dump-file", str(path)])
-        self.assertEqual(code, 1)
+        self.assertEqual(self._dump("not json at all"), 1)
 
     def test_live_off_windows_returns_2(self):
         with mock.patch.object(uia_smoke.platform, "system", return_value="Linux"):
-            code = uia_smoke.main(["--live"])
-        self.assertEqual(code, 2)
+            self.assertEqual(uia_smoke.main(["--live"]), 2)
 
     def test_print_script_and_report(self):
         self.assertEqual(uia_smoke.main(["--print-script"]), 0)
@@ -62,30 +61,46 @@ class DriverDumpTextTests(unittest.TestCase):
         with mock.patch.object(uia.platform, "system", return_value="Linux"):
             self.assertEqual(uia.dump_text(), "")
 
-    def test_dump_tree_uses_dump_text(self):
-        with mock.patch.object(uia, "dump_text", return_value=json.dumps(DUMP)):
+    def test_dump_text_fails_closed_on_nonzero_exit(self):
+        failed = mock.Mock(returncode=1, stdout="[]")
+        with mock.patch.object(uia.platform, "system", return_value="Windows"), \
+                mock.patch.object(uia.subprocess, "run", return_value=failed):
+            self.assertEqual(uia.dump_text(), "")
+
+    def test_dump_text_returns_windows_stdout(self):
+        ok = mock.Mock(returncode=0, stdout=json.dumps(DUMP))
+        with mock.patch.object(uia.platform, "system", return_value="Windows"), \
+                mock.patch.object(uia.subprocess, "run", return_value=ok):
             self.assertEqual(len(uia.dump_tree()), 2)
 
 
 class UiaAcceptanceTests(unittest.TestCase):
     def test_full_expected_controls(self):
         elements = uia.parse_dump(json.dumps([
-            {"role": "Window", "name": "Savvy UIA Acceptance Fixture"},
-            {"role": "Text", "name": "Hello from Windows UIA"},
-            {"role": "Button", "name": "Press Me"},
-            {"role": "CheckBox", "name": "A checkbox"},
+            {"role": "Window", "name": "Savvy UIA Acceptance Fixture",
+             "bounds": [10, 10, 440, 260]},
+            {"role": "Pane", "name": "Hello from Windows UIA",
+             "bounds": [26, 26, 120, 17]},
+            {"role": "Pane", "name": "Press Me", "bounds": [26, 106, 120, 30]},
+            {"role": "Pane", "name": "A checkbox", "bounds": [26, 150, 104, 24]},
+            {"role": "Pane", "name": "Press Me", "bounds": [900, 900, 60, 20]},
         ]))
         self.assertEqual(uia_acc._missing(elements), [])
 
-    def test_missing_controls_are_named(self):
-        self.assertIn("Press Me", uia_acc._missing([]))
-        self.assertIn("Press Me", uia_acc._click_button([]))
+    def test_controls_outside_the_fixture_window_do_not_count(self):
+        elements = uia.parse_dump(json.dumps([
+            {"role": "Window", "name": "Savvy UIA Acceptance Fixture",
+             "bounds": [10, 10, 100, 100]},
+            {"role": "Pane", "name": "Press Me", "bounds": [900, 900, 60, 20]},
+        ]))
+        self.assertEqual(uia_acc._missing(elements),
+                         ["Hello from Windows UIA", "Press Me", "A checkbox"])
+        self.assertIn("fixture window", uia_acc._click_button([]))
 
     def test_live_off_windows_returns_2(self):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(uia_acc.platform, "system", return_value="Linux"):
-            code = uia_acc.main(["--out", tmp])
-        self.assertEqual(code, 2)
+            self.assertEqual(uia_acc.main(["--out", tmp]), 2)
 
     def test_click_uses_button_center(self):
         elements = uia.parse_dump(json.dumps(DUMP))
@@ -100,14 +115,14 @@ class UiaAcceptanceTests(unittest.TestCase):
         fake_mod.load_windows_native = lambda: FakeInput()
         with mock.patch.dict(sys.modules, {"savvy.os_input_win": fake_mod}):
             self.assertEqual(uia_acc._click_button(elements), "")
-        self.assertEqual(seen["click"], (76, 111, "left"))
+        self.assertEqual(seen["click"], (86, 121, "left"))
 
 
 class BrowserAcceptanceTests(unittest.TestCase):
     def test_fixture_html_has_names_the_script_drives(self):
-        self.assertIn('aria-label="Savvy name"', browser_acc.FIXTURE_HTML)
-        self.assertIn('aria-label="Press Me"', browser_acc.FIXTURE_HTML)
-        self.assertIn("clicked:", browser_acc.FIXTURE_HTML)
+        html = browser_acc.FIXTURE_HTML
+        for marker in ('aria-label="Savvy name"', 'aria-label="Press Me"', "clicked:"):
+            self.assertIn(marker, html)
 
     def test_find_matches_role_and_name(self):
         elements = [
@@ -117,6 +132,13 @@ class BrowserAcceptanceTests(unittest.TestCase):
         self.assertEqual(browser_acc._find(elements, "savvy name", "textbox")["ref"], 1)
         self.assertEqual(browser_acc._find(elements, "Press Me", "button")["ref"], 2)
         self.assertIsNone(browser_acc._find(elements, "Press Me", "textbox"))
+
+    def test_find_chrome_override_must_exist(self):
+        self.assertIsNone(browser_acc.find_chrome("/nonexistent/chrome"))
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "chrome"
+            binary.write_text("", encoding="utf-8")
+            self.assertEqual(browser_acc.find_chrome(str(binary)), str(binary))
 
 
 class WindowsAcceptanceFilesTests(unittest.TestCase):
@@ -128,9 +150,8 @@ class WindowsAcceptanceFilesTests(unittest.TestCase):
 
     def test_fixture_defines_deterministic_controls(self):
         for name in ("Savvy UIA Acceptance Fixture", "Hello from Windows UIA",
-                     "Press Me", "A checkbox"):
+                     "Press Me", "A checkbox", "Button clicked"):
             self.assertIn(name, self.fixture)
-        self.assertIn("Button clicked", self.fixture)
         self.assertIn("System.Windows.Forms", self.fixture)
 
     def test_workflow_defines_windows_acceptance_job(self):

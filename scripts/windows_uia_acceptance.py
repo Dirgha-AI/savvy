@@ -1,14 +1,10 @@
 #!/usr/bin/env python
 """Windows UIA live acceptance: WinForms fixture -> live UIA dump -> Savvy driver.
 
-Runs only on Windows. Starts scripts/windows_uia_fixture.ps1 (a real WinForms
-window), polls the live UI Automation tree through ``savvy.drivers.uia`` until
-the fixture's controls appear, saves the raw dump, then clicks "Press Me"
-through Savvy's Windows SendInput layer and waits for "Button clicked".
-
-CI / THROWAWAY HOSTS ONLY: it moves the real mouse cursor over the fixture
-window (which is TopMost). Usage:
-    python scripts/windows_uia_acceptance.py [--out DIR] [--no-click]
+Starts scripts/windows_uia_fixture.ps1, polls the live UI Automation tree via
+savvy.drivers.uia, clicks "Press Me" through Savvy's SendInput layer and waits
+for "Button clicked" inside the fixture window. CI / throwaway hosts only: it
+moves the real mouse cursor over the TopMost fixture window.
 """
 from __future__ import annotations
 
@@ -29,12 +25,7 @@ from savvy.drivers.uia import dump_text, find, parse_dump  # noqa: E402
 
 FIXTURE = ROOT / "scripts" / "windows_uia_fixture.ps1"
 WINDOW_TITLE = "Savvy UIA Acceptance Fixture"
-EXPECTED = (
-    WINDOW_TITLE,
-    "Hello from Windows UIA",
-    "Press Me",
-    "A checkbox",
-)
+EXPECTED = (WINDOW_TITLE, "Hello from Windows UIA", "Press Me", "A checkbox")
 CLICKED_TEXT = "Button clicked"
 DEFAULT_POLL_SECONDS = 45
 
@@ -61,36 +52,58 @@ def _stop_fixture(proc: subprocess.Popen | None) -> None:
         pass
 
 
+def _fixture_elements(elements: list[dict]) -> list[dict]:
+    """Elements inside the fixture window's bounds; [] when the window is absent."""
+    window = find(elements, WINDOW_TITLE, role="Window") or find(elements, WINDOW_TITLE)
+    if window is None:
+        return []
+    wx, wy, ww, wh = window["bounds"]
+    if ww <= 0 or wh <= 0:
+        return []
+    return [e for e in elements
+            if e["bounds"][2] > 0 and e["bounds"][3] > 0
+            and e["bounds"][0] < wx + ww and e["bounds"][0] + e["bounds"][2] > wx
+            and e["bounds"][1] < wy + wh and e["bounds"][1] + e["bounds"][3] > wy]
+
+
+def _missing(elements: list[dict]) -> list[str]:
+    names = {e["name"].strip().casefold() for e in _fixture_elements(elements)}
+    return [name for name in EXPECTED if name.casefold() not in names]
+
+
+def _label_clicked(elements: list[dict]) -> bool:
+    return any(CLICKED_TEXT in e["name"] for e in _fixture_elements(elements))
+
+
+def _click_button(elements: list[dict]) -> str:
+    button = find(_fixture_elements(elements), "Press Me")
+    if not button:
+        return "no 'Press Me' control inside the fixture window"
+    x, y, w, h = button["bounds"]
+    if w <= 0 or h <= 0:
+        return f"'Press Me' has no clickable bounds: {button['bounds']}"
+    try:
+        from savvy.os_input_win import load_windows_native
+
+        load_windows_native().click(x + w // 2, y + h // 2, "left")
+    except OSError as exc:
+        return f"SendInput click failed: {exc}"
+    return ""
+
+
 def _poll(name: str, predicate, deadline: float, interval: float,
           state: dict) -> dict | None:
     while time.monotonic() < deadline:
-        raw = dump_text(max_depth=state["depth"], timeout_s=state["timeout"])
+        budget = max(5, min(state["timeout"], int(deadline - time.monotonic()) + 1))
+        raw = dump_text(max_depth=state["depth"], timeout_s=budget)
         elements = parse_dump(raw)
         state["raw"] = raw
         state["elements"] = elements
-        if predicate(elements, raw):
+        if predicate(elements):
             print(f"found: {name}")
             return {"elements": elements, "raw": raw}
         time.sleep(interval)
     return None
-
-
-def _missing(elements: list[dict]) -> list[str]:
-    text = json.dumps(elements)
-    return [name for name in EXPECTED if name not in text]
-
-
-def _click_button(elements: list[dict]) -> str:
-    button = find(elements, "Press Me", role="Button") or find(elements, "Press Me")
-    if not button:
-        return "no 'Press Me' button in the live UIA dump"
-    x, y, w, h = button["bounds"]
-    if w <= 0 or h <= 0:
-        return f"'Press Me' has no clickable bounds: {button['bounds']}"
-    from savvy.os_input_win import load_windows_native
-
-    load_windows_native().click(x + w // 2, y + h // 2, "left")
-    return ""
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -102,7 +115,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seconds", type=int, default=120,
                         help="fixture lifetime in seconds (default 120)")
     parser.add_argument("--timeout", type=int, default=DEFAULT_POLL_SECONDS,
-                        help=f"seconds to wait for the fixture (default {DEFAULT_POLL_SECONDS})")
+                        help=f"seconds per wait step (default {DEFAULT_POLL_SECONDS})")
     parser.add_argument("--depth", type=int, default=4, help="UIA walk depth cap")
     parser.add_argument("--no-click", action="store_true",
                         help="observe only; skip the real SendInput click")
@@ -115,23 +128,24 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
         return 2
 
+    def fail(message: str) -> int:
+        print(f"FAIL: {message}", file=sys.stderr)
+        (out_dir / "smoke.txt").write_text(f"FAIL: {message}\n", encoding="utf-8")
+        return 1
+
     proc = None
-    state = {"depth": args.depth, "timeout": 30, "raw": "", "elements": []}
+    state = {"depth": args.depth, "timeout": min(args.timeout, 30),
+             "raw": "", "elements": []}
     try:
         print("step 1/5: starting WinForms fixture window")
         proc = _start_fixture(args.seconds)
-        deadline = time.monotonic() + args.timeout
         print("step 2/5: polling the live UIA tree for the fixture controls")
-        found = _poll("fixture controls", lambda els, raw: not _missing(els),
-                      deadline, 1.5, state)
+        found = _poll("fixture controls", lambda els: not _missing(els),
+                      time.monotonic() + args.timeout, 1.5, state)
         (out_dir / "uia-dump.json").write_text(state["raw"], encoding="utf-8")
         if not found:
-            missing = _missing(state["elements"])
-            print(f"FAIL: live UIA dump is missing {missing} after {args.timeout}s",
-                  file=sys.stderr)
-            (out_dir / "smoke.txt").write_text(
-                f"FAIL: missing {missing}\n", encoding="utf-8")
-            return 1
+            return fail(f"live UIA dump is missing {_missing(state['elements'])} "
+                        f"after {args.timeout}s")
         elements = found["elements"]
         window = find(elements, WINDOW_TITLE, role="Window")
         print(f"step 3/5: PASS observation: {len(elements)} elements; "
@@ -141,16 +155,12 @@ def main(argv: list[str] | None = None) -> int:
             print("step 4/5: clicking 'Press Me' through Savvy SendInput")
             error = _click_button(elements)
             if error:
-                print(f"FAIL: {error}", file=sys.stderr)
-                return 1
-            clicked = _poll("label change after click",
-                            lambda els, raw: CLICKED_TEXT in json.dumps(els),
-                            time.monotonic() + 20, 1.0, state)
+                return fail(error)
+            clicked = _poll("label change after click", _label_clicked,
+                            time.monotonic() + args.timeout, 1.0, state)
             (out_dir / "uia-after-click.json").write_text(state["raw"], encoding="utf-8")
             if not clicked:
-                print(f"FAIL: label did not change to {CLICKED_TEXT!r} after the click",
-                      file=sys.stderr)
-                return 1
+                return fail(f"label did not change to {CLICKED_TEXT!r} after the click")
             print(f"step 5/5: PASS click: label is now {CLICKED_TEXT!r}")
 
         summary = "\n".join([

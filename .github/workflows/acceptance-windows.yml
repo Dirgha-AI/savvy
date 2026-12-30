@@ -1,11 +1,7 @@
 # Savvy acceptance (Windows): a live UI Automation walk against a WinForms
 # fixture (observe + real SendInput click), then a real Chrome page worked
-# through Savvy's CDP transport and DomDriver (snapshot -> fill -> click).
-#
-# Hosted windows-latest runners have an interactive desktop session with
-# PowerShell 5.1 (System.Windows.Automation) and Chrome preinstalled, so no
-# extra setup or GUI permission grant is needed. The fixture windows exist only
-# for the life of each step and are closed by the scripts.
+# through Savvy's CDP transport and DomDriver. Hosted windows-latest runners
+# have an interactive desktop with PowerShell 5.1 and Chrome preinstalled.
 name: Savvy acceptance (Windows UIA + Chrome)
 
 on:
@@ -21,7 +17,9 @@ on:
       - 'src/savvy/drivers/uia.py'
       - 'src/savvy/os_input_win.py'
       - 'src/savvy/browser_cdp.py'
+      - 'src/savvy/browser_a11y.py'
       - 'src/savvy/browser_dom.py'
+      - 'tests/test_windows_acceptance.py'
       - '.github/workflows/acceptance-windows.yml'
 
 permissions:
