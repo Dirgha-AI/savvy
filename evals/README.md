@@ -81,7 +81,9 @@ Each row requires:
 ScreenSpot-Pro source boxes are absolute-pixel `xyxy` (left, top, right,
 bottom). The artifact may explicitly retain that source form or declare
 `xywh_pixels` (left, top, width, height). The scorer converts either to one
-inclusive `xywh` comparison space without guessing. `image_size_px` must
+inclusive `xywh` comparison space without guessing: source `[x0,y0,x1,y1]`
+becomes `[x0,y0,x1-x0,y1-y0]`, and hit-testing includes both target edges.
+`image_size_px` must
 enclose the target box. Hash source image bytes before any resizing and
 instruction text as UTF-8; the same input hashes must occur in matched
 checkpoint/native runs. Untrusted retained model responses are never executed
