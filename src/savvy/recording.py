@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
-from .privacy import redact_payload
+from .privacy import redact, redact_payload
 from .receipts import ReceiptLog
 
 SCHEMA = "savvy.recording.v1"
@@ -173,8 +173,11 @@ class SessionRecorder:
         if not all(isinstance(v, int) and not isinstance(v, bool) and v > 0
                    for v in (width, height)):
             raise RecordingError("width and height must be positive integers")
-        if not isinstance(label, str) or len(label) > MAX_LABEL_CHARS:
-            raise RecordingError(f"label must be a string of at most {MAX_LABEL_CHARS} chars")
+        if not isinstance(label, str):
+            raise RecordingError("label must be a string")
+        label = redact(label, secrets=self._secrets).text
+        if len(label) > MAX_LABEL_CHARS:
+            raise RecordingError(f"label must be at most {MAX_LABEL_CHARS} chars")
         if len(self._frames) >= self._max_frames:
             raise RecordingError("frame budget exceeded", "frame_budget_exceeded")
         digest = _digest(bytes(image))
@@ -294,6 +297,12 @@ def verify_recording(path: str | Path) -> tuple[bool, str]:
     frames = manifest.get("frames")
     if not isinstance(frames, list):
         return False, "frames missing"
+    frame_entries = [e["data"] for e in entries if e.get("kind") == "frame"]
+    if frames != frame_entries:
+        return False, "frames do not match timeline"
+    steps = sum(1 for e in entries if e.get("kind") == "step")
+    if manifest.get("frame_count") != len(frames) or manifest.get("step_count") != steps:
+        return False, "count mismatch"
     for index, frame in enumerate(frames):
         if not isinstance(frame, dict):
             return False, f"frame {index} is not an object"
@@ -304,16 +313,28 @@ def verify_recording(path: str | Path) -> tuple[bool, str]:
             return False, f"frame {index} missing: {rel}"
         if len(data) != frame.get("bytes_len") or _digest(data) != frame.get("sha256"):
             return False, f"frame {index} digest mismatch"
-        if sniff_image(data) != frame.get("ext"):
+        try:
+            kind = sniff_image(data)
+        except RecordingError:
+            return False, f"frame {index} type mismatch"
+        if kind != frame.get("ext"):
             return False, f"frame {index} type mismatch"
     timeline = root / "timeline.jsonl"
-    if timeline.exists():
+    if not timeline.exists():
+        return False, "timeline.jsonl missing"
+    try:
         lines = [ln for ln in timeline.read_text(encoding="utf-8").splitlines() if ln.strip()]
-        if len(lines) != len(entries):
-            return False, "timeline length mismatch"
-        for index, line in enumerate(lines):
-            if json.loads(line) != entries[index]:
-                return False, f"timeline mismatch at {index}"
+    except OSError as exc:
+        return False, f"cannot read timeline: {exc}"
+    if len(lines) != len(entries):
+        return False, "timeline length mismatch"
+    for index, line in enumerate(lines):
+        try:
+            parsed = json.loads(line)
+        except ValueError:
+            return False, f"timeline invalid JSON at {index}"
+        if parsed != entries[index]:
+            return False, f"timeline mismatch at {index}"
     return True, f"ok ({len(frames)} frames, {len(entries)} entries)"
 
 

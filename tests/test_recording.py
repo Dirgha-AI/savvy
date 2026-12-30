@@ -40,7 +40,8 @@ class RecorderTests(unittest.TestCase):
             log_path = Path(tmp) / "receipts.jsonl"
             rec = SessionRecorder(Path(tmp) / "rec", receipts=ReceiptLog(log_path),
                                   clock=self._clock())
-            f0 = rec.record_frame(PNG, width=640, height=480, label="start")
+            f0 = rec.record_frame(PNG, width=640, height=480,
+                                  label="start ada@example.com")
             f1 = rec.record_frame(PNG, width=640, height=480)
             f2 = rec.record_frame(JPG, width=100, height=50)
             self.assertEqual((f0.ext, f1.ext, f2.ext), ("png", "png", "jpg"))
@@ -57,6 +58,7 @@ class RecorderTests(unittest.TestCase):
             step = [e for e in manifest["entries"] if e["kind"] == "step"][0]
             self.assertEqual(step["data"]["step"]["detail"], "email [EMAIL]")
             self.assertEqual(manifest["entries"][-1]["kind"], "close")
+            self.assertEqual(manifest["frames"][0]["label"], "start [EMAIL]")
             self.assertTrue(verify_receipts(log_path)[0])
             receipts_text = log_path.read_text(encoding="utf-8")
             self.assertNotIn("ada@example.com", receipts_text)
@@ -124,6 +126,30 @@ class RecorderTests(unittest.TestCase):
             self.assertFalse(verify_recording(root)[0])
             manifest_path.write_text(original, encoding="utf-8")
             self.assertTrue(verify_recording(root)[0])
+            # frames array not bound to the hash chain
+            tampered = json.loads(original)
+            tampered["frames"] = list(reversed(tampered["frames"]))
+            manifest_path.write_text(json.dumps(tampered), encoding="utf-8")
+            ok, message = verify_recording(root)
+            self.assertFalse(ok)
+            self.assertIn("frames do not match timeline", message)
+            # count mismatch
+            tampered = json.loads(original)
+            tampered["frame_count"] = 9
+            manifest_path.write_text(json.dumps(tampered), encoding="utf-8")
+            self.assertIn("count mismatch", verify_recording(root)[1])
+            manifest_path.write_text(original, encoding="utf-8")
+            # missing / malformed timeline mirror
+            timeline = root / "timeline.jsonl"
+            timeline_text = timeline.read_text(encoding="utf-8")
+            lines = timeline_text.splitlines()
+            timeline.write_text("\n".join(["{not json", *lines[1:]]) + "\n", encoding="utf-8")
+            self.assertIn("timeline invalid JSON", verify_recording(root)[1])
+            timeline.unlink()
+            ok, message = verify_recording(root)
+            self.assertFalse(ok)
+            self.assertIn("timeline.jsonl missing", message)
+            timeline.write_text(timeline_text, encoding="utf-8")
             # damaged frame bytes
             frame = next((root / "frames").iterdir())
             frame.write_bytes(b"\x89PNG\r\n\x1a\n" + b"changed")
