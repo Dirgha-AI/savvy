@@ -72,9 +72,10 @@ echo "step 3/6: running live AX smoke against TextEdit"
 # 800-node walk took 85 s on the arm64 runner (run 52367378574) and timed out
 # past 180 s on the Intel runner (run 52660537157). Depth 4 / 200 nodes keeps
 # the whole tree the acceptance needs (22 elements including the fixture text)
-# at a fraction of the walk cost.
+# and passed on the Intel runner in 1m35s (run 52662934421); override with
+# SAVVY_AX_DEPTH / SAVVY_AX_NODES if a future macOS layout nests deeper.
 "$PYTHON" "$ROOT/scripts/ax_smoke.py" --live --app TextEdit \
-  --depth 4 --max-nodes 200 \
+  --depth "${SAVVY_AX_DEPTH:-4}" --max-nodes "${SAVVY_AX_NODES:-200}" \
   --save "$OUT_DIR/ax-dump.json" --limit 20 | tee "$OUT_DIR/smoke.txt"
 
 echo "step 4/6: verifying the raw dump through the Savvy AX driver"

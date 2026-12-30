@@ -32,8 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   failed to acquire a runner on three consecutive runs on 28 Dec (`job was not acquired by
   Runner of type hosted`); `workflow_dispatch` accepts `runner: macos-15` to target the arm64
   pool. `scripts/macos_ax_acceptance.sh` also caps the TextEdit walk at `--depth 4 --max-nodes
-  200`, since the default depth-8 / 800-node walk exceeded 180 s on the Intel runner while
-  depth 4 still yields all 22 elements.
+  200` (overridable with `SAVVY_AX_DEPTH`/`SAVVY_AX_NODES`), since the default depth-8 /
+  800-node walk exceeded 180 s on the Intel runner while depth 4 still yields all 22 elements;
+  the capped walk passed on the Intel runner in 1m35s (run 52662934421).
 
 ## [0.2.1] - 2026-12-28
 
