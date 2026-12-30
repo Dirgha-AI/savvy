@@ -26,6 +26,7 @@ from savvy.native_loop import (  # noqa: E402
     write_trace,
 )
 from savvy.native_actions import parse_native_action  # noqa: E402
+from savvy.overlay import OverlayHud  # noqa: E402
 from savvy.receipts import ReceiptLog, verify  # noqa: E402
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
@@ -449,6 +450,177 @@ class OpenAICompatibleTransportTests(unittest.TestCase):
         _Handler.response = {"choices": []}
         with self.assertRaises(ModelTransportError):
             transport.complete([])
+
+
+class ConfirmClock:
+    def __init__(self, t: float = 1000.0) -> None:
+        self.t = t
+
+    def __call__(self) -> float:
+        return self.t
+
+
+class TimedConfirmTests(unittest.TestCase):
+    """Policy-rendered overlay + timed confirm wired into the native loop."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.receipts_path = Path(self._tmp.name) / "receipts.jsonl"
+        self.receipts = ReceiptLog(self.receipts_path)
+        self.clock = ConfirmClock(1000.0)
+
+    def make_hud(self, answer=None):
+        def sleep(seconds):
+            self.clock.t += 1.0
+            pending = hud.current_approval()
+            if pending is not None and answer in ("approve", "deny"):
+                getattr(hud, answer)(pending.approval_id)
+        hud = OverlayHud(receipts=self.receipts, now=self.clock, sleep=sleep)
+        return hud
+
+    def make_loop(self, replies, overlay, **kwargs):
+        kwargs.setdefault("observer", StaticObserver())
+        kwargs.setdefault("mode", "dry-run")
+        kwargs.setdefault("confirm_timeout_s", 5.0)
+        kwargs.setdefault("confirm_poll_s", 0.001)
+        return NativeLoop(receipts=self.receipts, transport=ScriptedTransport(replies),
+                          model="ui-tars-1.5-7b", overlay=overlay, **kwargs)
+
+    def records(self):
+        return [json.loads(line) for line in
+                self.receipts_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+    def test_human_approve_inside_window_dispatches_the_confirm_action(self):
+        hud = self.make_hud("approve")
+        loop = self.make_loop([
+            "Action: type(content='delete file')",
+            "Action: finished(content='deleted')",
+        ], hud)
+        result = loop.run("delete the file")
+        self.assertEqual(result.status, "done")
+        self.assertEqual([s.status for s in result.steps], ["dry_run", "done"])
+        approvals = [r for r in self.records() if r["kind"] == "overlay.approval"]
+        self.assertEqual(len(approvals), 1)
+        payload = approvals[0]["payload"]
+        self.assertTrue(payload["granted"])
+        self.assertEqual(payload["source"], "human")
+        self.assertEqual(payload["step"], 1)
+        self.assertEqual(len(payload["action_hash"]), 64)
+        self.assertEqual(hud.state_dict()["verdict"]["verdict"], "ALLOW")
+        self.assertTrue(result.receipts_verified)
+
+    def test_no_answer_times_out_fail_closed_with_receipt_and_no_dispatch(self):
+        hud = self.make_hud(None)
+        actuator = FakeActuator()
+        loop = self.make_loop([
+            "Action: type(content='delete file')",
+            "Action: finished()",
+        ], hud, mode="live", actuator=actuator)
+        result = loop.run("delete the file")
+        self.assertEqual(result.status, "needs_approval")
+        self.assertEqual(len(result.steps), 1)
+        self.assertEqual(result.steps[0].status, "needs_approval")
+        self.assertIn("expired", result.steps[0].reason)
+        self.assertEqual(actuator.calls, [])
+        records = self.records()
+        self.assertEqual([r["kind"] for r in records], ["overlay.approval"])
+        payload = records[0]["payload"]
+        self.assertFalse(payload["granted"])
+        self.assertEqual(payload["source"], "timeout")
+        self.assertEqual(payload["reason"], "approval window expired")
+        self.assertEqual(result.steps[0].receipt_hash, records[0]["hash"])
+        self.assertEqual(hud.state_dict()["verdict"]["verdict"], "DENY")
+
+    def test_human_deny_stops_without_dispatch(self):
+        hud = self.make_hud("deny")
+        actuator = FakeActuator()
+        loop = self.make_loop([
+            "Action: type(content='delete file')",
+            "Action: finished()",
+        ], hud, mode="live", actuator=actuator)
+        result = loop.run("delete the file")
+        self.assertEqual(result.status, "needs_approval")
+        self.assertEqual(result.steps[0].reason, "denied")
+        self.assertEqual(actuator.calls, [])
+        records = self.records()
+        self.assertEqual(records[-1]["payload"]["source"], "human")
+        self.assertFalse(records[-1]["payload"]["granted"])
+        self.assertEqual(hud.state_dict()["verdict"]["verdict"], "DENY")
+
+    def test_approval_is_not_reused_for_a_later_confirm_step(self):
+        granted = []
+        def sleep(seconds):
+            self.clock.t += 1.0
+            pending = hud.current_approval()
+            if pending is not None and not granted:
+                granted.append(pending.approval_id)
+                hud.approve(pending.approval_id)
+        hud = OverlayHud(receipts=self.receipts, now=self.clock, sleep=sleep)
+        loop = self.make_loop([
+            "Action: type(content='delete file')",
+            "Action: type(content='delete file')",
+            "Action: finished()",
+        ], hud)
+        result = loop.run("delete twice")
+        self.assertEqual(result.status, "needs_approval")
+        self.assertEqual([s.status for s in result.steps], ["dry_run", "needs_approval"])
+        approvals = [r for r in self.records() if r["kind"] == "overlay.approval"]
+        self.assertEqual([a["payload"]["granted"] for a in approvals], [True, False])
+        self.assertEqual(approvals[1]["payload"]["source"], "timeout")
+
+    def test_tool_confirm_uses_the_timed_overlay(self):
+        hud = self.make_hud("approve")
+        tool_executor = FakeToolExecutor()
+        loop = self.make_loop([
+            "Action: run(command='send email')",
+            "Action: finished()",
+        ], hud, tool_executor=tool_executor)
+        result = loop.run("send the email")
+        self.assertEqual(result.status, "done")
+        self.assertEqual([s.status for s in result.steps], ["dry_run", "done"])
+        self.assertEqual(tool_executor.calls, [])
+        self.assertEqual([r["kind"] for r in self.records()],
+                         ["overlay.approval", "native.tool_dry_run", "native.done"])
+
+    def test_verdicts_render_for_allow_block_and_fallback_overlay(self):
+        class VerdictOnlyOverlay:
+            def __init__(self):
+                self.verdicts = []
+            def set_verdict(self, verdict, action=""):
+                self.verdicts.append((verdict, action))
+
+        overlay = VerdictOnlyOverlay()
+        loop = self.make_loop([click_reply(), "Action: finished()"], overlay)
+        self.assertEqual(loop.run("click").status, "done")
+        self.assertEqual(overlay.verdicts[0][0], "ALLOW")
+
+        overlay = VerdictOnlyOverlay()
+        loop = self.make_loop([
+            "Action: type(content='delete file')",
+            "Action: finished()",
+        ], overlay)
+        result = loop.run("delete the file")
+        self.assertEqual(result.status, "needs_approval")
+        self.assertEqual([v[0] for v in overlay.verdicts], ["REQUIRE_APPROVAL"])
+
+        hud = self.make_hud(None)
+        loop = self.make_loop([
+            click_reply(),
+            "Action: run(command='rm -rf /')",
+        ], hud, max_reflections=0)
+        result = loop.run("click then try a blocked command")
+        self.assertEqual(result.status, "blocked")
+        verdict = hud.state_dict()["verdict"]
+        self.assertEqual(verdict["verdict"], "DENY")
+        self.assertIn("rm -rf", verdict["action"])
+        self.assertFalse([r for r in self.records() if r["kind"] == "overlay.approval"])
+
+    def test_confirm_timeout_is_bounded(self):
+        hud = self.make_hud(None)
+        for bad in (0, -1, 601, "10"):
+            with self.assertRaises(ValueError):
+                self.make_loop(["Action: finished()"], hud, confirm_timeout_s=bad)
 
 
 if __name__ == "__main__":

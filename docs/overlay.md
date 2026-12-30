@@ -53,6 +53,35 @@ Each resolved approval appends one `overlay.approval` receipt with:
 The receipt contains no media, raw action text or secrets, and the chain
 verifies offline with `savvy.receipts.verify` / `validate_chain`.
 
+## Policy verdict and timed confirm
+
+`hud.set_verdict(verdict, action)` renders the policy verdict for the exact
+action on the HUD (`#policy-verdict`): `ALLOW`, `REQUIRE_APPROVAL` or `DENY`.
+`request_approval(..., verdict=, timeout_s=)` opens a bounded approval window
+(maximum 600 s); the HUD shows the expiry and polls the live verdict.
+
+```python
+hud.set_step(2, "delete the draft")
+hud.set_verdict("REQUIRE_APPROVAL", "type text=delete the draft")
+pending = hud.request_approval(
+    2, "type text=delete the draft", action_hash=digest, risk="destructive",
+    verdict="REQUIRE_APPROVAL", timeout_s=30,
+)
+decision = hud.wait_for_decision(pending.approval_id, timeout_s=30)
+assert decision.granted is False or decision.source == "human"
+```
+
+An answer after `expires_at` — or no answer before the window closes — resolves
+as a timeout deny (`source="timeout"`, `granted=false`, reason `approval window
+expired`) and appends the same `overlay.approval` receipt a human answer would.
+It is never a grant. `hud.expire_pending()` sweeps every elapsed prompt, and
+`ApprovalDecision.receipt_hash` links the decision to its receipt.
+
+`NativeLoop(overlay=hud, confirm_timeout_s=120)` wires this in: the gate
+verdict renders on the HUD, a `CONFIRM` action opens a timed prompt and only
+dispatches when a human approves inside the window, and a deny or timeout stops
+the run with `needs_approval`. A grant covers that step only.
+
 ## Loopback HTTP HUD
 
 ```python
@@ -72,8 +101,8 @@ Endpoints:
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/` | Self-contained HTML/canvas HUD for the current state |
-| `GET` | `/state` | JSON state snapshot (`session_status`, `step`, `step_label`, `highlight`, `approval`, `last_decision`, `reduced_motion`, `overlay_window`) |
-| `POST` | `/decision` | JSON `{approval_id, decision, source?}`; resolves the approval, appends the receipt and returns the updated state |
+| `GET` | `/state` | JSON state snapshot (`session_status`, `step`, `step_label`, `highlight`, `verdict`, `approval`, `last_decision`, `reduced_motion`, `overlay_window`) |
+| `POST` | `/decision` | JSON `{approval_id, decision, source?}`; resolves the approval (a late answer is a timeout deny), appends the receipt and returns the updated state |
 
 `POST /decision` rejects malformed JSON, missing fields, unknown decisions and
 oversized bodies with HTTP 400; unknown or already-resolved ids return 404.
@@ -136,7 +165,7 @@ bounds; OS-level window capture exclusion is still a host responsibility.
 ## Tests
 
 ```bash
-python3 -m pytest tests/test_overlay.py tests/test_observe.py tests/test_approval.py -q
+python3 -m pytest tests/test_overlay.py tests/test_observe.py tests/test_approval.py tests/test_native_loop.py -q
 ```
 
 The suite covers overlay masking/exclusion metadata, DOM roles/tabindex/ARIA

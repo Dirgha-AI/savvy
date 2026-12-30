@@ -8,6 +8,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Policy-rendered overlay and timed confirm** (`savvy.overlay`):
+  `OverlayHud.set_verdict` renders the exact pending action
+  with its gate verdict (`ALLOW` / `REQUIRE_APPROVAL` / `DENY`,
+  `#policy-verdict`), and `request_approval(..., verdict=, timeout_s=)` opens a
+  bounded human window (max 600 s) shown on the HUD. A no-answer or late answer
+  resolves as a fail-closed timeout deny with an `overlay.approval` receipt
+  (`source=timeout`, `granted=false`, reason `approval window expired`);
+  `wait_for_decision` blocks for the answer and `expire_pending` sweeps elapsed
+  prompts. `NativeLoop` renders the verdict beside the stream path and runs the
+  timed confirm for every `CONFIRM` action when an overlay is configured (grant
+  applies to that step only; overlay errors fall back to the gate's
+  `needs_approval` stop). Tests: `tests/test_overlay.py`,
+  `tests/test_native_loop.py`.
 - **OSWorld-class task harness (`savvy.osworld`, `savvy osworld`).** OSWorld task loader (`task.json`, JSON/JSONL list or `domain/task/task.json` tree, fail-closed validation), an injectable reset/evaluate/execute `OsworldProvider` seam, and a driver that resets the task snapshot, runs an injectable agent loop through `savvy.gate.classify` (BLOCK skipped and counted, CONFIRM requires `approve`), evaluates, and writes the OSWorld layout (`traj.jsonl`, `result.txt`, `savvy_summary.json`) so `failure_classifier` classifies failures; `run_suite` scores in total/domains with a per-task baseline and `check_baseline` regression gate, and each task appends a hash-only `osworld.task` receipt. `savvy osworld list|classify` CLI. No VM launch or network call. Docs: `docs/osworld-harness.md`. Tests: `tests/test_osworld.py`.
 - **Signed audit bundle export, SIEM records and opt-in metrics (`savvy.audit_export`, `savvy audit`).** `savvy audit export` verifies the hash-chained receipt log and writes a signed `savvy.audit.bundle.v1` bundle (records, count, chain head, per-kind counts, record-list digest; Ed25519 over a domain-separated canonical JCS preimage, key id from the public key); `savvy audit verify` is offline and fail-closed (tampered record, broken link, wrong digest, wrong key or missing public key). `--format jsonl|cef` emits ECS-shaped SIEM events or Common Event Format lines; `savvy audit metrics` renders opt-in Prometheus text (`savvy_receipts_total`, `savvy_receipts_by_kind`, `savvy_receipts_chain_ok`) or a JSON snapshot. The signing seed and public key come from environment variables, never argv. Docs: `docs/audit-export.md`. Tests: `tests/test_audit_export.py`.
 - **Accessibility invoke and set-value actions (`savvy.a11y_actions`).** `A11yActionSession` adds actuation beside the observe-only a11y adapters: `invoke` (click-classified) and `set_value` (type-classified with the value text) resolve a node by ref or exact name, route through `savvy.gate.classify` (BLOCK refuses, CONFIRM returns `needs_approval` without an approval id), dispatch through an injectable `A11yActuationDriver` (dry-run `planned` when absent; `driver_error` on raise), and verify by re-observing the tree (`set_value` matches the node value; `invoke` needs a tree change or a caller predicate). Hash-only `a11y.action` receipts (kind, ref, status, reason, verified, `value_sha256`). Docs: `docs/a11y-actions.md`. Tests: `tests/test_a11y_actions.py`.

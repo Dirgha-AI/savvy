@@ -479,5 +479,203 @@ class LoopbackServerTests(unittest.TestCase):
             render_overlay_html(["not", "a", "dict"])
 
 
+class VerdictAndTimedConfirmTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = Path(self._tmp.name) / "receipts.jsonl"
+        self.log = ReceiptLog(self.path)
+        self.clock = Clock(1000.0)
+        self.hud = OverlayHud(receipts=self.log, now=self.clock)
+
+    def test_verdict_renders_on_hud(self):
+        self.hud.set_verdict("deny", "rm -rf /tmp/x")
+        state = self.hud.state_dict()
+        self.assertEqual(state["verdict"]["verdict"], "DENY")
+        self.assertEqual(state["verdict"]["action"], "rm -rf /tmp/x")
+        page = self.hud.render_html()
+        self.assertIn('id="policy-verdict"', page)
+        self.assertIn("DENY: rm -rf /tmp/x", page)
+        with self.assertRaises(ValueError):
+            self.hud.set_verdict("maybe")
+
+    def test_timed_approval_sets_expiry_and_renders_it(self):
+        pending = self.hud.request_approval(
+            2, "Send the message?", approval_id="ap-t", timeout_s=15,
+            verdict="REQUIRE_APPROVAL")
+        self.assertEqual(pending.expires_at, 1015.0)
+        self.assertEqual(pending.verdict, "REQUIRE_APPROVAL")
+        state = self.hud.state_dict()
+        self.assertEqual(state["approval"]["expires_at"], 1015.0)
+        self.assertEqual(state["verdict"]["verdict"], "REQUIRE_APPROVAL")
+        self.assertIn("expires at 1015", self.hud.render_html())
+
+    def test_timeout_validation(self):
+        for bad in (0, -1, 601, "15"):
+            with self.assertRaises(ValueError):
+                self.hud.request_approval(1, "x", timeout_s=bad)
+
+    def test_approve_after_expiry_is_denied_and_receipted(self):
+        self.hud.request_approval(2, "Delete file?", approval_id="ap-exp", timeout_s=10)
+        self.clock.t = 1010.0
+        decision = self.hud.approve("ap-exp")
+        self.assertFalse(decision.granted)
+        self.assertEqual(decision.decision, "deny")
+        self.assertEqual(decision.source, "timeout")
+        self.assertEqual(decision.reason, "approval window expired")
+        records = [json.loads(l) for l in self.path.read_text(encoding="utf-8").splitlines() if l.strip()]
+        last = records[-1]
+        self.assertEqual(last["kind"], OVERLAY_RECEIPT_KIND)
+        self.assertFalse(last["payload"]["granted"])
+        self.assertEqual(last["payload"]["source"], "timeout")
+
+    def test_approve_within_window_is_granted(self):
+        self.hud.request_approval(2, "Send?", approval_id="ap-ok", timeout_s=10)
+        self.clock.t = 1009.9
+        decision = self.hud.approve("ap-ok")
+        self.assertTrue(decision.granted)
+        self.assertEqual(decision.source, "human")
+
+    def test_expire_pending_denies_only_expired(self):
+        self.hud.request_approval(1, "A", approval_id="ap-a", timeout_s=5)
+        self.clock.t = 1004.0
+        self.hud.request_approval(2, "B", approval_id="ap-b", timeout_s=60)
+        self.clock.t = 1010.0
+        expired = self.hud.expire_pending()
+        self.assertEqual([d.approval_id for d in expired], ["ap-a"])
+        self.assertEqual(self.hud.state_dict()["pending_count"], 1)
+        self.assertEqual(self.hud.current_approval().approval_id, "ap-b")
+
+
+class WaitForDecisionTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = Path(self._tmp.name) / "receipts.jsonl"
+        self.log = ReceiptLog(self.path)
+        self.clock = Clock(1000.0)
+
+    def _records(self):
+        return [json.loads(l) for l in self.path.read_text(encoding="utf-8").splitlines()
+                if l.strip()]
+
+    def _sleep(self, on_tick=None):
+        def sleep(seconds):
+            self.clock.t += 1.0
+            if on_tick is not None:
+                on_tick()
+        return sleep
+
+    def test_wait_for_decision_returns_human_answer_and_receipt_hash(self):
+        hud = OverlayHud(receipts=self.log, now=self.clock,
+                         sleep=self._sleep(lambda: hud.current_approval() and
+                                           hud.approve(hud.current_approval().approval_id)))
+        hud.request_approval(1, "Delete the file?", approval_id="ap-w", timeout_s=10)
+        decision = hud.wait_for_decision("ap-w", timeout_s=10, poll_s=0.02)
+        self.assertTrue(decision.granted)
+        self.assertEqual(decision.source, "human")
+        self.assertEqual(decision.timestamp, 1001.0)
+        self.assertTrue(decision.receipt_hash)
+        record = self._records()[-1]
+        self.assertEqual(record["kind"], OVERLAY_RECEIPT_KIND)
+        self.assertEqual(record["hash"], decision.receipt_hash)
+        self.assertEqual(hud.state_dict()["verdict"]["verdict"], "ALLOW")
+        self.assertIsNone(hud.current_approval())
+
+    def test_wait_for_decision_window_expires_fail_closed(self):
+        hud = OverlayHud(receipts=self.log, now=self.clock, sleep=self._sleep())
+        hud.request_approval(2, "Send the message?", approval_id="ap-to", timeout_s=5)
+        decision = hud.wait_for_decision("ap-to", timeout_s=5, poll_s=0.02)
+        self.assertFalse(decision.granted)
+        self.assertEqual(decision.decision, "deny")
+        self.assertEqual(decision.source, "timeout")
+        self.assertEqual(decision.reason, "approval window expired")
+        self.assertEqual(decision.timestamp, 1005.0)
+        record = self._records()[-1]
+        self.assertEqual(record["hash"], decision.receipt_hash)
+        self.assertFalse(record["payload"]["granted"])
+        self.assertEqual(record["payload"]["source"], "timeout")
+        self.assertEqual(hud.state_dict()["verdict"]["verdict"], "DENY")
+        self.assertIsNone(hud.current_approval())
+        stored = hud.store.decisions()[-1]
+        self.assertEqual(stored.source, "timeout")
+        self.assertEqual(stored.reason, "approval window expired")
+        self.assertFalse(stored.granted)
+        peer = OverlayHud(store=hud.store, now=self.clock)
+        self.assertFalse(peer.wait_for_decision("ap-to").granted)
+
+    def test_reused_approval_id_cannot_return_an_earlier_grant(self):
+        class ReuseStore(InMemoryApprovalStore):
+            def put(self, pending):
+                self._pending[pending.approval_id] = pending
+
+        hud = OverlayHud(receipts=self.log, store=ReuseStore(now=self.clock),
+                         now=self.clock, sleep=self._sleep())
+        hud.request_approval(1, "First", approval_id="dup", timeout_s=10)
+        self.assertTrue(hud.approve("dup").granted)
+        hud.request_approval(2, "Second", approval_id="dup", timeout_s=5)
+        decision = hud.wait_for_decision("dup", timeout_s=5, poll_s=0.02)
+        self.assertFalse(decision.granted)
+        self.assertEqual(decision.source, "timeout")
+        self.assertEqual(decision.reason, "approval window expired")
+        self.assertEqual(decision.step, 2)
+
+    def test_wait_for_decision_keeps_human_grant_racing_the_timeout(self):
+        answered = []
+
+        class RacingClock:
+            def __init__(self, t: float = 1000.0) -> None:
+                self.t = t
+
+            def __call__(self) -> float:
+                self.t += 1.0
+                if self.t >= 1005.0 and not answered:
+                    answered.append(True)
+                    hud.decide("race", "approve", source="human", timestamp=1004.5)
+                return self.t
+
+        hud = OverlayHud(receipts=self.log, now=RacingClock())
+        hud.request_approval(1, "Send?", approval_id="race", timeout_s=5, now=1000.0)
+        decision = hud.wait_for_decision("race", timeout_s=4, poll_s=0.001)
+        self.assertTrue(decision.granted)
+        self.assertEqual(decision.source, "human")
+        self.assertEqual(decision.timestamp, 1004.5)
+        self.assertEqual(hud.state_dict()["verdict"]["verdict"], "ALLOW")
+
+    def test_resolving_old_prompt_keeps_newer_pending_verdict(self):
+        hud = OverlayHud(receipts=self.log, now=self.clock)
+        hud.request_approval(1, "A", approval_id="ap-a", timeout_s=5)
+        self.clock.t = 1002.0
+        hud.request_approval(2, "B", approval_id="ap-b", timeout_s=60)
+        self.clock.t = 1006.0
+        self.assertEqual([d.approval_id for d in hud.expire_pending()], ["ap-a"])
+        verdict = hud.state_dict()["verdict"]
+        self.assertEqual(verdict["verdict"], "REQUIRE_APPROVAL")
+        self.assertEqual(verdict["action"], "B")
+        self.assertTrue(hud.approve("ap-b").granted)
+        verdict = hud.state_dict()["verdict"]
+        self.assertEqual(verdict["verdict"], "ALLOW")
+        self.assertEqual(verdict["action"], "B")
+
+    def test_wait_for_decision_unknown_id_returns_none(self):
+        hud = OverlayHud(now=self.clock)
+        self.assertIsNone(hud.wait_for_decision("missing", timeout_s=1))
+        self.assertEqual(hud.pending_approvals(), ())
+
+    def test_live_hud_script_updates_verdict_and_expiry_on_poll(self):
+        hud = OverlayHud(receipts=self.log, now=self.clock)
+        hud.request_approval(1, "Send the message?", approval_id="ap-js", timeout_s=30)
+        page = hud.render_html()
+        self.assertIn("verdictEl.textContent = verdictText(next)", page)
+        self.assertIn("detail.textContent = approvalDetail(next)", page)
+        self.assertIn("REQUIRE_APPROVAL: Send the message?", page)
+        self.assertIn("expires at 1030", page)
+        hud.approve("ap-js")
+        self.assertEqual(hud.state_dict()["verdict"]["verdict"], "ALLOW")
+        hud.request_approval(2, "Send again?", approval_id="ap-js2", timeout_s=30)
+        hud.deny("ap-js2")
+        self.assertEqual(hud.state_dict()["verdict"]["verdict"], "DENY")
+
+
 if __name__ == "__main__":
     unittest.main()

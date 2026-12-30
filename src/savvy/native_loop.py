@@ -28,6 +28,7 @@ from typing import Callable, Protocol
 
 from .actuator import ActuationDenied, Actuator
 from .adaptive_zoom import AdaptiveZoomGrounder, ImageOps, ZoomPolicy
+from .approval import action_hash
 from .click_verify import Verifier
 from .gate import Action, ActuationMode, GateDecision, classify, is_credential_text
 from .grounding_prompts import build_action_prompt
@@ -42,6 +43,7 @@ from .receipts import ReceiptLog, verify as verify_receipts
 _REFUSED_STATUSES = frozenset({"blocked", "verify_failed", "identity_failed", "readback_failed"})
 _ZOOM_POINT_ACTIONS = frozenset({"click", "double", "right_click", "long_press", "move"})
 _TOOL_KINDS = frozenset({"script", "api"})
+_MAX_CONFIRM_TIMEOUT_S = 600.0
 
 
 class RunStatus(str, Enum):
@@ -239,6 +241,15 @@ def _safe(text: object, secrets: tuple[str, ...] = (), limit: int = 2000) -> str
         return "[redacted credential]"
     out = redact_for_model(text, secrets=secrets)
     return out if len(out) <= limit else out[:limit] + "…"
+
+
+def _action_text(action: Action) -> str:
+    parts = [action.kind]
+    if action.target:
+        parts.append(f"target={action.target}")
+    if action.text:
+        parts.append(f"text={action.text}")
+    return " ".join(parts)
 
 
 def _default_frame_encoder(frame: bytes) -> str | None:
@@ -497,7 +508,9 @@ class NativeLoop:
                  perception_stream=None, audio_tokens=None,
                  stream_max_wait: float = 1.0,
                  staleness_budget: float = 2.0,
-                 overlay=None):
+                 overlay=None,
+                 confirm_timeout_s: float = 120.0,
+                 confirm_poll_s: float = 0.05):
         if mode not in ("dry-run", "live"):
             raise ValueError("mode must be 'dry-run' or 'live'")
         if int(max_steps) < 1:
@@ -510,6 +523,10 @@ class NativeLoop:
             raise ValueError("best_of_n must be >= 1")
         if int(memory_limit) < 0:
             raise ValueError("memory_limit must be >= 0")
+        if not isinstance(confirm_timeout_s, (int, float)) \
+                or not 0 < confirm_timeout_s <= _MAX_CONFIRM_TIMEOUT_S:
+            raise ValueError(
+                f"confirm_timeout_s must be in (0, {int(_MAX_CONFIRM_TIMEOUT_S)}] seconds")
         self.receipts = receipts
         self.transport = transport
         self.model = model
@@ -550,6 +567,8 @@ class NativeLoop:
         self.stream_max_wait = max(0.0, float(stream_max_wait))
         self.staleness_budget = max(0.0, float(staleness_budget))
         self.overlay = overlay
+        self.confirm_timeout_s = float(confirm_timeout_s)
+        self.confirm_poll_s = max(0.001, float(confirm_poll_s))
         self._stream_iter = None
         self._stream_started = False
         self.events: list[dict] = []
@@ -622,6 +641,45 @@ class NativeLoop:
                 set_status(verdict)
             except Exception:
                 pass
+
+    def _overlay_gate(self, step_index: int, native: NativeAction, action: Action,
+                      *, approved: bool, secrets: tuple[str, ...]
+                      ) -> tuple[str, str, str]:
+        """Render the gate verdict on the HUD and run the timed confirm.
+
+        Returns ``(outcome, reason, receipt_hash)``: ``proceed`` (the gate path
+        runs unchanged), ``granted`` (a human approved inside the window; only
+        this step may dispatch) or ``deny`` (denied or window expired; stop).
+        """
+        risk, decision, gate_reason = classify(action)
+        label = _safe(_action_text(action), secrets, limit=200)
+        if decision is GateDecision.BLOCK:
+            self._overlay_verdict("DENY", label)
+            return "proceed", "", ""
+        if decision is not GateDecision.CONFIRM or approved:
+            self._overlay_verdict("ALLOW", label)
+            return "proceed", "", ""
+        request = getattr(self.overlay, "request_approval", None)
+        wait = getattr(self.overlay, "wait_for_decision", None)
+        if not callable(request) or not callable(wait):
+            self._overlay_verdict("REQUIRE_APPROVAL", label)
+            return "proceed", "", ""
+        try:
+            pending = request(
+                step_index, label, action_hash=action_hash(action), risk=risk.value,
+                verdict="REQUIRE_APPROVAL", timeout_s=self.confirm_timeout_s)
+            resolved = wait(pending.approval_id, timeout_s=self.confirm_timeout_s,
+                            poll_s=self.confirm_poll_s)
+        except Exception:
+            self._overlay_verdict("REQUIRE_APPROVAL", label)
+            return "proceed", "", ""
+        if resolved is not None and resolved.granted:
+            self._overlay_verdict("ALLOW", label)
+            return "granted", resolved.reason, resolved.receipt_hash
+        self._overlay_verdict("DENY", label)
+        reason = (resolved.reason if resolved is not None else "") \
+            or "approval decision unavailable"
+        return "deny", reason, resolved.receipt_hash if resolved is not None else ""
 
     def _stream_context_text(self) -> str:
         stream = self.perception_stream
@@ -1087,10 +1145,35 @@ class NativeLoop:
                         native = replace(native, point=zoom_outcome.point_norm)
                         action = native.to_action(obs.width, obs.height)
 
+                step_approved = approved_flag
+                if self.overlay is not None:
+                    gate_outcome, gate_note, gate_receipt = self._overlay_gate(
+                        step_index, native, action, approved=approved_flag, secrets=secrets)
+                    if gate_outcome == "deny":
+                        emit({"type": "approval_decision", "step": step_index,
+                              "granted": False, "reason": gate_note,
+                              "receipt_hash": gate_receipt})
+                        record = StepRecord(
+                            index=step_index, thought=thought, action=native,
+                            action_raw=action_raw, status="needs_approval",
+                            reason=gate_note or "approval denied",
+                            receipt_hash=gate_receipt,
+                            observation_sha256=frame_sha, frame=frame,
+                            elapsed_ms=elapsed_since(step_started))
+                        history.append(record)
+                        emit_action(record)
+                        status, reason = "needs_approval", record.reason
+                        break
+                    if gate_outcome == "granted":
+                        step_approved = True
+                        emit({"type": "approval_decision", "step": step_index,
+                              "granted": True, "reason": gate_note,
+                              "receipt_hash": gate_receipt})
+
                 if native.name in _TOOL_KINDS:
                     record, terminal = self._run_tool(
                         step_index, thought, native, action_raw, action, frame_sha, frame,
-                        approved_flag)
+                        step_approved)
                     record.elapsed_ms = elapsed_since(step_started)
                     if terminal is not None:
                         history.append(record)
@@ -1117,7 +1200,7 @@ class NativeLoop:
                 try:
                     outcome = self.actuator.act(
                         action, element, point_px, width=obs.width, height=obs.height,
-                        approved=approved_flag)
+                        approved=step_approved)
                     record = StepRecord(
                         index=step_index, thought=thought, action=native,
                         action_raw=action_raw, status=outcome.status, reason=outcome.reason,
