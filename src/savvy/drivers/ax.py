@@ -1,16 +1,14 @@
-"""macOS Accessibility (AX) perception: parse an AX tree dump (read-only).
-A real macOS host feeds this from the Accessibility API -- ``osascript`` with
-System Events or pyobjc's AXUIElement -- once the user grants Accessibility
-permission. This host is Windows, so nothing here touches a real AX API:
-``parse_ax_dump`` builds an :class:`AxSnapshot` from a dict and
-:class:`FakeAxTransport` serves one in tests; malformed dumps raise
-:class:`AxParseError` and geometry-less nodes are dropped with a reason.
-"""
+"""macOS AX parsing plus the gated, read-only live tree transport."""
 from __future__ import annotations
 
+import json
+import sys
+import tempfile
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from pathlib import Path
+from typing import Mapping, Protocol, runtime_checkable
 
+from savvy.drivers.atspi import _default_runner, _output_tail, live_enabled
 from savvy.locate import Element
 
 # AX role -> planner-facing kind. Anything not listed keeps its AX role.
@@ -260,3 +258,64 @@ class FakeAxTransport:
     def snapshot(self) -> AxSnapshot:
         self.calls += 1
         return parse_ax_dump(self.data)
+
+
+class AxLiveError(RuntimeError):
+    """The live AX dump could not be read; the transport refuses to guess."""
+
+    code = "ax_live_unavailable"
+
+
+class LiveAxTransport:
+    """Run the bounded, read-only JXA dump; preserve every fetch/parse failure."""
+
+    def __init__(self, *, app: str = "", python: str = sys.executable, runner=None,
+                 timeout: float = 240.0, max_depth: int = 8, max_nodes: int = 800,
+                 require_live: bool = True, env: Mapping[str, str] | None = None,
+                 script: str | Path | None = None) -> None:
+        self.app = str(app)
+        self.python = python
+        self.runner = runner or _default_runner
+        self.timeout = float(timeout)
+        self.max_depth = int(max_depth)
+        self.max_nodes = int(max_nodes)
+        self.require_live = bool(require_live)
+        self.env = env
+        self.script = Path(script) if script is not None else (
+            Path(__file__).resolve().parents[3] / "scripts" / "ax_smoke.py")
+        self.calls = 0
+
+    def argv(self, dump_path: Path) -> list[str]:
+        argv = [self.python, str(self.script), "--live", "--save", str(dump_path),
+                "--limit", "0", "--depth", str(self.max_depth),
+                "--max-nodes", str(self.max_nodes)]
+        if self.app:
+            argv += ["--app", self.app]
+        return argv
+
+    def snapshot(self) -> AxSnapshot:
+        self.calls += 1
+        if self.require_live and not live_enabled(self.env):
+            raise AxLiveError("live AX dump requires SAVVY_LIVE=1")
+        with tempfile.TemporaryDirectory(prefix="savvy-ax-") as tmp:
+            dump_path = Path(tmp) / "dump.json"
+            try:
+                proc = self.runner(self.argv(dump_path), self.timeout)
+            except Exception as exc:
+                raise AxLiveError(
+                    f"live AX dump did not run: {type(exc).__name__}: {exc}") from exc
+            if getattr(proc, "returncode", 1) != 0:
+                detail = _output_tail(proc)
+                raise AxLiveError(
+                    f"live AX dump exited {proc.returncode}"
+                    + (f": {detail}" if detail else ""))
+            if not dump_path.is_file():
+                raise AxLiveError("live AX dump wrote no file")
+            try:
+                data = json.loads(dump_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise AxLiveError(f"live AX dump is unreadable: {exc}") from exc
+        try:
+            return parse_ax_dump(data)
+        except Exception as exc:
+            raise AxLiveError(f"live AX dump did not parse: {exc}") from exc
