@@ -5,6 +5,7 @@ import base64
 import json
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -226,6 +227,73 @@ class InjectTests(unittest.TestCase):
             self.assertIn('"status": "executed"', text)
             ok, _ = verify(log.path)
             self.assertTrue(ok)
+
+
+class ConcurrencyTests(unittest.TestCase):
+    def test_concurrent_frames_events_and_lease_are_synchronized(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            view, _ = make_view(tmp, capture=lambda w, h: b"abcd")
+            errors = []
+            barrier = threading.Barrier(8, timeout=5)
+
+            def grabber():
+                barrier.wait()
+                try:
+                    for _ in range(40):
+                        view.grab(2, 2)
+                except Exception as exc:  # pragma: no cover - failure path
+                    errors.append(exc)
+
+            def reader():
+                barrier.wait()
+                try:
+                    for _ in range(40):
+                        view.status()
+                        try:
+                            seq = view.latest_seq
+                            view.events(after=max(-1, seq - 2), limit=5)
+                        except CursorExpired:
+                            pass
+                except Exception as exc:  # pragma: no cover - failure path
+                    errors.append(exc)
+
+            threads = [threading.Thread(target=grabber) for _ in range(4)]
+            threads += [threading.Thread(target=reader) for _ in range(4)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=10)
+                self.assertFalse(thread.is_alive())
+            self.assertEqual(errors, [])
+
+    def test_concurrent_acquire_has_exactly_one_holder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            view, _ = make_view(tmp)
+            barrier = threading.Barrier(8, timeout=5)
+            winners = []
+            conflicts = []
+            lock = threading.Lock()
+
+            def claim(name):
+                barrier.wait()
+                try:
+                    lease = view.acquire(name)
+                    with lock:
+                        winners.append(lease)
+                except TakeoverConflict:
+                    with lock:
+                        conflicts.append(name)
+
+            threads = [threading.Thread(target=claim, args=(f"op-{i}",))
+                       for i in range(8)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=10)
+                self.assertFalse(thread.is_alive())
+            self.assertEqual(len(winners), 1)
+            self.assertEqual(len(conflicts), 7)
+            view.release(winners[0].lease_id)
 
 
 if __name__ == "__main__":

@@ -741,7 +741,16 @@ class TaskRequestHandler(BaseHTTPRequestHandler):
         while not stopping.is_set():
             try:
                 events = view.events(after=last, limit=50, include_bytes=include)
-            except CursorExpired:
+            except CursorExpired as exc:
+                payload = json.dumps(
+                    {"code": "cursor_expired", "error": str(exc)},
+                    sort_keys=True, ensure_ascii=True)
+                try:
+                    self.wfile.write(
+                        f"event: operator.error\ndata: {payload}\n\n".encode("utf-8"))
+                    self.wfile.flush()
+                except OSError:
+                    pass
                 return
             if not events:
                 if time.monotonic() - last_heartbeat >= 15.0:

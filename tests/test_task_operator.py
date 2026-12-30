@@ -68,7 +68,11 @@ class OperatorHttpTests(unittest.TestCase):
         for path, method in (
             ("/task/operator/status", "GET"),
             ("/task/operator/events", "GET"),
+            ("/task/operator/stream", "GET"),
+            ("/task/operator/frame", "POST"),
             ("/task/operator/acquire", "POST"),
+            ("/task/operator/heartbeat", "POST"),
+            ("/task/operator/release", "POST"),
             ("/task/operator/inject", "POST"),
         ):
             body = b"{}" if method == "POST" else None
@@ -230,6 +234,10 @@ class OperatorHttpTests(unittest.TestCase):
                 server.url + "/task/operator/events?after=abc")
             self.assertEqual(status, 400)
             self.assertEqual(payload["code"], "invalid_request")
+            status, payload = _request(
+                server.url + "/task/operator/stream?after=-1")
+            self.assertEqual(status, 410)
+            self.assertEqual(payload["code"], "cursor_expired")
             status, payload = _request(
                 server.url + "/task/operator/events?after=-1&limit=500")
             self.assertEqual(status, 400)

@@ -24,6 +24,7 @@ import hashlib
 import hmac
 import json
 import secrets
+import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -181,56 +182,62 @@ class OperatorView:
         self._bytes_held = 0
         self._next_seq = 0
         self._lease: TakeoverLease | None = None
+        # The task HTTP server is a ThreadingHTTPServer, so every public
+        # method may run concurrently on different request threads.
+        self._lock = threading.RLock()
 
     # -- frame stream --------------------------------------------------------
     @property
     def latest_seq(self) -> int:
-        return self._next_seq - 1
+        with self._lock:
+            return self._next_seq - 1
 
     def grab(self, width: int, height: int) -> FrameRecord:
-        if self.capture is None:
-            raise FrameCaptureError("no capture backend configured")
-        for name, value in (("width", width), ("height", height)):
-            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-                raise FrameCaptureError(f"{name} must be a positive integer")
-        try:
-            data = self.capture(width, height)
-        except Exception as exc:
-            raise FrameCaptureError(f"capture failed: {type(exc).__name__}") from None
-        if not isinstance(data, (bytes, bytearray)):
-            raise FrameCaptureError("capture must return bytes")
-        data = bytes(data)
-        if not data:
-            raise FrameCaptureError("capture returned an empty frame")
-        if len(data) > MAX_FRAME_BYTES:
-            raise FrameCaptureError(f"frame exceeds {MAX_FRAME_BYTES} bytes")
-        record = FrameRecord(
-            seq=self._next_seq, sha256=hashlib.sha256(data).hexdigest(),
-            width=width, height=height, captured_at_ms=int(self.clock_ms()),
-            bytes_len=len(data), payload=data)
-        self._next_seq += 1
-        self._frames.append(record)
-        self._bytes_held += len(data)
-        while len(self._frames) > self.max_frames or (
-                self._bytes_held > self.max_bytes and len(self._frames) > 1):
-            dropped = self._frames.popleft()
-            self._bytes_held -= len(dropped.payload)
-        self._receipt("operator.frame", {
-            "seq": record.seq, "sha256": record.sha256,
-            "width": width, "height": height, "bytes": record.bytes_len})
-        return record
+        with self._lock:
+            if self.capture is None:
+                raise FrameCaptureError("no capture backend configured")
+            for name, value in (("width", width), ("height", height)):
+                if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                    raise FrameCaptureError(f"{name} must be a positive integer")
+            try:
+                data = self.capture(width, height)
+            except Exception as exc:
+                raise FrameCaptureError(f"capture failed: {type(exc).__name__}") from None
+            if not isinstance(data, (bytes, bytearray)):
+                raise FrameCaptureError("capture must return bytes")
+            data = bytes(data)
+            if not data:
+                raise FrameCaptureError("capture returned an empty frame")
+            if len(data) > MAX_FRAME_BYTES:
+                raise FrameCaptureError(f"frame exceeds {MAX_FRAME_BYTES} bytes")
+            record = FrameRecord(
+                seq=self._next_seq, sha256=hashlib.sha256(data).hexdigest(),
+                width=width, height=height, captured_at_ms=int(self.clock_ms()),
+                bytes_len=len(data), payload=data)
+            self._next_seq += 1
+            self._frames.append(record)
+            self._bytes_held += len(data)
+            while len(self._frames) > self.max_frames or (
+                    self._bytes_held > self.max_bytes and len(self._frames) > 1):
+                dropped = self._frames.popleft()
+                self._bytes_held -= len(dropped.payload)
+            self._receipt("operator.frame", {
+                "seq": record.seq, "sha256": record.sha256,
+                "width": width, "height": height, "bytes": record.bytes_len})
+            return record
 
     def events(self, after: int = -1, limit: int = 50,
                include_bytes: bool = False) -> list[dict]:
-        if isinstance(after, bool) or not isinstance(after, int) or after < -1:
-            raise OperatorError("after must be an integer >= -1")
-        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0 or limit > 200:
-            raise OperatorError("limit must be in [0, 200]")
-        if self._frames and after < self._frames[0].seq - 1:
-            raise CursorExpired(
-                f"cursor {after} predates retained frames from seq {self._frames[0].seq}")
-        selected = [frame for frame in self._frames if frame.seq > after][:limit]
-        return [frame.to_event(include_bytes=include_bytes) for frame in selected]
+        with self._lock:
+            if isinstance(after, bool) or not isinstance(after, int) or after < -1:
+                raise OperatorError("after must be an integer >= -1")
+            if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0 or limit > 200:
+                raise OperatorError("limit must be in [0, 200]")
+            if self._frames and after < self._frames[0].seq - 1:
+                raise CursorExpired(
+                    f"cursor {after} predates retained frames from seq {self._frames[0].seq}")
+            selected = [frame for frame in self._frames if frame.seq > after][:limit]
+            return [frame.to_event(include_bytes=include_bytes) for frame in selected]
 
     def sse(self, after: int = -1, limit: int = 50,
             include_bytes: bool = False) -> str:
@@ -245,113 +252,121 @@ class OperatorView:
         return int(self.clock_ms())
 
     def expire(self) -> None:
-        lease = self._lease
-        if lease is not None and self._now() >= lease.expires_at_ms:
+        with self._lock:
+            lease = self._lease
+            if lease is not None and self._now() >= lease.expires_at_ms:
+                self._lease = None
+                self._fire_release(lease, "expired")
+                self._receipt("operator.takeover.expired", {
+                    "lease": _digest(lease.lease_id), "operator": _digest(lease.operator),
+                    "actions": lease.actions})
+
+    def status(self) -> dict:
+        with self._lock:
+            self.expire()
+            lease = self._lease
+            if lease is None:
+                return {"active": False, "latest_seq": self.latest_seq}
+            out = lease.to_public_dict(self._now())
+            out["latest_seq"] = self.latest_seq
+            return out
+
+    def acquire(self, operator: str, ttl_s: int = DEFAULT_TTL_S) -> TakeoverLease:
+        with self._lock:
+            if not isinstance(operator, str) or not operator.strip():
+                raise OperatorError("operator must be a non-empty string")
+            if isinstance(ttl_s, bool) or not isinstance(ttl_s, int) or not 1 <= ttl_s <= MAX_TTL_S:
+                raise OperatorError(f"ttl_s must be in [1, {MAX_TTL_S}]")
+            self.expire()
+            if self._lease is not None:
+                raise TakeoverConflict("a takeover lease is already active")
+            now = self._now()
+            lease = TakeoverLease(
+                lease_id=secrets.token_hex(16), operator=operator.strip(),
+                acquired_at_ms=now, expires_at_ms=now + ttl_s * 1000)
+            self._lease = lease
+            if self.on_acquire is not None:
+                try:
+                    self.on_acquire(lease)
+                except Exception:
+                    self._lease = None
+                    raise OperatorError("on_acquire hook failed") from None
+            self._receipt("operator.takeover.acquired", {
+                "lease": _digest(lease.lease_id), "operator": _digest(lease.operator),
+                "acquired_at_ms": lease.acquired_at_ms, "expires_at_ms": lease.expires_at_ms})
+            return lease
+
+    def _active(self, lease_id: str) -> TakeoverLease:
+        with self._lock:
+            self.expire()
+            if self._lease is None:
+                raise TakeoverRequired("no active takeover lease")
+            if not isinstance(lease_id, str) or not hmac.compare_digest(
+                    self._lease.lease_id, lease_id):
+                raise TakeoverRequired("lease id does not match the active lease")
+            return self._lease
+
+    def heartbeat(self, lease_id: str, extend_s: int | None = None) -> TakeoverLease:
+        with self._lock:
+            lease = self._active(lease_id)
+            if extend_s is not None:
+                if isinstance(extend_s, bool) or not isinstance(extend_s, int) or not 1 <= extend_s <= MAX_TTL_S:
+                    raise OperatorError(f"extend_s must be in [1, {MAX_TTL_S}]")
+                lease = TakeoverLease(
+                    lease_id=lease.lease_id, operator=lease.operator,
+                    acquired_at_ms=lease.acquired_at_ms,
+                    expires_at_ms=self._now() + extend_s * 1000, actions=lease.actions)
+                self._lease = lease
+            return lease
+
+    def release(self, lease_id: str) -> None:
+        with self._lock:
+            lease = self._active(lease_id)
             self._lease = None
-            self._fire_release(lease, "expired")
-            self._receipt("operator.takeover.expired", {
+            self._fire_release(lease, "released")
+            self._receipt("operator.takeover.released", {
                 "lease": _digest(lease.lease_id), "operator": _digest(lease.operator),
                 "actions": lease.actions})
 
-    def status(self) -> dict:
-        self.expire()
-        lease = self._lease
-        if lease is None:
-            return {"active": False, "latest_seq": self.latest_seq}
-        out = lease.to_public_dict(self._now())
-        out["latest_seq"] = self.latest_seq
-        return out
-
-    def acquire(self, operator: str, ttl_s: int = DEFAULT_TTL_S) -> TakeoverLease:
-        if not isinstance(operator, str) or not operator.strip():
-            raise OperatorError("operator must be a non-empty string")
-        if isinstance(ttl_s, bool) or not isinstance(ttl_s, int) or not 1 <= ttl_s <= MAX_TTL_S:
-            raise OperatorError(f"ttl_s must be in [1, {MAX_TTL_S}]")
-        self.expire()
-        if self._lease is not None:
-            raise TakeoverConflict("a takeover lease is already active")
-        now = self._now()
-        lease = TakeoverLease(
-            lease_id=secrets.token_hex(16), operator=operator.strip(),
-            acquired_at_ms=now, expires_at_ms=now + ttl_s * 1000)
-        self._lease = lease
-        if self.on_acquire is not None:
-            try:
-                self.on_acquire(lease)
-            except Exception:
-                self._lease = None
-                raise OperatorError("on_acquire hook failed") from None
-        self._receipt("operator.takeover.acquired", {
-            "lease": _digest(lease.lease_id), "operator": _digest(lease.operator),
-            "acquired_at_ms": lease.acquired_at_ms, "expires_at_ms": lease.expires_at_ms})
-        return lease
-
-    def _active(self, lease_id: str) -> TakeoverLease:
-        self.expire()
-        if self._lease is None:
-            raise TakeoverRequired("no active takeover lease")
-        if not isinstance(lease_id, str) or not hmac.compare_digest(
-                self._lease.lease_id, lease_id):
-            raise TakeoverRequired("lease id does not match the active lease")
-        return self._lease
-
-    def heartbeat(self, lease_id: str, extend_s: int | None = None) -> TakeoverLease:
-        lease = self._active(lease_id)
-        if extend_s is not None:
-            if isinstance(extend_s, bool) or not isinstance(extend_s, int) or not 1 <= extend_s <= MAX_TTL_S:
-                raise OperatorError(f"extend_s must be in [1, {MAX_TTL_S}]")
-            lease = TakeoverLease(
-                lease_id=lease.lease_id, operator=lease.operator,
-                acquired_at_ms=lease.acquired_at_ms,
-                expires_at_ms=self._now() + extend_s * 1000, actions=lease.actions)
-            self._lease = lease
-        return lease
-
-    def release(self, lease_id: str) -> None:
-        lease = self._active(lease_id)
-        self._lease = None
-        self._fire_release(lease, "released")
-        self._receipt("operator.takeover.released", {
-            "lease": _digest(lease.lease_id), "operator": _digest(lease.operator),
-            "actions": lease.actions})
-
     def force_release(self, reason: str = "revoked") -> bool:
         """Embedding-side stop: release any active lease and record why."""
-        self.expire()
-        lease = self._lease
-        if lease is None:
-            return False
-        self._lease = None
-        self._fire_release(lease, reason[:64] or "revoked")
-        self._receipt("operator.takeover.released", {
-            "lease": _digest(lease.lease_id), "operator": _digest(lease.operator),
-            "actions": lease.actions, "reason": reason[:64] or "revoked"})
-        return True
+        with self._lock:
+            self.expire()
+            lease = self._lease
+            if lease is None:
+                return False
+            self._lease = None
+            self._fire_release(lease, reason[:64] or "revoked")
+            self._receipt("operator.takeover.released", {
+                "lease": _digest(lease.lease_id), "operator": _digest(lease.operator),
+                "actions": lease.actions, "reason": reason[:64] or "revoked"})
+            return True
 
     def inject(self, lease_id: str, action: Action | Mapping[str, Any], *,
                approval_id: str | None = None) -> TakeoverPlan:
-        lease = self._active(lease_id)
-        parsed = self._parse_action(action)
-        _risk, decision, reason = classify(parsed)
-        status = "planned"
-        detail = reason
-        if decision is GateDecision.BLOCK:
-            self._action_receipt(lease, parsed, decision, "blocked")
-            raise TakeoverDenied(f"gate blocked takeover action: {reason}")
-        if decision is GateDecision.CONFIRM and not approval_id:
-            status = "needs_approval"
-        elif self.dispatcher is None:
-            detail = "no dispatcher configured; dry-run plan only"
-        else:
-            status, detail = self._dispatch(parsed)
-        lease = TakeoverLease(
-            lease_id=lease.lease_id, operator=lease.operator,
-            acquired_at_ms=lease.acquired_at_ms, expires_at_ms=lease.expires_at_ms,
-            actions=lease.actions + (1 if status == "executed" else 0))
-        self._lease = lease
-        self._action_receipt(lease, parsed, decision, status)
-        return TakeoverPlan(decision=decision.value, status=status, reason=detail,
-                            action_kind=parsed.kind, operator=_digest(lease.operator))
+        with self._lock:
+            lease = self._active(lease_id)
+            parsed = self._parse_action(action)
+            _risk, decision, reason = classify(parsed)
+            status = "planned"
+            detail = reason
+            if decision is GateDecision.BLOCK:
+                self._action_receipt(lease, parsed, decision, "blocked")
+                raise TakeoverDenied(f"gate blocked takeover action: {reason}")
+            if decision is GateDecision.CONFIRM and not approval_id:
+                status = "needs_approval"
+            elif self.dispatcher is None:
+                detail = "no dispatcher configured; dry-run plan only"
+            else:
+                status, detail = self._dispatch(parsed)
+            lease = TakeoverLease(
+                lease_id=lease.lease_id, operator=lease.operator,
+                acquired_at_ms=lease.acquired_at_ms, expires_at_ms=lease.expires_at_ms,
+                actions=lease.actions + (1 if status == "executed" else 0))
+            self._lease = lease
+            self._action_receipt(lease, parsed, decision, status)
+            return TakeoverPlan(decision=decision.value, status=status, reason=detail,
+                                action_kind=parsed.kind, operator=_digest(lease.operator))
 
     @staticmethod
     def _parse_action(action: Action | Mapping[str, Any]) -> Action:

@@ -290,7 +290,7 @@ loopback-only binding and bearer-token authentication as the task verbs:
 |---|---|
 | `GET /task/operator/status` | active lease summary (operator and lease digests only) + `latest_seq` |
 | `GET /task/operator/events?after=&limit=&include_bytes=` | paged frame metadata (`image_b64` only with `include_bytes=1`) |
-| `GET /task/operator/stream` | SSE `operator.frame` events (`Last-Event-ID` / `after`; expired cursors return `410 cursor_expired`) |
+| `GET /task/operator/stream` | SSE `operator.frame` events (`Last-Event-ID` / `after`; an expired cursor returns `410 cursor_expired` before headers, or an `operator.error` event with code `cursor_expired` mid-stream) |
 | `POST /task/operator/frame` | grab one frame `{width, height}` (default 960x540); no capture backend returns `501 frame_capture_failed` |
 | `POST /task/operator/acquire` | `{operator, ttl_s?}` -> `{lease_id, status}`; a second holder gets `409 takeover_conflict` |
 | `POST /task/operator/heartbeat` | `{lease_id, extend_s?}` |
