@@ -116,6 +116,37 @@ def preflight_step(platform: str, preflight: Callable[..., object] | None = None
     return _named("preflight", step)
 
 
+def screen_step(platform: str, *, capture: Callable[..., object] | None = None,
+                width: int = 320, height: int = 180) -> Callable[[], Check]:
+    """Capture one live full-screen frame and check its size and content digest."""
+    from .drivers import screen as screen_driver
+
+    def step() -> Check:
+        grab = capture or (
+            lambda w, h: screen_driver.capture_with(w, h, gate=False))
+        try:
+            result = grab(width, height)
+        except Exception as exc:
+            return Check("perceive_screen", FAIL, "screen_capture_failed",
+                         f"{type(exc).__name__}: {exc}"[:200])
+        frame = getattr(result, "frame", result)
+        tool = getattr(result, "tool", "injected")
+        if not isinstance(frame, (bytes, bytearray)) or len(frame) != width * height:
+            size = len(frame) if isinstance(frame, (bytes, bytearray)) else -1
+            return Check("perceive_screen", FAIL, "screen_capture_failed",
+                         f"expected {width * height} gray bytes, got {size}")
+        distinct = len(set(frame))
+        if distinct < 2:
+            return Check("perceive_screen", FAIL, "screen_capture_blank",
+                         "captured frame is a single flat value")
+        digest = hashlib.sha256(bytes(frame)).hexdigest()
+        return Check("perceive_screen", PASS, "screen_capture_ok",
+                     f"{width}x{height} gray frame via {tool}; "
+                     f"{distinct} distinct values", digest)
+
+    return _named("perceive_screen", step)
+
+
 def _spawn_fixture(seconds: int, script: Path) -> subprocess.Popen:
     return subprocess.Popen(
         [sys.executable, str(script), "--seconds", str(seconds)],
@@ -299,10 +330,13 @@ def steps_for(platform: str, out_dir: Path, *, timeout: float = DEFAULT_TIMEOUT_
               run=subprocess.run, browser: bool = False) -> list[Callable[[], Check]]:
     if platform == "linux":
         steps = LinuxDesktop(timeout=timeout).steps()
+        steps.insert(1, screen_step("linux"))
     elif platform == "windows":
-        steps = [preflight_step("windows"), *windows_steps(out_dir, run=run)]
+        steps = [preflight_step("windows"), screen_step("windows"),
+                 *windows_steps(out_dir, run=run)]
     elif platform == "macos":
-        steps = [preflight_step("macos"), *macos_steps(out_dir, run=run)]
+        steps = [preflight_step("macos"), screen_step("macos"),
+                 *macos_steps(out_dir, run=run)]
     else:
         steps = []
     if browser:
