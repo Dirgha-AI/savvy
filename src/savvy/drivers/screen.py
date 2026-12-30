@@ -5,9 +5,7 @@ tries ImageMagick ``import`` (raw gray on stdout at the exact size), ``grim``
 (Wayland, PNG on stdout), ``scrot`` and ``gnome-screenshot`` (PNG to a temp
 file); macOS runs ``screencapture -x -t bmp`` and decodes the BMP in Python.
 The first working candidate is sampled to ``width`` x ``height`` gray bytes for
-``perception.changed_regions``. Requires ``SAVVY_LIVE=1`` unless the caller is
-behind ``--live``; commands are argv lists (``shell=False``, bounded timeout)
-with injectable runner, tool lookup and platform.
+``perception.changed_regions``. Requires ``SAVVY_LIVE=1`` unless behind ``--live``.
 """
 from __future__ import annotations
 

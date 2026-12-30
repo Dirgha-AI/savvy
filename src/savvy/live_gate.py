@@ -330,7 +330,8 @@ def steps_for(platform: str, out_dir: Path, *, timeout: float = DEFAULT_TIMEOUT_
               run=subprocess.run, browser: bool = False) -> list[Callable[[], Check]]:
     if platform == "linux":
         steps = LinuxDesktop(timeout=timeout).steps()
-        steps.insert(1, screen_step("linux"))
+        # After perceive_atspi: the fixture window is on screen, so the frame is real.
+        steps.insert(2, screen_step("linux"))
     elif platform == "windows":
         steps = [preflight_step("windows"), screen_step("windows"),
                  *windows_steps(out_dir, run=run)]
