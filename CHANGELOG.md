@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the actuation-mode allowlist; malformed, unknown or stale payloads fail
   closed to `BLOCK`. `bind_batch` validates a whole batch before any step runs.
   Docs: `docs/computer-use/PROTOCOL.md`. Tests: `tests/test_protocol.py`.
+- **Windows live acceptance path** (`scripts/windows_uia_acceptance.py`,
+  `scripts/windows_uia_fixture.ps1`, `scripts/uia_smoke.py`,
+  `scripts/windows_browser_acceptance.py`, `.github/workflows/acceptance-windows.yml`):
+  a WinForms fixture observed through the live Windows UI Automation tree (`savvy.drivers.uia`),
+  a real SendInput click verified by a second UIA read, a real Chrome fixture page worked
+  through `CdpTransport` + `DomDriver`, and the platform test matrix in `docs/testing.md`.
 - **InstaBox offload integration (`savvy.instabox`, `savvy instabox`, `sandbox/instabox` plug).** Clean-room client for the InstaBox REST API (`https://api.instabox.sh`, `X-API-Key` auth): list/get/create machines, run a command (`cmd` or `argv`), suspend/resume/stop/start, delete (`X-Confirm-Delete`), usage, operations. Injectable transport (`UrllibInstaboxTransport`, redirects refused so the key never leaves the origin, per-request read deadline for long execs), typed fail-closed errors, gate-first `InstaboxPlug` (dry-run default, approval for mutating operations, command classified by the gate, non-2xx never reported as executed, bounded `wait_ready`, hash-only receipts) and `savvy instabox machines|get|usage|create|exec|suspend|resume|stop|start|delete|offload` CLI (`offload` uses the create `machineId`, starts/resumes and waits for `running` before exec). Docs: `docs/instabox.md`. Tests: `tests/test_instabox.py`.
 - **Precondition and state checks in the native loop** (`savvy.preconditions`,
   `PreconditionChecker`): `empty_type`, `disabled_target`, `type_without_focus`,
