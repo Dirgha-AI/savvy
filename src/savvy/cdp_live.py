@@ -104,13 +104,16 @@ def list_pages(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT,
 
 
 def pick_page(pages: list[dict], target_url: str | None = None) -> dict:
-    """Choose the page target: URL substring match first, else the first page."""
+    """Choose a page target; an explicit ``target_url`` with no match fails closed."""
     if not pages:
         raise CdpLiveError("targets", f"no page target on this endpoint; {CHROME_HINT}")
     if target_url:
         for page in pages:
             if target_url in page["url"]:
                 return page
+        seen = ", ".join(page["url"] or "?" for page in pages)
+        raise CdpLiveError(
+            "targets", f"no page target matches {target_url!r} (pages: {seen})")
     return pages[0]
 
 
@@ -149,8 +152,10 @@ class CdpSession:
                 transport = self._factory(target)
             else:
                 transport = CdpTransport(host=self.host, port=self.port,
-                                         target_url=self.target_url, timeout=self.timeout)
-                transport.discover()
+                                         timeout=self.timeout)
+                # Attach exactly the target selected above (no second discovery).
+                transport.ws_url = target["ws_url"]
+                transport.page_url = target["url"]
         except CdpError as exc:
             raise CdpLiveError("connect", str(exc)) from exc
         self._transport = transport

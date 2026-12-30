@@ -101,7 +101,9 @@ class DiscoveryTests(unittest.TestCase):
         pages = cdp_live.list_pages(opener=fake_opener)
         self.assertEqual(cdp_live.pick_page(pages)["id"], "p1")
         self.assertEqual(cdp_live.pick_page(pages, "other")["id"], "p2")
-        self.assertEqual(cdp_live.pick_page(pages, "missing")["id"], "p1")
+        with self.assertRaises(CdpLiveError) as ctx:
+            cdp_live.pick_page(pages, "missing")
+        self.assertEqual(ctx.exception.step, "targets")
         with self.assertRaises(CdpLiveError):
             cdp_live.pick_page([])
 
@@ -140,6 +142,41 @@ class SessionTests(unittest.TestCase):
         self.assertTrue(transport.closed)
         with self.assertRaises(CdpLiveError):
             session.snapshot()
+
+    def test_default_transport_attaches_the_selected_target(self):
+        class FakeCdpTransport:
+            def __init__(self, **kwargs):
+                self.kwargs = kwargs
+                self.ws_url = None
+                self.page_url = None
+                self.discover_calls = 0
+                self.closed = False
+
+            def discover(self):
+                self.discover_calls += 1
+                return self.ws_url
+
+            def close(self):
+                self.closed = True
+
+        built = []
+
+        def factory(**kwargs):
+            transport = FakeCdpTransport(**kwargs)
+            built.append(transport)
+            return transport
+
+        session = CdpSession(env={"SAVVY_LIVE": "1"}, opener=fake_opener,
+                             target_url="other")
+        with mock.patch.object(cdp_live, "CdpTransport", side_effect=factory):
+            session.connect()
+        self.assertEqual(len(built), 1)
+        self.assertEqual(built[0].ws_url, TARGETS[2]["webSocketDebuggerUrl"])
+        self.assertEqual(built[0].page_url, TARGETS[2]["url"])
+        self.assertEqual(session.info["page_url"], TARGETS[2]["url"])
+        self.assertEqual(built[0].discover_calls, 0)
+        session.close()
+        self.assertTrue(built[0].closed)
 
     def test_transport_factory_failure_is_named(self):
         def broken(target):
@@ -205,6 +242,16 @@ class CliTests(unittest.TestCase):
                 code = cdp_cli.main(["click", "2", "--live"])
             self.assertEqual(code, 0)
             self.assertIn("click ok", out.getvalue())
+
+            for argv, expected in (
+                    (["fill", "1", "ada", "--live"], "fill ok"),
+                    (["press", "Enter", "--live"], "press ok"),
+                    (["navigate", "https://example.test/next", "--live"], "navigated")):
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    code = cdp_cli.main(argv)
+                self.assertEqual(code, 0, argv)
+                self.assertIn(expected, out.getvalue())
 
     def test_live_error_exits_nonzero(self):
         with mock.patch("savvy.cdp_live.read_version",
