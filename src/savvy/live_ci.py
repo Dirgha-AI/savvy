@@ -1,13 +1,12 @@
 """Live-device / live-desktop CI verification: aggregate live-gate evidence.
 
-Reads one ``report.json`` + ``receipts.jsonl`` per platform (the files
-``savvy live-gate --live`` writes) from a collected evidence directory,
-checks each report is a passed live-gate report, verifies every hash-chained
-receipt log through :func:`savvy.receipts.verify`, records per-platform
-status, evidence digests and the exact commit/run metadata when given, and
-emits one hash-chained verification receipt. Fail closed on a missing
-platform, a failed or malformed check, or a broken receipt chain. Offline:
-no network, no OS probes.
+Reads one ``report.json`` + ``receipts.jsonl`` per platform (what ``savvy
+live-gate --live`` writes) from a collected evidence directory, verifies each
+report is a passed live-gate report bound record-for-record to its
+hash-chained receipt log, records per-platform status, evidence digests and
+commit/run metadata, and emits a hash-chained verification receipt. Fails
+closed on a missing platform, failed/malformed check or broken/mismatched
+chain. Offline: no network, no OS probes.
 """
 from __future__ import annotations
 
@@ -16,7 +15,8 @@ import hashlib
 import json
 import re
 import sys
-from dataclasses import dataclass, field
+from collections import Counter
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .receipts import ReceiptLog, verify
@@ -40,13 +40,6 @@ class PlatformResult:
     counts: dict[str, int] = field(default_factory=lambda: {PASS: 0, FAIL: 0, SKIP: 0})
     errors: list[str] = field(default_factory=list)
 
-    def to_dict(self) -> dict:
-        return {"platform": self.platform, "status": self.status,
-                "report_sha256": self.report_sha256,
-                "receipts_sha256": self.receipts_sha256,
-                "receipts_records": self.receipts_records, "checks": self.checks,
-                "counts": self.counts, "errors": list(self.errors)}
-
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
@@ -60,8 +53,7 @@ def _sha256_file(path: Path) -> str:
 
 
 def _resolve_receipts(report_path: Path, raw: object) -> Path | None:
-    """Find the receipts file: the gate's path or the same file relocated
-    beside the report by a CI artifact download."""
+    """The gate's receipts path, or the same file relocated beside the report."""
     if not isinstance(raw, str) or not raw.strip():
         return None
     for candidate in (Path(raw), report_path.parent / raw,
@@ -92,8 +84,23 @@ def _verify_receipts(path: Path | None) -> tuple[bool, str, int, str]:
     return True, message, records, digest
 
 
+def _chain_checks(path: Path) -> Counter:
+    """Multiset of (name, status, code, evidence) live_gate.check records."""
+    tuples: Counter = Counter()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        rec = json.loads(line)
+        if rec.get("kind") != "live_gate.check":
+            continue
+        payload = rec.get("payload") if isinstance(rec.get("payload"), dict) else {}
+        tuples[(str(payload.get("name", "")), str(payload.get("status", "")),
+                str(payload.get("code", "")), str(payload.get("evidence", "")))] += 1
+    return tuples
+
+
 def evaluate_report(report_path: Path) -> PlatformResult:
-    """Verify one live-gate report and its receipt chain; fail closed."""
+    """Verify one live-gate report bound to its receipt chain; fail closed."""
     try:
         raw = report_path.read_bytes()
         report = json.loads(raw.decode("utf-8"))
@@ -132,11 +139,22 @@ def evaluate_report(report_path: Path) -> PlatformResult:
         result.errors.append("failed checks: " + ", ".join(failed))
     if result.counts[PASS] == 0:
         result.errors.append("no passing check")
-    ok, message, records, receipts_digest = _verify_receipts(
-        _resolve_receipts(report_path, report.get("receipts")))
+    receipts_path = _resolve_receipts(report_path, report.get("receipts"))
+    ok, message, records, receipts_digest = _verify_receipts(receipts_path)
     result.receipts_sha256, result.receipts_records = receipts_digest, records
     if not ok:
         result.errors.append(f"receipts: {message}")
+    else:
+        try:
+            report_tuples = Counter((c["name"], c["status"], c["code"], c["evidence"])
+                                    for c in result.checks)
+            expected = Counter({k: v for k, v in report_tuples.items()
+                                if k[0] != "receipts"})
+            chain = _chain_checks(receipts_path)
+            if (expected - chain) or (chain - report_tuples):
+                result.errors.append("report checks do not match receipt records")
+        except Exception as exc:
+            result.errors.append(f"receipts unreadable: {type(exc).__name__}: {exc}"[:200])
     result.status = PASS if not result.errors else FAIL
     return result
 
@@ -159,15 +177,14 @@ def build_bundle(directory: Path, *, required=None, metadata: dict | None = None
                 entry.errors.append("duplicate report for platform")
                 entry.status = FAIL
         results[result.platform] = result
-    found = set(results)
-    missing = [p for p in required_set if p not in found]
+    missing = [p for p in required_set if p not in results]
     for platform in missing:
         results[platform] = PlatformResult(platform, errors=["missing platform report"])
     for platform, result in results.items():
         if platform not in required_set:
             result.errors.append("unexpected platform: not in required set")
             result.status = FAIL
-    entries = [results[key].to_dict() for key in sorted(results)]
+    entries = [asdict(results[key]) for key in sorted(results)]
     passed = (bool(entries) and not missing
               and all(entry["status"] == PASS for entry in entries))
     return {"version": 1, "passed": passed, "status": PASS if passed else FAIL,
@@ -179,26 +196,34 @@ def emit_receipts(receipts_path: Path, bundle: dict) -> tuple[bool, str]:
     """Append one hash-chained verification receipt per platform plus a summary."""
     try:
         log = ReceiptLog(receipts_path)
-        for entry in bundle["platforms"]:
+        for e in bundle["platforms"]:
             log.append("live_ci.platform", {
-                "platform": entry["platform"], "status": entry["status"],
-                "report_sha256": entry["report_sha256"],
-                "receipts_sha256": entry["receipts_sha256"],
-                "receipts_records": entry["receipts_records"],
-                "checks": entry["counts"], "errors": len(entry["errors"])})
+                "platform": e["platform"], "status": e["status"],
+                "report_sha256": e["report_sha256"], "receipts_sha256": e["receipts_sha256"],
+                "receipts_records": e["receipts_records"],
+                "checks": e["counts"], "errors": len(e["errors"])})
         meta = bundle.get("metadata", {})
         run_url = str(meta.get("run_url", ""))
         log.append("live_ci.summary", {
             "status": bundle["status"], "required": list(bundle["required"]),
-            "missing": list(bundle["missing"]),
-            "platforms": [entry["platform"] for entry in bundle["platforms"]],
-            "commit": str(meta.get("commit", "")),
+            "missing": list(bundle["missing"]), "commit": str(meta.get("commit", "")),
             "run_id": str(meta.get("run_id", "")),
+            "platforms": [e["platform"] for e in bundle["platforms"]],
             "run_url_sha256": _sha256(run_url.encode("utf-8")) if run_url else ""})
         ok, message = verify(receipts_path)
     except Exception as exc:
         return False, f"{type(exc).__name__}: {exc}"[:200]
     return (True, message) if ok else (False, message)
+
+
+def _write_bundle(path: Path, bundle: dict) -> str:
+    try:
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_text(json.dumps(bundle, indent=2, sort_keys=True) + "\n",
+                              encoding="utf-8")
+    except OSError as exc:
+        return f"bundle write failed: {exc}"
+    return ""
 
 
 def verify_directory(directory: Path, *, required=None, metadata: dict | None = None,
@@ -210,28 +235,32 @@ def verify_directory(directory: Path, *, required=None, metadata: dict | None = 
     if gate_exit not in (None, 0):
         bundle["errors"] = [f"gate exited {int(gate_exit)}"]
         bundle["passed"], bundle["status"] = False, FAIL
-    bundle["receipts"], bundle["receipts_verified"] = "", False
+    bundle["receipts"], bundle["receipts_verified"], problem = "", False, ""
+    target = None
     if not directory.is_dir():
         bundle["passed"], bundle["status"] = False, FAIL
-        bundle["errors"] = ["evidence directory missing"]
-        bundle["receipts_message"] = "evidence directory missing"
+        bundle["errors"], problem = ["evidence directory missing"], "evidence directory missing"
     else:
         target = (Path(receipts_path) if receipts_path is not None
                   else directory / "live-ci-receipts.jsonl")
-        ok, message = emit_receipts(target, bundle)
-        bundle["receipts"], bundle["receipts_verified"] = str(target), ok
-        bundle["receipts_message"] = message
-        if not ok:
+        bundle["receipts"] = str(target)
+        if out_path is not None:
+            problem = _write_bundle(out_path, bundle)
+        if problem:
             bundle["passed"], bundle["status"] = False, FAIL
+        else:
+            ok, message = emit_receipts(target, bundle)
+            bundle["receipts_verified"] = ok
+            if not ok:
+                bundle["passed"], bundle["status"], problem = False, FAIL, message
+    bundle["receipts_message"] = problem
     if out_path is not None:
-        try:
-            Path(out_path).parent.mkdir(parents=True, exist_ok=True)
-            Path(out_path).write_text(
-                json.dumps(bundle, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        except OSError as exc:
-            bundle["passed"], bundle["status"] = False, FAIL
-            bundle["receipts_message"] = f"bundle write failed: {exc}"
         bundle["bundle_path"] = str(out_path)
+        if problem or target is not None:
+            error = _write_bundle(out_path, bundle)
+            if error:
+                bundle["passed"], bundle["status"] = False, FAIL
+                bundle["receipts_message"] = error
     return bundle
 
 
@@ -249,40 +278,33 @@ def _parse_required(raw: str | None) -> tuple[str, ...]:
 def _parse_metadata(args) -> dict:
     meta: dict[str, str] = {}
     if args.commit:
-        sha = args.commit.strip().lower()
-        if not _COMMIT_RE.fullmatch(sha):
+        meta["commit"] = args.commit.strip().lower()
+        if not _COMMIT_RE.fullmatch(meta["commit"]):
             raise ValueError("commit must be 7-40 lowercase hex characters")
-        meta["commit"] = sha
     if args.run_id:
-        run_id = str(args.run_id).strip()
-        if not _RUN_ID_RE.fullmatch(run_id):
+        meta["run_id"] = str(args.run_id).strip()
+        if not _RUN_ID_RE.fullmatch(meta["run_id"]):
             raise ValueError("run id must be 1-64 of [A-Za-z0-9._-]")
-        meta["run_id"] = run_id
     if args.run_url:
-        url = str(args.run_url).strip()
-        if not url.startswith("https://") or len(url) > 400:
+        meta["run_url"] = str(args.run_url).strip()
+        if not meta["run_url"].startswith("https://") or len(meta["run_url"]) > 400:
             raise ValueError("run url must be an https URL under 400 chars")
-        meta["run_url"] = url
     return meta
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog="savvy live-ci",
-        description="Aggregate live-gate evidence across platforms (offline).")
+    parser = argparse.ArgumentParser(prog="savvy live-ci",
+                                     description="Aggregate live-gate evidence (offline).")
     sub = parser.add_subparsers(dest="command")
     rep = sub.add_parser("report", help="verify collected reports and receipt logs")
-    rep.add_argument("--dir", type=Path, required=True,
-                     help="directory holding collected report.json/receipts.jsonl")
+    rep.add_argument("--dir", type=Path, required=True, help="collected evidence directory")
     rep.add_argument("--json", action="store_true", help="print the bundle as JSON")
     rep.add_argument("--out", type=Path, help="write the bundle JSON here")
-    rep.add_argument("--receipts", type=Path,
-                     help="receipt log (default <dir>/live-ci-receipts.jsonl)")
-    rep.add_argument("--require", default="",
-                     help="required platforms (default: linux,macos,windows)")
+    rep.add_argument("--receipts", type=Path, help="receipt log (default <dir>/live-ci-receipts.jsonl)")
+    rep.add_argument("--require", default="", help="required platforms (default: linux,macos,windows)")
     rep.add_argument("--commit", default="", help="exact commit sha for run metadata")
     rep.add_argument("--run-id", default="", help="CI run id for run metadata")
-    rep.add_argument("--run-url", default="", help="CI run URL (digest only in the receipt)")
+    rep.add_argument("--run-url", default="", help="CI run URL (digest only in receipt)")
     args = parser.parse_args(argv)
     if args.command != "report":
         parser.print_help()
@@ -304,15 +326,11 @@ def main(argv: list[str] | None = None) -> int:
     else:
         verdict = "PASSED" if bundle["passed"] else "FAILED"
         missing = ", ".join(bundle["missing"]) or "none"
-        print(f"live-ci: {verdict} ({len(bundle['platforms'])} platform(s); "
-              f"missing: {missing})")
-        for entry in bundle["platforms"]:
-            counts = entry["counts"]
-            line = (f"  [{entry['status']}] {entry['platform']}: {counts['pass']} pass, "
-                    f"{counts['fail']} fail, {counts['skip']} skip")
-            if entry["errors"]:
-                line += "; " + "; ".join(entry["errors"])
-            print(line)
+        print(f"live-ci: {verdict} ({len(bundle['platforms'])} platform(s); missing: {missing})")
+        for e in bundle["platforms"]:
+            c = e["counts"]
+            line = f"  [{e['status']}] {e['platform']}: {c['pass']} pass, {c['fail']} fail, {c['skip']} skip"
+            print(line + ("; " + "; ".join(e["errors"]) if e["errors"] else ""))
     return 0 if bundle["passed"] else 1
 
 

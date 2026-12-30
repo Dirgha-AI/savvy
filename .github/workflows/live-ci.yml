@@ -1,8 +1,5 @@
-# Live-device / live-desktop CI verification: runs the existing live gate on a
-# three-OS matrix, uploads each platform's report + receipts as an artifact,
-# then one aggregate job verifies every platform offline and fails on any
-# missing, failed or tampered platform. The acceptance-*.yml workflows stay
-# unchanged; this workflow adds the cross-platform evidence bundle.
+# Live-device / live-desktop CI verification: live gate on a three-OS matrix,
+# per-platform evidence artifacts, then one offline aggregate verdict.
 name: Savvy live CI verification
 
 on:

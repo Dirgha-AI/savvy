@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Per-platform live-CI wrapper: run the live gate, then verify its evidence.
 
-Linux runs the gate through scripts/linux_live_gate.sh (private Xvfb + D-Bus
-+ AT-SPI); macOS and Windows run savvy.live_gate directly. The wrapper then
-aggregates the platform's own report into a verification bundle + hash-chained
-receipt and exits non-zero unless the gate passed and the chain verifies.
-Usage: python scripts/live_ci_verify.py --platform linux --out live-ci-out
+Linux runs scripts/linux_live_gate.sh (Xvfb + D-Bus + AT-SPI); macOS and
+Windows run savvy.live_gate directly. The wrapper aggregates the platform's
+report into a verification bundle + receipt and exits non-zero unless the
+gate passed and the chain verifies.
 """
 from __future__ import annotations
 
@@ -35,8 +34,7 @@ def run_gate(platform: str, out_dir: Path, *, run=subprocess.run) -> tuple[int, 
     out_dir.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     src = str(ROOT / "src")
-    previous = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = src + (os.pathsep + previous if previous else "")
+    env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     try:
         proc = run(gate_command(platform, out_dir), cwd=str(ROOT), env=env, check=False)
         return int(proc.returncode), ""
@@ -45,8 +43,7 @@ def run_gate(platform: str, out_dir: Path, *, run=subprocess.run) -> tuple[int, 
 
 
 def main(argv: list[str] | None = None, *, run=subprocess.run) -> int:
-    parser = argparse.ArgumentParser(
-        description="Run the live gate for one platform and verify its evidence.")
+    parser = argparse.ArgumentParser(description="Run the live gate and verify its evidence.")
     parser.add_argument("--platform", default=platform_name())
     parser.add_argument("--out", type=Path, default=Path("live-ci-out"))
     parser.add_argument("--json", action="store_true")
@@ -55,13 +52,12 @@ def main(argv: list[str] | None = None, *, run=subprocess.run) -> int:
     if platform not in PLATFORMS:
         print(f"live-ci-verify: unsupported platform {platform!r}", file=sys.stderr)
         return 2
-    out_dir = Path(args.out)
+    out_dir = Path(args.out).resolve()
     code, error = run_gate(platform, out_dir, run=run)
     if error:
         print(f"live-ci-verify: gate did not run: {error}", file=sys.stderr)
     bundle = live_ci.verify_directory(
-        out_dir, required=(platform,),
-        receipts_path=out_dir / "live-ci-receipts.jsonl",
+        out_dir, required=(platform,), receipts_path=out_dir / "live-ci-receipts.jsonl",
         out_path=out_dir / "live-ci-bundle.json", gate_exit=code)
     passed = code == 0 and bool(bundle["passed"])
     if args.json:
