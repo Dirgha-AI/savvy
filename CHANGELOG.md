@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Bounded worker pool with a priority queue (`savvy.worker_pool`, `savvy pool`).** `WorkerPool` runs jobs on a capped number of threads with a min-heap priority queue (FIFO ties), bounded queue, duplicate/closed/overflow refusals, capped retries, queued-job cancel and graceful shutdown; with no runner jobs complete as `planned` (dry-run). Every finished job appends a hash-only `worker.job` receipt (job-id digest, priority, status, attempts, duration, error digest; never the job id or payload). `plan_jobs` and `savvy pool plan --jobs FILE` validate a JSONL queue and print the deterministic dispatch plan. Docs: `docs/worker-pool.md`. Tests: `tests/test_worker_pool.py`.
 - **Policy-rendered overlay and timed confirm** (`savvy.overlay`):
   `OverlayHud.set_verdict` renders the exact pending action
   with its gate verdict (`ALLOW` / `REQUIRE_APPROVAL` / `DENY`,
