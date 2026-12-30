@@ -144,10 +144,26 @@ def main(argv: list[str] | None = None) -> int:
         from .preflight import main as preflight_main
 
         return preflight_main(args[1:])
+    if args[0] == "live-gate":
+        from .live_gate import main as live_gate_main
+
+        return live_gate_main(args[1:])
+    if args[0] == "live-browser":
+        from .live_browser import main as live_browser_main
+
+        return live_browser_main(args[1:])
+    if args[0] == "desktop-seat":
+        from .desktop_seat import main as desktop_seat_main
+
+        return desktop_seat_main(args[1:])
     if args[0] == "schedule":
         from .schedule_cli import main as schedule_main
 
         return schedule_main(args[1:])
+    if args[0] == "webhook":
+        from .webhook_cli import main as webhook_main
+
+        return webhook_main(args[1:])
     if args[0] == "evaluate-pair":
         return _cmd_evaluate_pair(args[1:])
     if args[0] in ("local", "code", "verify"):
@@ -168,15 +184,19 @@ def main(argv: list[str] | None = None) -> int:
         print("       savvy task start|status|pause|resume|stop|inject|respond|events"
               "|screenshots|serve ...")
         print("       savvy schedule add|list|remove|tick ...")
+        print("       savvy webhook sign|verify|serve ...")
         print("       savvy run --instruction TEXT (--script FILE | --base-url URL)")
         print("       savvy models list|show|serve <id>|default")
         print("       savvy parse TEXT [--native] [--json]")
         print("       savvy trajectories show <path> [--json]")
         print("       savvy instabox machines|get|usage|create|exec|suspend|resume|stop|start|delete|offload ...")
         print("       savvy preflight [--json]")
+        print("       savvy live-gate [--live] [--out DIR] [--json]")
+        print("       savvy live-browser [--live] [--profile DIR] [--out DIR] [--json]")
+        print("       savvy desktop-seat [up|down] [--live] [--id ID] [--out DIR]")
         print("       savvy evaluate-pair --pair-id ID --base ANSWER --twin ANSWER [--json]")
         return 0
-    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, schedule, run, models, parse, instabox, preflight, evaluate-pair)")
+    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, schedule, webhook, run, models, parse, instabox, preflight, live-gate, live-browser, desktop-seat, evaluate-pair)")
     return 2
 
 
