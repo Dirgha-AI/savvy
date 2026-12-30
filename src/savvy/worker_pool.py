@@ -25,7 +25,7 @@ from .receipts import ReceiptLog
 
 MAX_WORKERS = 32
 MAX_QUEUE = 4096
-_JOB_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+_JOB_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 FINAL = ("done", "failed", "planned", "cancelled")
 
 __all__ = [
@@ -59,7 +59,7 @@ def _digest(text: str) -> str:
 
 
 def _check_job_id(job_id: object) -> str:
-    if not isinstance(job_id, str) or not _JOB_ID_RE.match(job_id):
+    if not isinstance(job_id, str) or not _JOB_ID_RE.fullmatch(job_id):
         raise WorkerPoolError("job_id must match [A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
     return job_id
 
@@ -182,25 +182,26 @@ class WorkerPool:
                 try:
                     value = self._runner({"job_id": job_id, "payload": job["payload"],
                                           "priority": priority, "attempt": attempt})
-                except Exception as exc:
+                except BaseException as exc:  # noqa: BLE001 - keep the worker alive
                     status, err_type, err_msg = "failed", type(exc).__name__, str(exc)
             duration = max(0, self._clock() - started)
             result = JobResult(job_id=job_id, status=status, priority=priority,
                                attempts=attempt, duration_ms=duration,
                                error_type=err_type, error_sha256=_digest(err_msg),
                                value=value)
-            retry = status == "failed" and attempt <= self._max_retries
             with self._cond:
                 self._running -= 1
+                retry = (status == "failed" and attempt <= self._max_retries
+                         and not self._closed and len(self._heap) < self.max_queue)
                 if retry:
                     job["status"] = "queued"
                     heapq.heappush(self._heap, (priority, job["seq"], job_id))
-                else:
-                    job["status"] = status
-                    job["result"] = result
-                self._cond.notify_all()
-            if not retry:
+                    self._cond.notify_all()
+                    continue
                 self._record(result)
+                job["status"] = status
+                job["result"] = result
+                self._cond.notify_all()
 
     def _result(self, job: dict[str, Any]) -> JobResult:
         result = job["result"]
@@ -230,8 +231,8 @@ class WorkerPool:
                                       attempts=job["attempts"], duration_ms=0)
             self._heap = [(p, s, j) for (p, s, j) in self._heap if j != job_id]
             heapq.heapify(self._heap)
+            self._record(job["result"])
             self._cond.notify_all()
-        self._record(job["result"])
         return True
 
     def pending(self) -> list[str]:
@@ -298,8 +299,12 @@ class WorkerPool:
             self._cond.notify_all()
         for result in cancelled:
             self._record(result)
+        deadline = time.monotonic() + 5
         for thread in self._threads:
-            thread.join(timeout=5)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            thread.join(timeout=remaining)
 
     def __enter__(self) -> "WorkerPool":
         return self

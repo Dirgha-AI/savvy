@@ -208,6 +208,60 @@ class ValidationTests(unittest.TestCase):
         with self.assertRaises(PoolClosedError):
             pool.submit("after-close")
 
+    def test_base_exception_keeps_worker_alive_and_id_trailing_newline(self):
+        def runner(job):
+            if job["job_id"] == "exit":
+                raise SystemExit("stop")
+            return job["job_id"]
+
+        pool = WorkerPool(max_workers=1, runner=runner)
+        try:
+            with self.assertRaises(WorkerPoolError):
+                pool.submit("abc\n")
+            pool.submit("exit", priority=-1)
+            pool.submit("good")
+            stats = pool.drain(timeout_s=5)
+            self.assertEqual((stats["failed"], stats["done"]), (1, 1))
+            self.assertEqual(pool.wait("exit").error_type, "SystemExit")
+            self.assertEqual(pool.wait("good").status, "done")
+        finally:
+            pool.shutdown()
+
+    def test_no_retry_after_shutdown(self):
+        started = threading.Event()
+        gate = threading.Event()
+        calls = {"n": 0}
+
+        def runner(job):
+            calls["n"] += 1
+            started.set()
+            gate.wait(0.3)
+            raise RuntimeError("fail")
+
+        pool = WorkerPool(max_workers=1, runner=runner, max_retries=3)
+        pool.submit("job")
+        self.assertTrue(started.wait(5))
+        pool.shutdown(cancel_pending=True)
+        result = pool.wait("job", timeout_s=5)
+        gate.set()
+        self.assertEqual((result.status, result.attempts), ("failed", 1))
+        self.assertEqual(calls["n"], 1)
+
+    def test_receipt_written_before_drain_returns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = Path(tmp) / "receipts.jsonl"
+            pool = WorkerPool(max_workers=1, runner=lambda job: "ok",
+                              receipts=ReceiptLog(log_path))
+            try:
+                pool.submit("one")
+                pool.submit("two")
+                stats = pool.drain(timeout_s=5)
+                self.assertEqual(stats["done"], 2)
+                self.assertEqual(len(log_path.read_text(encoding="utf-8").splitlines()), 2)
+                self.assertTrue(verify(log_path)[0])
+            finally:
+                pool.shutdown()
+
     def test_pool_full(self):
         started = threading.Event()
         gate = threading.Event()
