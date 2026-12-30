@@ -4,9 +4,8 @@ A background watcher polls the focused window, diffs each capture against the
 last emitted frame with the perception block rule, and emits only when the
 change exceeds ``screen_diff_threshold``. Bursts coalesce (newest pending frame
 wins). A bounded ring keeps recent frames and step records so the model sees
-motion, not a slideshow. Audio tokens are bounded transcript text with
-monotonic timestamps and no raw audio retention. A stale stream fails closed in
-the loop (``stream.stale``).
+motion, not a slideshow; audio tokens are bounded transcript text with monotonic
+timestamps and no raw audio retention. A stale stream fails closed in the loop.
 """
 from __future__ import annotations
 
@@ -49,7 +48,6 @@ class FrameEvent:
             "width": self.width,
             "height": self.height,
         }
-
 
 class FrameSource(Protocol):
     """A perception source the native loop can start, stop and consume."""
@@ -238,7 +236,6 @@ class AudioSegment:
 
     timestamp: float
     text: str
-
 
 class AudioTokens:
     """Bounded text-only transcript segments from the voice lane.
