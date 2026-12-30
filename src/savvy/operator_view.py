@@ -20,10 +20,12 @@ takeover lease:
 from __future__ import annotations
 
 import base64
+import functools
 import hashlib
 import hmac
 import json
 import secrets
+import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -71,6 +73,32 @@ class TakeoverDenied(OperatorError):
 
 def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def _synchronized(method):
+    """Serialize OperatorView calls across ThreadingHTTPServer request threads."""
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return wrapper
+
+
+def parse_action(action: Action | Mapping[str, Any]) -> Action:
+    """Validate an operator action (an ``Action`` or ``{kind, text, target}``)."""
+    if isinstance(action, Action):
+        return action
+    if not isinstance(action, Mapping):
+        raise OperatorError("action must be an Action or an object")
+    unknown = set(action) - {"kind", "text", "target"}
+    if unknown:
+        raise OperatorError(f"action has unknown fields: {sorted(unknown)}")
+    kind, text, target = action.get("kind"), action.get("text", ""), action.get("target", "")
+    if not isinstance(kind, str) or not isinstance(text, str) or not isinstance(target, str):
+        raise OperatorError("action kind, text and target must be strings")
+    if not kind.strip():
+        raise OperatorError("action kind must be a non-empty string")
+    return Action(kind=kind.strip(), text=text, target=target)
 
 
 @dataclass(frozen=True)
@@ -164,12 +192,17 @@ class OperatorView:
         self._bytes_held = 0
         self._next_seq = 0
         self._lease: TakeoverLease | None = None
+        # The task HTTP server is a ThreadingHTTPServer, so every public
+        # method may run concurrently on different request threads.
+        self._lock = threading.RLock()
 
     # -- frame stream --------------------------------------------------------
     @property
+    @_synchronized
     def latest_seq(self) -> int:
         return self._next_seq - 1
 
+    @_synchronized
     def grab(self, width: int, height: int) -> FrameRecord:
         if self.capture is None:
             raise FrameCaptureError("no capture backend configured")
@@ -203,6 +236,7 @@ class OperatorView:
             "width": width, "height": height, "bytes": record.bytes_len})
         return record
 
+    @_synchronized
     def events(self, after: int = -1, limit: int = 50,
                include_bytes: bool = False) -> list[dict]:
         if isinstance(after, bool) or not isinstance(after, int) or after < -1:
@@ -215,6 +249,7 @@ class OperatorView:
         selected = [frame for frame in self._frames if frame.seq > after][:limit]
         return [frame.to_event(include_bytes=include_bytes) for frame in selected]
 
+    @_synchronized
     def sse(self, after: int = -1, limit: int = 50,
             include_bytes: bool = False) -> str:
         chunks = []
@@ -227,6 +262,7 @@ class OperatorView:
     def _now(self) -> int:
         return int(self.clock_ms())
 
+    @_synchronized
     def expire(self) -> None:
         lease = self._lease
         if lease is not None and self._now() >= lease.expires_at_ms:
@@ -236,6 +272,7 @@ class OperatorView:
                 "lease": _digest(lease.lease_id), "operator": _digest(lease.operator),
                 "actions": lease.actions})
 
+    @_synchronized
     def status(self) -> dict:
         self.expire()
         lease = self._lease
@@ -245,6 +282,7 @@ class OperatorView:
         out["latest_seq"] = self.latest_seq
         return out
 
+    @_synchronized
     def acquire(self, operator: str, ttl_s: int = DEFAULT_TTL_S) -> TakeoverLease:
         if not isinstance(operator, str) or not operator.strip():
             raise OperatorError("operator must be a non-empty string")
@@ -269,6 +307,7 @@ class OperatorView:
             "acquired_at_ms": lease.acquired_at_ms, "expires_at_ms": lease.expires_at_ms})
         return lease
 
+    @_synchronized
     def _active(self, lease_id: str) -> TakeoverLease:
         self.expire()
         if self._lease is None:
@@ -278,6 +317,7 @@ class OperatorView:
             raise TakeoverRequired("lease id does not match the active lease")
         return self._lease
 
+    @_synchronized
     def heartbeat(self, lease_id: str, extend_s: int | None = None) -> TakeoverLease:
         lease = self._active(lease_id)
         if extend_s is not None:
@@ -290,6 +330,7 @@ class OperatorView:
             self._lease = lease
         return lease
 
+    @_synchronized
     def release(self, lease_id: str) -> None:
         lease = self._active(lease_id)
         self._lease = None
@@ -298,6 +339,7 @@ class OperatorView:
             "lease": _digest(lease.lease_id), "operator": _digest(lease.operator),
             "actions": lease.actions})
 
+    @_synchronized
     def force_release(self, reason: str = "revoked") -> bool:
         """Embedding-side stop: release any active lease and record why."""
         self.expire()
@@ -311,6 +353,7 @@ class OperatorView:
             "actions": lease.actions, "reason": reason[:64] or "revoked"})
         return True
 
+    @_synchronized
     def inject(self, lease_id: str, action: Action | Mapping[str, Any], *,
                approval_id: str | None = None) -> TakeoverPlan:
         lease = self._active(lease_id)
@@ -338,17 +381,7 @@ class OperatorView:
 
     @staticmethod
     def _parse_action(action: Action | Mapping[str, Any]) -> Action:
-        if isinstance(action, Action):
-            return action
-        if not isinstance(action, Mapping):
-            raise OperatorError("action must be an Action or an object")
-        unknown = set(action) - {"kind", "text", "target"}
-        if unknown:
-            raise OperatorError(f"action has unknown fields: {sorted(unknown)}")
-        kind, text, target = action.get("kind"), action.get("text", ""), action.get("target", "")
-        if not isinstance(kind, str) or not isinstance(text, str) or not isinstance(target, str):
-            raise OperatorError("action kind, text and target must be strings")
-        return Action(kind=kind.strip(), text=text, target=target)
+        return parse_action(action)
 
     def _dispatch(self, action: Action) -> tuple[str, str]:
         assert self.dispatcher is not None

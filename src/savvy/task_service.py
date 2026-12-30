@@ -1679,6 +1679,69 @@ class TaskService:
             self._condition.notify_all()
             return payload
 
+    def consume_approval(self, action: Action, approval_id: str, *,
+                         actor: str = "operator") -> str | None:
+        """Consume one single-use approval token bound to ``action``.
+
+        For dispatches that do not belong to a task (the operator takeover
+        inject path). Returns ``None`` when the token was valid and burned,
+        otherwise a short fail-closed denial reason.
+        """
+        if not isinstance(action, Action):
+            return "action must be an Action"
+        if not isinstance(approval_id, str) or not approval_id.strip():
+            return "approval id required"
+        approval_id = approval_id.strip()
+        digest = action_hash(action)
+        with self._condition:
+            token = self._approvals.get(approval_id)
+            if token is None:
+                try:
+                    row = self.persistence.get_approval(approval_id)
+                except PersistenceError:
+                    return "approval store unavailable"
+                if row is None:
+                    return "unknown approval id"
+                if row["consumed_at"] is not None:
+                    return "already used"
+                if row["decision"] != "approved":
+                    return "approval denied"
+                if row["action_hash"] != digest:
+                    return "action mismatch"
+                try:
+                    token = Approval(
+                        action_hash=str(row["action_hash"]),
+                        expires_at=float(row["expires_at"]),
+                        nonce=str(row["nonce"]),
+                        signature=str(row["signature"]),
+                        source=str(row["source"] or "human"),
+                    )
+                except ValueError:
+                    return "malformed approval"
+                self._approvals[approval_id] = token
+            if not self.approval_authority.consume(action, token):
+                detail = self.approval_authority.last_error or "rejected"
+                if detail == "already used":
+                    self._approvals.pop(approval_id, None)
+                return detail
+            try:
+                consumed = self.persistence.consume_approval(
+                    approval_id, digest, actor=actor
+                )
+            except PersistenceError:
+                self._approvals.pop(approval_id, None)
+                return "approval store unavailable"
+            self._approvals.pop(approval_id, None)
+            if consumed.get("status") != "ok":
+                return str(consumed.get("reason") or "rejected")
+            self._receipt("task.approval", {
+                "decision": "granted",
+                "action_hash": digest,
+                "actor": actor,
+                "surface": "operator",
+            })
+            return None
+
     def approval_record(self, approval_id: str) -> dict[str, Any] | None:
         with self._condition:
             return self.persistence.get_approval(approval_id)

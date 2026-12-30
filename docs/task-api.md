@@ -278,3 +278,31 @@ appends a `task.artifact` receipt (`artifact_sha256`, `artifact_size`,
   Restart recovery pauses non-terminal tasks instead of resuming them.
 - **Loopback plain HTTP.** No TLS; intended for local bridge processes only.
   Do not expose the port or token file to other users.
+
+## Operator view endpoints
+
+The task server mounts an `OperatorView` (inject one with
+`TaskServer(..., operator_view=OperatorView(capture=...))`; otherwise the
+server creates one with no capture backend). All routes use the same
+loopback-only binding and bearer-token authentication as the task verbs:
+
+| Route | Purpose |
+|---|---|
+| `GET /task/operator/status` | active lease summary (operator and lease digests only) + `latest_seq` |
+| `GET /task/operator/events?after=&limit=&include_bytes=` | paged frame metadata (`image_b64` only with `include_bytes=1`) |
+| `GET /task/operator/stream` | SSE `operator.frame` events (`Last-Event-ID` / `after`; an expired cursor returns `410 cursor_expired` before headers, or an `operator.error` event with code `cursor_expired` mid-stream) |
+| `POST /task/operator/frame` | grab one frame `{width, height}` (default 960x540); no capture backend returns `501 frame_capture_failed` |
+| `POST /task/operator/acquire` | `{operator, ttl_s?}` -> `{lease_id, status}`; a second holder gets `409 takeover_conflict` |
+| `POST /task/operator/heartbeat` | `{lease_id, extend_s?}` |
+| `POST /task/operator/release` | `{lease_id}` |
+| `POST /task/operator/inject` | `{lease_id, action, approval_id?}` -> gate-classified plan (`planned`, `needs_approval`, `executed`, `refused`) |
+
+Operator inject is gate-classified first: a blocked action returns
+`403 takeover_denied`, a confirmation without an approval id returns
+`needs_approval`, and a confirmation with an `approval_id` is checked and
+consumed through `TaskService.consume_approval` (the same single-use
+`ApprovalAuthority` token used by task actions; bad, mismatched or reused
+tokens return `403 approval_denied`). `TaskHttpClient` exposes the same
+surface as `operator_status`, `operator_events`, `operator_frame`,
+`operator_acquire`, `operator_heartbeat`, `operator_release` and
+`operator_inject`.
