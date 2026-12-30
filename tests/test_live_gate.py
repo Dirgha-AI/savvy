@@ -150,6 +150,33 @@ class LinuxGateTests(unittest.TestCase):
 
 
 class GateRunnerTests(unittest.TestCase):
+    def test_failed_preflight_short_circuits_remaining_probes(self):
+        calls = []
+
+        def slow_probe():
+            calls.append("input_click")
+            return live_gate.Check("input_click", live_gate.PASS, "ok", "unexpected")
+
+        slow_probe.__name__ = "input_click"
+
+        def cleanup():
+            calls.append("fixture_cleanup")
+            return live_gate.Check("fixture_cleanup", live_gate.PASS,
+                                   "fixture_stopped", "no fixture started")
+
+        cleanup.__name__ = "fixture_cleanup"
+
+        blocked = live_gate._named(
+            "preflight",
+            lambda: live_gate.Check("preflight", live_gate.FAIL,
+                                    "preflight_blocked", "blocked: no_display_session"))
+        report = live_gate.run_gate("linux", [blocked, slow_probe, cleanup])
+        self.assertFalse(report.passed)
+        self.assertEqual(calls, ["fixture_cleanup"])
+        skipped = by_name(report, "input_click")
+        self.assertEqual(skipped.status, live_gate.SKIP)
+        self.assertEqual(skipped.code, "skipped_after_failure")
+
     def test_raising_step_becomes_a_failed_check(self):
         def explode():
             raise RuntimeError("probe blew up")

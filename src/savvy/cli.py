@@ -140,6 +140,10 @@ def main(argv: list[str] | None = None) -> int:
         from .task_cli import main as task_main
 
         return task_main(args[1:])
+    if args[0] == "totp":
+        from .totp_cli import main as totp_main
+
+        return totp_main(args[1:])
     if args[0] == "preflight":
         from .preflight import main as preflight_main
 
@@ -190,13 +194,14 @@ def main(argv: list[str] | None = None) -> int:
         print("       savvy parse TEXT [--native] [--json]")
         print("       savvy trajectories show <path> [--json]")
         print("       savvy instabox machines|get|usage|create|exec|suspend|resume|stop|start|delete|offload ...")
+        print("       savvy totp code <handle> | verify <handle> <code> [--secrets-file PATH] [--json]")
         print("       savvy preflight [--json]")
         print("       savvy live-gate [--live] [--out DIR] [--json]")
         print("       savvy live-browser [--live] [--profile DIR] [--out DIR] [--json]")
         print("       savvy desktop-seat [up|down] [--live] [--id ID] [--out DIR]")
         print("       savvy evaluate-pair --pair-id ID --base ANSWER --twin ANSWER [--json]")
         return 0
-    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, schedule, webhook, run, models, parse, instabox, preflight, live-gate, live-browser, desktop-seat, evaluate-pair)")
+    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, schedule, webhook, run, models, parse, instabox, totp, preflight, live-gate, live-browser, desktop-seat, evaluate-pair)")
     return 2
 
 
