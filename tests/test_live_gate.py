@@ -189,8 +189,10 @@ class ScriptStepTests(unittest.TestCase):
             steps = live_gate.windows_steps(Path(tmp), run=run)
             self.assertEqual([s.__name__ for s in steps],
                              ["windows_uia", "windows_browser"])
-            (Path(tmp) / "windows_uia").mkdir(parents=True)
-            (Path(tmp) / "windows_uia" / "uia-after-click.json").write_text("[]")
+            for sub, evidence in (("windows_uia", "uia-after-click.json"),
+                                  ("windows_browser", "dom-snapshot.json")):
+                (Path(tmp) / sub).mkdir(parents=True)
+                (Path(tmp) / sub / evidence).write_text("[]")
             checks = [step() for step in steps]
             self.assertTrue(all(c.status == live_gate.PASS for c in checks))
             self.assertEqual(len(checks[0].evidence), 64)
@@ -203,10 +205,14 @@ class ScriptStepTests(unittest.TestCase):
         self.assertEqual((check.status, check.code), (live_gate.FAIL, "acceptance_failed"))
         self.assertIn("FAIL: label did not change", check.detail)
         run = self.FakeRun()
-        steps = live_gate.macos_steps(Path(tempfile.gettempdir()), run=run)
-        self.assertEqual([s.__name__ for s in steps], ["macos_ax_input"])
-        self.assertEqual(steps[0]().status, live_gate.PASS)
-        self.assertIn("macos_ax_acceptance.sh", run.argvs[0][1])
+        with tempfile.TemporaryDirectory() as tmp:
+            steps = live_gate.macos_steps(Path(tmp), run=run)
+            self.assertEqual([s.__name__ for s in steps], ["macos_ax_input"])
+            self.assertEqual(steps[0]().code, "evidence_missing")
+            (Path(tmp) / "macos_ax").mkdir(exist_ok=True)
+            (Path(tmp) / "macos_ax" / "ax-after-input.json").write_text("{}")
+            self.assertEqual(steps[0]().status, live_gate.PASS)
+            self.assertIn("macos_ax_acceptance.sh", run.argvs[0][1])
         self.assertEqual(live_gate.steps_for("plan9", Path(".")), [])
 
 

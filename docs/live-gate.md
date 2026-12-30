@@ -18,14 +18,11 @@ savvy live-gate --live --out /tmp/savvy-live-gate --json
 |---|---|
 | `preflight` | OS permission preflight is ready; screen-capture blockers are advisory (perception here is the accessibility tree, not pixels). |
 | `perceive_atspi` | Linux: a GTK fixture window's controls are visible in the live AT-SPI tree. |
-| `input_click` | Linux: a real `xdotool`/`ydotool` click on the fixture button changes its label to `Button clicked` in the tree. |
-| `input_type` | Linux: real typing into the fixture entry renders `Entry: <text>` in the tree. |
+| `input_click` / `input_type` | Linux: a real `xdotool`/`ydotool` click changes the fixture label to `Button clicked` and typing renders `Entry: <text>` in the tree. |
 | `fixture_cleanup` | Linux: the fixture process is terminated. |
-| `windows_uia` / `windows_browser` | Windows: `scripts/windows_uia_acceptance.py` (UIA + SendInput click + UIA readback) and `scripts/windows_browser_acceptance.py` (Chrome CDP + `DomDriver`). |
+| `windows_uia` / `windows_browser` | Windows: `scripts/windows_uia_acceptance.py` (UIA + SendInput click + UIA readback) and `scripts/windows_browser_acceptance.py` (Chrome CDP + `DomDriver`); each must leave its evidence dump. |
 | `macos_ax_input` | macOS: `scripts/macos_ax_acceptance.sh` (live AX dump of TextEdit, then a System Events keystroke re-read through AX). |
 | `receipts` | The hash chain verifies. |
-
-A raising probe, a missing tool or a missing readback is a failed check.
 
 ## Linux runner and CI
 

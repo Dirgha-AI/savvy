@@ -1,11 +1,10 @@
 """Live acceptance gate: real OS input + perception on a real desktop.
 
-Proves the live path: Savvy reads a desktop's accessibility tree and injects
-real OS input whose state change is read back through the same channel. A
-live run is hash-chain receipted (evidence digests only) and exits non-zero
-unless every check passed. Linux: GTK fixture + live AT-SPI + xdotool/ydotool
-input. Windows/macOS: the UIA, Chrome CDP and AX acceptance scripts.
-Dry-run is the default; ``savvy live-gate --live`` runs the checks.
+Reads a real desktop's accessibility tree, injects real OS input, reads the
+state change back, receipts every check (hash-chained digests) and exits
+non-zero unless all passed. Linux: GTK fixture + AT-SPI + xdotool/ydotool;
+Windows/macOS: the UIA, Chrome CDP and AX acceptance scripts. Dry-run by
+default; ``savvy live-gate --live`` runs the checks.
 """
 from __future__ import annotations
 
@@ -261,11 +260,6 @@ class LinuxDesktop:
         return Check("fixture_cleanup", PASS, "fixture_stopped", "GTK fixture terminated")
 
 
-def _tail(text: str) -> str:
-    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
-    return lines[-1][:200] if lines else ""
-
-
 def _script_step(name: str, argv: list[str], out_dir: Path, evidence: str,
                  run=subprocess.run, timeout: float = 600.0) -> Callable[[], Check]:
     def step() -> Check:
@@ -273,10 +267,13 @@ def _script_step(name: str, argv: list[str], out_dir: Path, evidence: str,
         proc = run(argv, cwd=str(_SCRIPTS.parent), capture_output=True,
                    text=True, timeout=timeout, check=False)
         if proc.returncode != 0:
-            detail = _tail(proc.stderr) or _tail(proc.stdout) or f"exit {proc.returncode}"
-            return Check(name, FAIL, "acceptance_failed", detail)
-        return Check(name, PASS, "acceptance_passed", f"evidence: {evidence}",
-                     _file_digest(out_dir / evidence))
+            detail = (proc.stderr or proc.stdout or "").strip().splitlines()
+            return Check(name, FAIL, "acceptance_failed",
+                         detail[-1][:200] if detail else f"exit {proc.returncode}")
+        digest = _file_digest(out_dir / evidence)
+        if not digest:
+            return Check(name, FAIL, "evidence_missing", f"{evidence} was not written")
+        return Check(name, PASS, "acceptance_passed", f"evidence: {evidence}", digest)
 
     return _named(name, step)
 
