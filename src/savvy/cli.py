@@ -192,6 +192,10 @@ def main(argv: list[str] | None = None) -> int:
         from .cdp_cli import main as cdp_main
 
         return cdp_main(args[1:])
+    if args[0] == "capture":
+        from .screen_cli import main as capture_main
+
+        return capture_main(args[1:])
     if args[0] == "evaluate-pair":
         return _cmd_evaluate_pair(args[1:])
     if args[0] in ("local", "code", "verify"):
