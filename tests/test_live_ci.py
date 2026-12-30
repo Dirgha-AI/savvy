@@ -24,8 +24,8 @@ def write_gate_run(directory: Path, platform: str, *, checks=None, passed=True,
                    receipts=True, receipts_field=None, tamper=False) -> Path:
     """Write a report.json + hash-chained receipts.jsonl like savvy live-gate."""
     directory.mkdir(parents=True, exist_ok=True)
-    rows = [{"name": n, "status": s,
-             "code": "receipts_verified" if n == "receipts" else "c", "detail": "",
+    rows = [{"name": n, "status": s, "detail": "",
+             "code": "receipts_verified" if n == "receipts" else "c",
              "evidence": "" if n == "receipts" else f"evidence-{n}"}
             for n, s in (checks or PASSING)]
     receipts_path = directory / "receipts.jsonl"
@@ -33,10 +33,9 @@ def write_gate_run(directory: Path, platform: str, *, checks=None, passed=True,
         log = ReceiptLog(receipts_path)
         for row in rows:
             if row["name"] != "receipts":
-                log.append("live_gate.check", {"name": row["name"], "status": row["status"],
-                                               "code": row["code"],
-                                               "evidence": row["evidence"],
-                                               "platform": platform})
+                log.append("live_gate.check", {k: row[k] for k in
+                                               ("name", "status", "code", "evidence")}
+                           | {"platform": platform})
     report = {"platform": platform, "passed": passed,
               "receipts": ("/runner/temp/live-gate-out/receipts.jsonl"
                            if receipts_field is None else receipts_field),
@@ -167,13 +166,26 @@ class BundleTests(unittest.TestCase):
 
     def test_missing_directory_and_unexpected_platform_fail_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertFalse(live_ci.verify_directory(Path(tmp) / "nope")["passed"])
+            target = Path(tmp) / "bundle.json"
+            self.assertFalse(live_ci.verify_directory(Path(tmp) / "nope",
+                                                      out_path=target)["passed"])
+            self.assertFalse(json.loads(target.read_text(encoding="utf-8"))["passed"])
             root = Path(tmp) / "extra"
             write_all_platforms(root, platforms=("linux",))
             write_gate_run(root / "live-ci-plan9", "plan9")
             bundle = live_ci.verify_directory(root)
             self.assertFalse(bundle["passed"])
             self.assertEqual(by_platform(bundle)["plan9"]["status"], "fail")
+
+    def test_receipt_failure_overwrites_bundle_as_failed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_all_platforms(Path(tmp) / "collected")
+            blocked = Path(tmp) / "blocked"
+            blocked.mkdir()
+            target = Path(tmp) / "bundle.json"
+            bundle = live_ci.verify_directory(root, receipts_path=blocked, out_path=target)
+            self.assertFalse(bundle["passed"])
+            self.assertFalse(json.loads(target.read_text(encoding="utf-8"))["passed"])
 
 
 class CliTests(unittest.TestCase):
@@ -189,6 +201,8 @@ class CliTests(unittest.TestCase):
             partial = write_all_platforms(Path(tmp) / "partial", platforms=("linux",))
             code, out = run_cli(["report", "--dir", str(partial), "--json"])
             self.assertEqual((code, json.loads(out)["passed"]), (1, False))
+            self.assertEqual(run_cli(["report", "--dir", str(root),
+                                      "--run-url", "http://x"])[0], 2)
 
     def test_bad_arguments_fail_closed_and_cli_registration(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -236,6 +250,8 @@ class WrapperTests(unittest.TestCase):
             saved = json.loads((failing / "live-ci-bundle.json").read_text("utf-8"))
             self.assertFalse(saved["passed"])
             self.assertIn("gate exited 1", saved["errors"][0])
+            lines = (failing / "live-ci-receipts.jsonl").read_text("utf-8").splitlines()
+            self.assertEqual(json.loads(lines[-1])["payload"]["status"], "fail")
 
 
 if __name__ == "__main__":

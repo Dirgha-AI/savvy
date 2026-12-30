@@ -9,6 +9,7 @@ on:
     paths:
       - 'src/savvy/live_ci.py'
       - 'src/savvy/live_gate.py'
+      - 'src/savvy/cli.py'
       - 'src/savvy/receipts.py'
       - 'scripts/live_ci_verify.py'
       - 'scripts/linux_live_gate.sh'

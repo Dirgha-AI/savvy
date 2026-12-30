@@ -46,17 +46,20 @@ def _sha256(data: bytes) -> str:
 
 
 def _resolve_receipts(report_path: Path, raw: object) -> Path | None:
-    """The gate's receipts path, or the same file relocated beside the report."""
+    """The gate's receipts path, or the same file relocated beside the report,
+    confined to the report's own directory."""
     if not isinstance(raw, str) or not raw.strip():
         return None
-    name = re.split(r"[\\/]", raw)[-1]
+    base = report_path.parent.resolve()
     for candidate in (Path(raw), report_path.parent / raw,
                       report_path.parent / Path(raw).name,
-                      report_path.parent / name, report_path.parent / "receipts.jsonl"):
+                      report_path.parent / re.split(r"[\\/]", raw)[-1],
+                      report_path.parent / "receipts.jsonl"):
         try:
-            if candidate.is_file():
-                return candidate
-        except OSError:
+            resolved = candidate.resolve()
+            if resolved.parent == base and resolved.is_file():
+                return resolved
+        except (OSError, ValueError):
             continue
     return None
 
@@ -72,7 +75,7 @@ def _verify_receipts(path: Path | None) -> tuple[bool, str, int, str]:
     except Exception as exc:  # malformed JSON, bad encoding, unreadable file
         return False, f"receipts unreadable: {type(exc).__name__}: {exc}"[:200], 0, ""
     if not ok or records == 0:
-        return False, message if not ok else "receipts chain is empty", records, digest
+        return False, message if not ok else "receipts chain is empty", 0, ""
     return True, message, records, digest
 
 
@@ -226,30 +229,32 @@ def verify_directory(directory: Path, *, required=None, metadata: dict | None = 
     """Check every platform report under ``directory`` and emit the bundle."""
     directory = Path(directory)
     bundle = build_bundle(directory, required=required, metadata=metadata)
-    bundle["receipts"], bundle["receipts_verified"], problem = "", False, ""
+    bundle["receipts"], bundle["receipts_verified"], problem, target = "", False, "", None
     if gate_exit not in (None, 0):
         bundle["errors"] = [f"gate exited {int(gate_exit)}"]
     if not directory.is_dir():
-        bundle["errors"] = ["evidence directory missing"]
-        problem = "evidence directory missing"
+        bundle["errors"], problem = ["evidence directory missing"], "evidence directory missing"
     else:
         target = Path(receipts_path) if receipts_path else directory / "live-ci-receipts.jsonl"
         bundle["receipts"] = str(target)
+    bundle["passed"] = bundle["passed"] and not problem and not bundle.get("errors")
+    bundle["status"] = PASS if bundle["passed"] else FAIL
+    if target is not None:
         if out_path is not None:
-            problem = _write_bundle(out_path, bundle)
+            problem = _write_bundle(out_path, bundle)  # pre-write before receipts
         if not problem:
             ok, message = emit_receipts(target, bundle)
             bundle["receipts_verified"] = ok
-            problem = "" if ok else message
-    bundle["passed"] = bundle["passed"] and not problem and not bundle.get("errors")
-    bundle["status"] = PASS if bundle["passed"] else FAIL
+            if not ok:
+                problem = message
+                bundle["passed"], bundle["status"] = False, FAIL
     bundle["receipts_message"] = problem
     if out_path is not None:
         bundle["bundle_path"] = str(out_path)
-        problem = problem or _write_bundle(out_path, bundle)
-        if problem:
+        error = _write_bundle(out_path, bundle) if (problem or target is not None) else ""
+        if error:
             bundle["passed"], bundle["status"] = False, FAIL
-            bundle["receipts_message"] = problem
+            bundle["receipts_message"] = error
     return bundle
 
 
