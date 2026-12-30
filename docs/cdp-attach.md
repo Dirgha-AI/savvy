@@ -42,4 +42,3 @@ with CdpSession(port=9222, target_url="example.test") as session:
   acknowledged `Page.navigate` and polls the page URL back before updating
   `info['page_url']`.
 
-Tests: `tests/test_cdp_live.py`.
