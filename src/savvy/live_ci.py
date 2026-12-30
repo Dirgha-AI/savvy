@@ -135,6 +135,11 @@ def evaluate_report(report_path: Path) -> PlatformResult:
             c["name"] for c in result.checks if c["status"] == FAIL))
     if result.counts[PASS] == 0:
         result.errors.append("no passing check")
+    gate_checks = [c for c in result.checks if c["name"] != "receipts"]
+    if not gate_checks:
+        result.errors.append("report has no live gate checks")
+    elif not any(c["status"] == PASS for c in gate_checks):
+        result.errors.append("no live gate check passed")
     receipts_checks = [c for c in result.checks if c["name"] == "receipts"]
     if (len(receipts_checks) != 1 or result.checks[-1]["name"] != "receipts"
             or receipts_checks[0]["status"] != PASS
@@ -177,8 +182,34 @@ def build_bundle(directory: Path, *, required=None, metadata: dict | None = None
                 entry.status = FAIL
         results[result.platform] = result
     missing = [p for p in required_set if p not in results]
+    for bundle_path in sorted(Path(directory).rglob("live-ci-bundle.json")):
+        try:
+            payload = json.loads(bundle_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, UnicodeDecodeError) as exc:
+            results.setdefault("unknown", PlatformResult(
+                "unknown", errors=[f"platform bundle unreadable: {exc}"[:160]]))
+            continue
+        names = [e.get("platform") for e in payload.get("platforms", [])
+                 if isinstance(e, dict)] if isinstance(payload, dict) else []
+        for name in names or ["unknown"]:
+            entry = results.get(str(name))
+            if entry is None:
+                results[str(name)] = PlatformResult(
+                    str(name), errors=["platform bundle without a report"], status=FAIL)
+                continue
+            if payload.get("passed") is not True or payload.get("status") != PASS:
+                entry.errors.append("platform bundle did not pass (gate/wrapper exit)")
+                entry.status = FAIL
+            if payload.get("receipts_verified") is not True:
+                entry.errors.append("platform bundle receipts not verified")
+                entry.status = FAIL
+            for error in payload.get("errors") or []:
+                entry.errors.append(str(error)[:160])
+                entry.status = FAIL
     for platform in missing:
-        results[platform] = PlatformResult(platform, errors=["missing platform report"])
+        results.setdefault(platform, PlatformResult(platform))
+        if "missing platform report" not in results[platform].errors:
+            results[platform].errors.append("missing platform report")
     for platform, result in results.items():
         if platform not in required_set:
             result.errors.append("unexpected platform: not in required set"); result.status = FAIL

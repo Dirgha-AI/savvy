@@ -94,6 +94,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SavvyConfig.grounder_model` exposes the setting to library callers.
 
 ### Fixed
+- **Live-CI verification fails closed on empty and failed platform bundles.** `savvy.live_ci` now requires at least one passing non-`receipts` live-gate check in every report and reads each platform's `live-ci-bundle.json`, failing the platform when the wrapper/gate exited non-zero or its receipts did not verify. Tests: `tests/test_live_ci.py`.
 - **`savvy live-gate --live` short-circuits after a failed preflight.** When the preflight check fails (for example `no_display_session`), the remaining perception, click and type probes are recorded as `skipped_after_failure` instead of each burning the 25 s wait (77 s -> 0.2 s); the cleanup step still runs. Tests: `tests/test_live_gate.py`.
 - **`savvy task` subcommands accept `--json`.** `start|status|pause|resume|stop|inject|respond|events|screenshots|serve` now accept the `--json` flag every other verb already took (output was and remains JSON); `action` and `approve` keep their `--json <payload>` value option. Tests: `tests/test_task_cli.py`.
 - **macOS AX acceptance runner pool and walk budget**: `.github/workflows/acceptance-macos.yml`

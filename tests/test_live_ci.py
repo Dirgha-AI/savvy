@@ -89,6 +89,32 @@ class BundleTests(unittest.TestCase):
             summary = json.loads(lines[-1])["payload"]
             self.assertEqual((summary["commit"], summary["run_id"]), (COMMIT, "42"))
 
+    def test_receipts_only_report_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_all_platforms(Path(tmp) / "collected",
+                                       checks=[("receipts", "pass")])
+            bundle = live_ci.verify_directory(root)
+            self.assertFalse(bundle["passed"])
+            for entry in bundle["platforms"]:
+                self.assertTrue(any("no live gate check" in e for e in entry["errors"]),
+                                entry["errors"])
+
+    def test_failed_platform_bundle_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_all_platforms(Path(tmp) / "collected")
+            target = root / "live-ci-macos" / "live-ci-bundle.json"
+            target.write_text(json.dumps({
+                "version": 1, "passed": False, "status": "fail",
+                "platforms": [{"platform": "macos", "status": "fail"}],
+                "errors": ["gate exited 1"], "receipts_verified": True}) + "\n")
+            bundle = live_ci.verify_directory(root)
+            self.assertFalse(bundle["passed"])
+            macos = by_platform(bundle)["macos"]
+            self.assertIn("platform bundle did not pass (gate/wrapper exit)", macos["errors"])
+            self.assertIn("gate exited 1", macos["errors"])
+            linux = by_platform(bundle)["linux"]
+            self.assertTrue(linux["passed"] if "passed" in linux else linux["status"] == "pass")
+
     def test_missing_platform_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = write_all_platforms(Path(tmp) / "collected",
