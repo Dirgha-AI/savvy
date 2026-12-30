@@ -192,6 +192,10 @@ def main(argv: list[str] | None = None) -> int:
         from .clipboard_cli import main as clipboard_main
 
         return clipboard_main(args[1:])
+    if args[0] == "cdp":
+        from .cdp_cli import main as cdp_main
+
+        return cdp_main(args[1:])
     if args[0] == "capture":
         from .screen_cli import main as capture_main
 
