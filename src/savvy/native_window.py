@@ -140,7 +140,6 @@ class _LinuxBackend:
 
 
 _WINDOWS_SCRIPT = r'''
-param([string]$Action, [string]$Id, [int]$X = 0, [int]$Y = 0, [int]$W = 0, [int]$H = 0)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -234,13 +233,15 @@ class _WindowsBackend:
                 raise NativeWindowError("native window dimensions must be positive")
             window_id = self._native_id(args[0])
         metadata = {"operation": operation, "id": window_id, "geometry": geometry}
-        prefix = (
-            f"# SAVVY {json.dumps(metadata, separators=(',', ':'))}\n"
+        prefix = f"# SAVVY {json.dumps(metadata, separators=(',', ':'))}\n"
+        # This fixed script has no external parameters. Keep param() first,
+        # then bind only validated enum/integer values after its declaration.
+        assignments = (
             f"$Action = '{operation}'\n$Id = '{window_id}'\n"
             + "".join(f"${name} = {value}\n"
                       for name, value in zip(("X", "Y", "W", "H"), geometry))
         )
-        script = prefix + _WINDOWS_SCRIPT.split("\n", 1)[1]
+        script = prefix + "param()\n" + assignments + _WINDOWS_SCRIPT.split("\n", 1)[1]
         encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
         argv = ("powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded)
         result = self.runner(argv)

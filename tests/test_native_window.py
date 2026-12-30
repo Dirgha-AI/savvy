@@ -297,8 +297,37 @@ class NativeDispatcherTests(unittest.TestCase):
         self.assertIn("-EncodedCommand", argv)
         self.assertNotIn("-Command", argv)
         self.assertNotIn("-File", argv)
-        operation, args = windows_arguments(argv)
-        self.assertEqual((operation, args), ("move", ["42", "123", "456", "800", "600"]))
+        script = base64.b64decode(argv[-1]).decode("utf-16-le")
+        self.assertRegex(script, r"\A# SAVVY \{[^\n]+\}\nparam\(\)\n\$Action = 'move'\n")
+        self.assertIn("$Id = '42'\n$X = 123\n$Y = 456\n$W = 800\n$H = 600\n", script)
+        self.assertLess(script.index("param()"), script.index("$Action = 'move'"))
+        self.assertLess(script.index("$Action = 'move'"), script.index("Add-Type"))
+        self.assertNotIn("param([string]$Action", script)
+
+    def test_windows_payload_shape_is_parseable_by_construction(self):
+        from savvy.native_window import _WindowsBackend
+        captured = []
+        backend = _WindowsBackend(lambda argv: captured.append(argv) or "[]",
+                                 DisplayTopology((Display("d", 0, 0, 1920, 1080, primary=True),)))
+        for operation in ("list", "focus", "move", "resize", "minimize"):
+            backend._run(operation, "42", "10", "20", "800", "600")
+        for argv in captured:
+            script = base64.b64decode(argv[-1]).decode("utf-16-le")
+            metadata, param, assignment = script.split("\n", 2)
+            self.assertTrue(metadata.startswith("# SAVVY "))
+            json.loads(metadata.removeprefix("# SAVVY "))
+            self.assertEqual(param, "param()")
+            # Validate every emitted command, not only the happy path metadata:
+            # a param declaration cannot follow executable assignments, and all
+            # scripted operations retain only fixed enum/integer inputs.
+            self.assertLess(script.index("param()"), script.index("$ErrorActionPreference"))
+            self.assertLess(script.index("$Action"), script.index("Add-Type"))
+            operation, args = windows_arguments(argv)
+            self.assertIn(operation, ("list", "focus", "move", "resize", "minimize"))
+            self.assertTrue(args[0].isdigit())
+            if operation != "list":
+                self.assertGreater(int(args[0]), 0)
+            self.assertTrue(all(part.isdigit() for part in args[1:]))
 
     def test_linux_title_class_and_monitor_name_parsing(self):
         topology = DisplayTopology((Display("right", 1920, 0, 1920, 1080, primary=True),))
