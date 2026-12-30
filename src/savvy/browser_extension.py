@@ -550,8 +550,13 @@ class ExtensionCdpTransport(CdpTransport):
     def send_cdp(self, method: str, params: dict | None = None) -> dict:
         if self._closed:
             raise CdpError(method, "transport is closed")
+        data = dict(params or {})
+        if self.egress is not None:
+            url = data.get("url")
+            if isinstance(url, str) and url.strip():
+                self.egress.enforce(url.strip())
         try:
-            result = self.bridge.send(method, dict(params or {}), timeout=self.timeout)
+            result = self.bridge.send(method, data, timeout=self.timeout)
         except ExtensionError as exc:
             raise CdpError(method, str(exc)) from exc
         return result if isinstance(result, dict) else {"value": result}

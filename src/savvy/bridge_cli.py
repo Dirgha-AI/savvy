@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import urllib.parse
 
 from .browser_cdp import CdpError
 from .browser_dom import DomDriver, DomError
@@ -17,6 +18,8 @@ from .browser_extension import ExtensionBridge, ExtensionCdpTransport, Extension
 
 DEFAULT_PORT = 9223
 DEFAULT_WAIT_S = 30.0
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+URL_SCHEMES = ("http", "https", "about", "data")
 PAGE_INFO_JS = (
     "({url: location.href, title: document.title, "
     "readyState: document.readyState})"
@@ -66,6 +69,9 @@ def main(argv: list[str] | None = None) -> int:
     add_verb("press", ("key", str))
 
     args = parser.parse_args(argv)
+    if args.host not in LOOPBACK_HOSTS:
+        parser.error(f"--host must be loopback ({', '.join(LOOPBACK_HOSTS)}); "
+                     "the extension bridge has no authentication")
     as_json = bool(args.json)
     if not args.live:
         endpoint = f"ws://{args.host}:{args.port}"
@@ -94,10 +100,12 @@ def main(argv: list[str] | None = None) -> int:
                        "count": len(elements), "elements": elements}
         elif args.verb == "navigate":
             url = args.url.strip()
-            if not url:
-                raise DomError("navigate", "navigate needs a non-empty URL")
-            transport.call("navigate", {"url": url})
-            payload = {"navigated": True, "url": url}
+            scheme = urllib.parse.urlsplit(url).scheme.lower()
+            if scheme not in URL_SCHEMES:
+                raise DomError("navigate", f"unsupported URL scheme {scheme!r}; "
+                                           "use http, https, about or data")
+            result = transport.call("navigate", {"url": url})
+            payload = {"navigated": True, "url": str(result.get("url", url))}
         elif args.verb == "fill":
             driver.snapshot()
             payload = dict(driver.fill(args.ref, args.text))
@@ -109,11 +117,14 @@ def main(argv: list[str] | None = None) -> int:
         else:
             payload = dict(driver.press(args.key))
             payload.update({"action": "press", "key": args.key})
-    except (ExtensionError, CdpError, DomError) as exc:
+    except (ExtensionError, CdpError, DomError, OSError) as exc:
         print(f"bridge failed: {exc}", file=sys.stderr)
         return 1
     finally:
-        bridge.close()
+        try:
+            bridge.close()
+        except Exception:
+            pass
 
     if as_json:
         _print_json(payload)

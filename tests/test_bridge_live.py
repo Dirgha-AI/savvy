@@ -21,7 +21,7 @@ from savvy.browser_cdp import CdpError  # noqa: E402
 from savvy.browser_dom import DomDriver  # noqa: E402
 from savvy.browser_extension import (  # noqa: E402
     ExtensionBridge, ExtensionCdpTransport, ExtensionCommandError,
-    ExtensionNotConnected,
+    ExtensionNotConnected, ExtensionTimeout,
 )
 
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -91,6 +91,42 @@ class TransportTests(unittest.TestCase):
         self.assertIn("Page.navigate", methods)
         self.assertIn("Input.dispatchMouseEvent", methods)
         self.assertIn("Input.dispatchKeyEvent", methods)
+
+    def test_transport_enforces_egress_on_url_params(self):
+        class DenyEgress:
+            def __init__(self):
+                self.checked = []
+
+            def enforce(self, url):
+                self.checked.append(url)
+                raise RuntimeError("blocked host: " + url)
+
+        guard = DenyEgress()
+        bridge = FakeBridge()
+        transport = ExtensionCdpTransport(bridge, egress=guard)
+        with self.assertRaises(RuntimeError):
+            transport.send_cdp("Page.navigate", {"url": "https://blocked.test/"})
+        self.assertEqual(guard.checked, ["https://blocked.test/"])
+        self.assertEqual(bridge.calls, [])
+
+    def test_transport_wraps_socket_and_timeout_errors(self):
+        script = ["boom", "timeout"]
+
+        class FlakyBridge:
+            def send(self, method, params=None, *, timeout=None):
+                kind = script.pop(0)
+                if kind == "boom":
+                    raise ExtensionNotConnected("connection lost")
+                raise ExtensionTimeout("no reply")
+
+            def close(self):
+                pass
+
+        transport = ExtensionCdpTransport(FlakyBridge())
+        for expected in ("connection lost", "no reply"):
+            with self.assertRaises(CdpError) as ctx:
+                transport.send_cdp("Runtime.evaluate", {"expression": "1"})
+            self.assertIn(expected, str(ctx.exception))
 
     def test_transport_wraps_extension_errors_and_closes(self):
         class FailingBridge:
@@ -164,6 +200,36 @@ class CliTests(unittest.TestCase):
                 code = bridge_cli.main(["press", "Enter", "--live"])
             self.assertEqual(code, 0)
             self.assertIn("press ok", out.getvalue())
+
+    def test_non_loopback_host_is_refused(self):
+        err = io.StringIO()
+        from contextlib import redirect_stderr
+        with redirect_stderr(err):
+            with self.assertRaises(SystemExit):
+                bridge_cli.main(["status", "--live", "--host", "0.0.0.0"])
+        self.assertIn("loopback", err.getvalue())
+
+    def test_navigation_failure_and_bad_scheme_exit_nonzero(self):
+        class RefusingBridge(FakeBridge):
+            def send(self, method, params=None, *, timeout=None):
+                if method == "Page.navigate":
+                    raise ExtensionCommandError(method, "net::ERR_NAME_NOT_RESOLVED")
+                return super().send(method, params, timeout=timeout)
+
+        err = io.StringIO()
+        with redirect_stderr(err), mock.patch.object(bridge_cli, "ExtensionBridge",
+                                                     RefusingBridge):
+            code = bridge_cli.main(["navigate", "https://nope.invalid", "--live"])
+        self.assertEqual(code, 1)
+        self.assertIn("bridge failed", err.getvalue())
+        self.assertIn("ERR_NAME_NOT_RESOLVED", err.getvalue())
+
+        err = io.StringIO()
+        with redirect_stderr(err), mock.patch.object(bridge_cli, "ExtensionBridge",
+                                                     FakeBridge):
+            code = bridge_cli.main(["navigate", "file:///etc/passwd", "--live"])
+        self.assertEqual(code, 1)
+        self.assertIn("unsupported URL scheme", err.getvalue())
 
     def test_connect_failure_exits_nonzero(self):
         class Never:
