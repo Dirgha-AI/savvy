@@ -55,14 +55,18 @@ def script_reply(method, params):
 class FakeBridge:
     """In-process stand-in for ExtensionBridge used by the CLI tests."""
 
-    def __init__(self, host="127.0.0.1", port=9223, request_timeout=10.0):
-        self.kwargs = {"host": host, "port": port, "request_timeout": request_timeout}
+    def __init__(self, host="127.0.0.1", port=9223, request_timeout=10.0,
+                 require_extension_origin=False):
+        self.kwargs = {"host": host, "port": port, "request_timeout": request_timeout,
+                       "require_extension_origin": require_extension_origin}
         self.port = port
         self.calls = []
         self.closed = False
         self.connected = True
         self.page = dict(PAGE)
         self.navigate_error = ""
+        self.stale_reads = 0
+        self._pending_url = None
 
     def connect(self, timeout_s=0):
         return self
@@ -72,11 +76,16 @@ class FakeBridge:
         params = params or {}
         if method == "Runtime.evaluate" and "document.readyState" in str(
                 params.get("expression", "")):
+            if self.stale_reads > 0:
+                self.stale_reads -= 1
+            elif self._pending_url is not None:
+                self.page["url"] = self._pending_url
+                self._pending_url = None
             return {"result": {"value": dict(self.page)}}
         if method == "Page.navigate":
             if self.navigate_error:
                 return {"errorText": self.navigate_error}
-            self.page["url"] = str(params.get("url", ""))
+            self._pending_url = str(params.get("url", ""))
         return script_reply(method, params)
 
     def close(self):
@@ -187,6 +196,7 @@ class CliTests(unittest.TestCase):
             self.assertTrue(status["connected"])
             self.assertEqual(made[0].kwargs["port"], 9223)
             self.assertEqual(made[0].kwargs["request_timeout"], 10.0)
+            self.assertTrue(made[0].kwargs["require_extension_origin"])
 
             out = io.StringIO()
             with redirect_stdout(out):
@@ -262,6 +272,45 @@ class CliTests(unittest.TestCase):
             code = bridge_cli.main(["navigate", "https://nope.invalid", "--live"])
         self.assertEqual(code, 1)
         self.assertIn("ERR_NAME_NOT_RESOLVED", err.getvalue())
+
+    def test_navigate_waits_for_settled_document(self):
+        class SlowBridge(FakeBridge):
+            def __init__(self, **kwargs):
+                super().__init__(**kwargs)
+                self.stale_reads = 2
+
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(bridge_cli, "ExtensionBridge",
+                                                     SlowBridge):
+            code = bridge_cli.main(["navigate", "https://example.test/next", "--live"])
+        self.assertEqual(code, 0)
+        self.assertIn("https://example.test/next", out.getvalue())
+
+        class StuckBridge(FakeBridge):
+            def __init__(self, **kwargs):
+                super().__init__(**kwargs)
+                self.stale_reads = 99
+
+            def send(self, method, params=None, *, timeout=None):
+                if method == "Runtime.evaluate" and "document.readyState" in str(
+                        (params or {}).get("expression", "")):
+                    self.stale_reads += 1
+                    return {"result": {"value": dict(PAGE)}}
+                return super().send(method, params, timeout=timeout)
+
+        err = io.StringIO()
+        with redirect_stderr(err), mock.patch.object(bridge_cli, "ExtensionBridge", StuckBridge):
+            with mock.patch.object(bridge_cli, "NAV_TIMEOUT_S", 0.0):
+                code = bridge_cli.main(["navigate", "https://example.test/next", "--live"])
+        self.assertEqual(code, 1)
+        self.assertIn("did not settle", err.getvalue())
+
+    def test_malformed_url_is_a_clean_error(self):
+        err = io.StringIO()
+        with redirect_stderr(err), mock.patch.object(bridge_cli, "ExtensionBridge", FakeBridge):
+            code = bridge_cli.main(["navigate", "http://[::1", "--live"])
+        self.assertEqual(code, 1)
+        self.assertIn("bridge failed", err.getvalue())
 
     def test_ipv6_loopback_endpoint_is_bracketed(self):
         self.assertEqual(bridge_cli._endpoint("::1", 9223), "ws://[::1]:9223")
@@ -353,6 +402,7 @@ def fake_extension(port, stop):
         key = base64.b64encode(os.urandom(16)).decode("ascii")
         conn.sendall((f"GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
                       "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                      "Origin: chrome-extension://savvytest\r\n"
                       f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
         head = b""
         while not head.endswith(b"\r\n\r\n"):
@@ -384,6 +434,44 @@ def _free_port():
     port = sock.getsockname()[1]
     sock.close()
     return port
+
+
+class OriginTests(unittest.TestCase):
+    def test_origin_check_rejects_a_web_page_client(self):
+        port = _free_port()
+        result = {}
+
+        def client():
+            deadline = time.time() + 5
+            while time.time() < deadline:
+                try:
+                    conn = socket.create_connection(("127.0.0.1", port), timeout=1.0)
+                    break
+                except OSError:
+                    time.sleep(0.02)
+            else:
+                return
+            with conn:
+                key = base64.b64encode(os.urandom(16)).decode("ascii")
+                conn.sendall((f"GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+                              "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                              "Origin: https://evil.test\r\n"
+                              f"Sec-WebSocket-Key: {key}\r\n"
+                              "Sec-WebSocket-Version: 13\r\n\r\n").encode())
+                try:
+                    result["head"] = conn.recv(64)
+                except OSError:
+                    result["head"] = b""
+
+        thread = threading.Thread(target=client, daemon=True)
+        thread.start()
+        bridge = ExtensionBridge(port=port, require_extension_origin=True)
+        with self.assertRaises(ExtensionNotConnected) as ctx:
+            bridge.connect(timeout_s=5)
+        self.assertIn("Origin", str(ctx.exception))
+        self.assertIn("evil.test", str(ctx.exception))
+        thread.join(timeout=5)
+        self.assertFalse(result.get("head", b"").startswith(b"HTTP/1.1 101"))
 
 
 class SocketRoundTripTests(unittest.TestCase):

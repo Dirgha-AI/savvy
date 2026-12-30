@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 import urllib.parse
 
 from .browser_cdp import CdpError
@@ -18,6 +19,8 @@ from .browser_extension import ExtensionBridge, ExtensionCdpTransport, Extension
 
 DEFAULT_PORT = 9223
 DEFAULT_WAIT_S = 30.0
+NAV_TIMEOUT_S = 8.0
+NAV_POLL_S = 0.1
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 URL_SCHEMES = ("http", "https", "about", "data")
 PAGE_INFO_JS = (
@@ -32,6 +35,36 @@ def _print_json(payload: object) -> None:
 
 def _endpoint(host: str, port: int) -> str:
     return f"ws://[{host}]:{port}" if ":" in host else f"ws://{host}:{port}"
+
+
+def _url_key(url: str) -> str:
+    parts = urllib.parse.urlsplit(url.strip())
+    path = parts.path.rstrip("/") or "/"
+    query = f"?{parts.query}" if parts.query else ""
+    return f"{parts.scheme.lower()}://{parts.netloc.lower()}{path}{query}"
+
+
+def _wait_navigation(transport: ExtensionCdpTransport, url: str, *,
+                     timeout: float | None = None, sleep=None, clock=None) -> dict:
+    """Poll the page until it is complete at ``url`` or the timeout expires."""
+    timeout = NAV_TIMEOUT_S if timeout is None else timeout
+    sleep = time.sleep if sleep is None else sleep
+    clock = time.monotonic if clock is None else clock
+    deadline = clock() + timeout
+    wanted = _url_key(url)
+    last = ""
+    while True:
+        try:
+            info = _page_info(transport)
+            last = ""
+            if info["ready_state"] == "complete" and _url_key(info["url"]) == wanted:
+                return info
+        except (CdpError, ExtensionError) as exc:
+            last = str(exc)
+        if clock() >= deadline:
+            raise CdpError("navigate",
+                           f"navigation did not settle on {url!r}: {last or 'still loading'}")
+        sleep(NAV_POLL_S)
 
 
 def _page_info(transport: ExtensionCdpTransport) -> dict:
@@ -89,7 +122,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     bridge = ExtensionBridge(host=args.host, port=args.port,
-                             request_timeout=args.timeout)
+                             request_timeout=args.timeout,
+                             require_extension_origin=True)
     try:
         bridge.connect(timeout_s=args.wait)
         transport = ExtensionCdpTransport(bridge, timeout=args.timeout)
@@ -104,7 +138,10 @@ def main(argv: list[str] | None = None) -> int:
                        "count": len(elements), "elements": elements}
         elif args.verb == "navigate":
             url = args.url.strip()
-            scheme = urllib.parse.urlsplit(url).scheme.lower()
+            try:
+                scheme = urllib.parse.urlsplit(url).scheme.lower()
+            except ValueError as exc:
+                raise DomError("navigate", f"invalid URL {url!r}: {exc}") from exc
             if scheme not in URL_SCHEMES:
                 raise DomError("navigate", f"unsupported URL scheme {scheme!r}; "
                                            "use http, https, about or data")
@@ -112,8 +149,8 @@ def main(argv: list[str] | None = None) -> int:
             error_text = str(result.get("errorText") or result.get("error_text") or "")
             if error_text:
                 raise CdpError("navigate", error_text)
-            info = _page_info(transport)
-            payload = {"navigated": True, "url": info["url"] or url}
+            info = _wait_navigation(transport, url)
+            payload = {"navigated": True, "url": info["url"]}
         elif args.verb == "fill":
             driver.snapshot()
             payload = dict(driver.fill(args.ref, args.text))

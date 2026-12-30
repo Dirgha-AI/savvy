@@ -22,7 +22,11 @@ savvy bridge press Enter --live
 `--wait SECONDS` (default 30) bounds how long the listener waits for the
 extension to dial in; `--timeout` bounds each CDP command. Dry-run is the
 default; `--live` is the gate. `fill` and `click` take a `snapshot()` first so
-refs are validated against the live DOM in the same run.
+refs are validated against the live DOM in the same run. Only clients whose
+WebSocket `Origin` is `chrome-extension://...` are accepted, so a web page
+cannot impersonate the extension on loopback. `navigate` validates the URL
+scheme, checks `Page.navigate` for `errorText`, then polls the page until it
+is `complete` at the requested URL before reporting success.
 
 ## Python
 

@@ -100,7 +100,7 @@ def _read_http_head(sock: socket.socket) -> tuple[bytes, bytes]:
     return head, rest
 
 
-def _accept_handshake(sock: socket.socket) -> bytes:
+def _accept_handshake(sock: socket.socket, require_extension_origin: bool = False) -> bytes:
     """Server side: read the extension's upgrade request, answer 101."""
     head, rest = _read_http_head(sock)
     lines = head.decode("latin-1").split("\r\n")
@@ -108,6 +108,12 @@ def _accept_handshake(sock: socket.socket) -> bytes:
     if not request.startswith("GET "):
         raise ExtensionNotConnected(f"unexpected WebSocket request line {request!r}")
     headers = _headers(lines[1:])
+    if require_extension_origin:
+        origin = headers.get("origin", "")
+        if not origin.startswith("chrome-extension://"):
+            raise ExtensionNotConnected(
+                f"rejected WebSocket client: Origin {origin or '(none)'!r} "
+                "is not a Chrome extension")
     if headers.get("upgrade", "").lower() != "websocket":
         raise ExtensionNotConnected("extension did not ask to upgrade to WebSocket")
     version = headers.get("sec-websocket-version")
@@ -178,7 +184,8 @@ class ExtensionBridge:
 
     def __init__(self, host: str = "127.0.0.1", port: int = 9223,
                  request_timeout: float = 10.0, role: str = "server",
-                 egress: "EgressGuard | None" = None) -> None:
+                 egress: "EgressGuard | None" = None,
+                 require_extension_origin: bool = False) -> None:
         if not isinstance(port, int) or not 0 <= port <= 65535:
             raise ValueError(f"port must be 0-65535, got {port!r}")
         if role not in ("server", "client"):
@@ -188,6 +195,7 @@ class ExtensionBridge:
         if request_timeout <= 0:
             raise ValueError("request_timeout must be > 0")
         self.egress = egress
+        self.require_extension_origin = bool(require_extension_origin)
         self.host = host
         self.port = port
         self.request_timeout = float(request_timeout)
@@ -248,7 +256,7 @@ class ExtensionBridge:
         server.close()
         try:
             sock.settimeout(timeout_s)
-            leftover = _accept_handshake(sock)
+            leftover = _accept_handshake(sock, self.require_extension_origin)
         except (ExtensionError, OSError):
             sock.close()
             raise
