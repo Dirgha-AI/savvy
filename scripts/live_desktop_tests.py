@@ -17,6 +17,8 @@ import unittest
 from pathlib import Path
 from typing import Mapping, Sequence
 
+ROOT = Path(__file__).resolve().parents[1]
+
 MODULES = {
     "macos": ("tests.test_live_desktop",),
     "windows": ("tests.test_live_desktop", "tests.test_live_perception"),
@@ -62,6 +64,10 @@ def run_live_tests(
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    # Direct script invocation puts scripts/, not the checkout, on sys.path.
+    # The tests/ directory is a namespace package, so its parent is required.
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
     suite_loader = unittest.defaultTestLoader if loader is None else loader
     suite = suite_loader.loadTestsFromNames(list(selected))
     planned = int(suite.countTestCases())
@@ -92,7 +98,7 @@ def run_live_tests(
         "planned_tests": planned,
         "tests_run": int(result.testsRun),
         "passed_tests": max(0, int(result.testsRun) - len(failures) - len(errors)
-                            - len(skipped) - len(unexpected)),
+                            - len(skipped) - len(unexpected) - len(expected)),
         "failures": failures,
         "errors": errors,
         "skipped": skipped,

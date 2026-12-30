@@ -57,6 +57,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Verify opt-in live tests stay opt in
+        env:
+          SAVVY_LIVE: ""
         run: |
           set -euo pipefail
           python3 -m unittest tests.test_live_desktop

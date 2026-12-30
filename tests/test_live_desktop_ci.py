@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -35,6 +37,10 @@ def failing_probe():
 
 def skipping_probe():
     raise unittest.SkipTest("accidental live skip")
+
+
+def expected_failure_probe():
+    raise AssertionError("intentional expected failure")
 
 
 def run_probe(test_case, tmp):
@@ -81,6 +87,38 @@ class SelectionTests(unittest.TestCase):
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_real_script_invocation_loads_from_the_checkout(self):
+        # Running scripts/foo.py sets sys.path[0] to scripts/, not the repo.
+        # Use a copied script and an isolated test fixture: no real host probe.
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            (checkout / "scripts").mkdir()
+            (checkout / "tests").mkdir()
+            source = (ROOT / "scripts" / "live_desktop_tests.py").read_text(
+                encoding="utf-8")
+            # Select a supported runner OS in this isolated no-probe fixture.
+            # The real CLI selection/refusal paths are covered separately.
+            source = source.replace("name = platform_name(platform)", 'name = "macos"')
+            (checkout / "scripts" / "live_desktop_tests.py").write_text(
+                source, encoding="utf-8")
+            (checkout / "tests" / "test_live_desktop.py").write_text(
+                "import unittest\n"
+                "class Fixture(unittest.TestCase):\n"
+                "    def test_script_imports_namespace_package(self):\n"
+                "        self.assertTrue(True)\n", encoding="utf-8")
+            env = os.environ.copy()
+            env["SAVVY_LIVE"] = "1"
+            env.pop("PYTHONPATH", None)
+            completed = subprocess.run(
+                [sys.executable, "scripts/live_desktop_tests.py", "--out", "out"],
+                cwd=checkout, env=env, capture_output=True, text=True,
+                check=False, timeout=30)
+            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+            report = json.loads((checkout / "out" / "report.json").read_text(
+                encoding="utf-8"))
+            self.assertEqual((report["tests_run"], report["passed_tests"]), (1, 1))
+            self.assertTrue(report["successful"])
+
     def test_complete_run_writes_machine_and_human_evidence(self):
         case = unittest.FunctionTestCase(probe)
         with tempfile.TemporaryDirectory() as tmp:
@@ -112,6 +150,15 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(report["skipped"], [
                 {"test": str(case), "reason": "accidental live skip"}])
 
+    def test_expected_failure_is_not_counted_as_a_pass(self):
+        case = unittest.FunctionTestCase(expected_failure_probe)
+        case.__unittest_expecting_failure__ = True
+        with tempfile.TemporaryDirectory() as tmp:
+            report, _, _ = run_probe(case, tmp)
+            self.assertFalse(report["successful"])
+            self.assertEqual(report["passed_tests"], 0)
+            self.assertEqual(len(report["expected_failures"]), 1)
+
     def test_zero_tests_fail_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaisesRegex(live.LiveTestError, "contain no tests"):
@@ -135,10 +182,25 @@ class WorkflowTests(unittest.TestCase):
                     encoding="utf-8")
                 self.assertIn("Opt-in live desktop tests (SAVVY_LIVE=1)", text)
                 self.assertIn('SAVVY_LIVE: "1"', text)
+                self.assertEqual(text.count('SAVVY_LIVE: ""'), 1)
                 self.assertIn(command, text)
                 self.assertIn("tests/test_live_desktop.py", text)
                 self.assertIn("tests/test_live_desktop_ci.py", text)
                 self.assertIn("if-no-files-found: error", text)
+
+    def test_workflow_triggers_exist_and_cover_the_screen_driver(self):
+        for filename in ("acceptance-macos.yml", "acceptance-windows.yml"):
+            text = (ROOT / ".github" / "workflows" / filename).read_text(
+                encoding="utf-8")
+            for line in text.splitlines():
+                if line.strip().startswith("- '"):
+                    path = line.strip()[2:].strip("'")
+                    self.assertTrue(
+                        (ROOT / path).is_file(),
+                        f"{filename} references missing path {path}")
+        text = (ROOT / ".github" / "workflows" / "acceptance-windows.yml").read_text(
+            encoding="utf-8")
+        self.assertIn("src/savvy/drivers/screen_win.py", text)
 
 
 if __name__ == "__main__":
