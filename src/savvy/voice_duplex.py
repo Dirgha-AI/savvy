@@ -71,7 +71,9 @@ class DuplexShell:
         self.audio_bytes = 0
         self.events = 0
         self.barge_ins = 0
+        self.dropped = 0
         self._speaking = False
+        self._interrupted = False
 
     @property
     def _approved(self) -> bool:
@@ -107,6 +109,7 @@ class DuplexShell:
         if self.stop_speaking is not None:
             self.stop_speaking()
         self._speaking = False
+        self._interrupted = True
         self.barge_ins += 1
         self._receipt("barge_in")
         return True
@@ -134,6 +137,7 @@ class DuplexShell:
             elif kind == "final":
                 text = str(event.get("text", ""))[:MAX_TEXT_CHARS]
                 self.finals.append(text)
+                self._interrupted = False
                 self._receipt("final", text=text)
                 status = self._handle_final(text)
                 if status not in ("ok", "planned"):
@@ -146,6 +150,10 @@ class DuplexShell:
                 if self.audio_bytes + len(data) > MAX_AUDIO_BYTES:
                     status = "budget_exceeded"
                     break
+                if self._interrupted:
+                    self.dropped += 1
+                    self._receipt("audio_dropped", nbytes=len(data))
+                    continue
                 self.audio_bytes += len(data)
                 if self.speak is not None:
                     self.speak(bytes(data))
@@ -159,18 +167,20 @@ class DuplexShell:
                 break
             else:
                 self._receipt("ignored")
-        else:
-            pass
-        if self.audio_bytes:
-            self._speaking = False
         return {"status": status, "events": self.events, "partials": list(self.partials),
                 "finals": list(self.finals), "actions": list(self.actions),
-                "audio_bytes": self.audio_bytes, "barge_ins": self.barge_ins}
+                "audio_bytes": self.audio_bytes, "barge_ins": self.barge_ins,
+                "dropped_audio": self.dropped}
 
     def _handle_final(self, text: str) -> str:
         if self.interpret is None:
             return "ok"
-        action = self.interpret(text)
+        try:
+            action = self.interpret(text)
+        except Exception:  # fail closed: a raising interpreter is an error
+            self.actions.append({"kind": "", "status": "error"})
+            self._receipt("interpret_error", text=text)
+            return "error"
         if action is None:
             return "ok"
         if not isinstance(action, Action):

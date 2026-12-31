@@ -29,8 +29,10 @@ process. Configure with `SAVVY_WHISPER_CPP_BIN` and `SAVVY_WHISPER_CPP_MODEL`
   (counted as planned when absent); `final` transcripts pass through an
   injected `interpret` callable into a gate-classified `Action` — `BLOCK` stops,
   `CONFIRM` needs an approval, no dispatcher plans — and `error` stops.
-- `barge_in()` calls the injected `stop_speaking` hook, drops pending speech and
-  counts the interruption.
+- `barge_in()` calls the injected `stop_speaking` hook, counts the interruption
+  and drops the remaining audio events of the interrupted turn (`dropped_audio`)
+  until the next `final` transcript; playback state persists across `pump()`
+  calls.
 - `run_duplex(provider, transport_factory, env=...)` opens the session through
   `voice_realtime.open_session` (refusing an unready cloud provider before the
   factory is called), pumps it and always closes it.

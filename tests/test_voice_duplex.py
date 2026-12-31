@@ -54,12 +54,36 @@ class ShellTests(unittest.TestCase):
         shell, _transport, _kwargs = self.shell([
             {"type": "audio", "data": b"\x00\x01"},
             {"type": "partial", "text": "stop now"},
-        ], speak=played, stop_speaking=stop)
+            {"type": "audio", "data": b"\x02\x03"},
+            {"type": "final", "text": "next turn"},
+            {"type": "audio", "data": b"\x04"},
+        ], speak=played, stop_speaking=stop,
+            interpret=lambda text: None)
         result = shell.pump()
-        self.assertEqual(result["audio_bytes"], 2)
+        self.assertEqual(result["audio_bytes"], 3)
         self.assertEqual(result["barge_ins"], 1)
-        self.assertEqual(len(played.calls), 1)
+        self.assertEqual(result["dropped_audio"], 1)
+        self.assertEqual([len(c) for c in played.calls], [2, 1])
         self.assertEqual(len(stop.calls), 1)
+
+    def test_barge_in_state_persists_across_pumps(self):
+        stop = Recorder()
+        played = Recorder()
+        shell, transport, _kwargs = self.shell([{"type": "audio", "data": b"ab"}],
+                                               speak=played, stop_speaking=stop)
+        self.assertEqual(shell.pump()["audio_bytes"], 2)
+        transport.script.extend([{"type": "partial", "text": "cancel"}])
+        second = shell.pump()
+        self.assertEqual((second["barge_ins"], len(stop.calls)), (1, 1))
+
+    def test_raising_interpreter_fails_closed_with_receipt(self):
+        def boom(_text):
+            raise ValueError("bad plan")
+
+        shell, _, _ = self.shell([{"type": "final", "text": "go"}], interpret=boom)
+        result = shell.pump()
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["actions"][-1]["status"], "error")
 
     def test_credentials_blocked_and_confirm_needs_approval(self):
         blocked_shell, _, _ = self.shell(
