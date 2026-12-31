@@ -549,7 +549,7 @@ class AndroidPhoneExecutor(_PhoneExecutorBase):
             target = _parse_tap_target(action.target)
             if target[0] == "coords":
                 preview = PhoneAction("long_press", rx=target[1][0],
-                                      ry=target[1][1]).to_adb(
+                                      ry=target[1][1], duration_ms=600).to_adb(
                     self.driver.width, self.driver.height)
             else:
                 preview = f"input swipe {_preview_target(target)} (long press)"
@@ -669,7 +669,7 @@ class AndroidPhoneExecutor(_PhoneExecutorBase):
         if mode == "coords":
             rx, ry = value
             self.driver.long_press(rx, ry)
-            return PhoneAction("long_press", rx=rx, ry=ry).to_adb(
+            return PhoneAction("long_press", rx=rx, ry=ry, duration_ms=600).to_adb(
                 self.driver.width, self.driver.height)
         if mode == "ref":
             element = _find_by_ref(self._elements, value)

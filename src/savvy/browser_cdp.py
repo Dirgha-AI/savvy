@@ -353,7 +353,7 @@ class WebSocket:
 # -- page-side element table -------------------------------------------------
 
 _HELPER_JS = r"""
-if (!window.__savvy || window.__savvy.version !== 2) {
+if (!window.__savvy || window.__savvy.version !== 3) {
   const ROLE_BY_TAG = {
     a: 'link', area: 'link', button: 'button', select: 'combobox', textarea: 'textbox',
     datalist: 'listbox', optgroup: 'group', option: 'option', output: 'status',
@@ -381,7 +381,7 @@ if (!window.__savvy || window.__savvy.version !== 2) {
     'a[href]', 'button', 'input', 'select', 'textarea', 'summary', 'details',
     'label', 'option', '[role]', '[aria-label]', '[aria-labelledby]',
     '[contenteditable="true"]', '[tabindex]:not([tabindex="-1"])', '[onclick]',
-    'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'img[alt]'
+    'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'img[alt]', 'iframe'
   ].join(',');
   const MAX_ELEMENTS = 300;
   const tagOf = (el) => (el.tagName || '').toLowerCase();
@@ -404,7 +404,7 @@ if (!window.__savvy || window.__savvy.version !== 2) {
     const by = (el.getAttribute('aria-labelledby') || '').trim();
     if (by) {
       const parts = by.split(/\s+/).map((id) => {
-        const node = document.getElementById(id);
+        const node = (el.ownerDocument || document).getElementById(id);
         return node ? collapse(node.textContent) : '';
       }).filter((part) => part.length > 0);
       if (parts.length) return parts.join(' ');
@@ -452,8 +452,42 @@ if (!window.__savvy || window.__savvy.version !== 2) {
     return rect.width > 0 && rect.height > 0;
   };
   window.__savvy = {
-    version: 2,
+    version: 3,
     refs: [],
+    frame: null,
+    scope() {
+      const fr = window.__savvy.frame;
+      if (!fr || !fr.isConnected) return document;
+      try {
+        return fr.contentDocument || document;
+      } catch (e) {
+        return document;
+      }
+    },
+    enterFrameIndex(index) {
+      const doc = window.__savvy.scope();
+      const frames = Array.from(doc.querySelectorAll('iframe'));
+      const fr = frames[index];
+      if (!fr) return { ok: false, error: 'no iframe at index ' + index };
+      let sub = null;
+      try {
+        sub = fr.contentDocument;
+      } catch (e) {
+        sub = null;
+      }
+      if (!sub) return { ok: false, error: 'cross-origin iframe' };
+      window.__savvy.frame = fr;
+      window.__savvy.refs = [];
+      return {
+        ok: true, index: index,
+        name: String(fr.name || ''), src: String(fr.src || '')
+      };
+    },
+    exitFrame() {
+      window.__savvy.frame = null;
+      window.__savvy.refs = [];
+      return { ok: true };
+    },
     resolve(ref) {
       const list = window.__savvy.refs || [];
       const el = list[ref - 1];
@@ -464,7 +498,8 @@ if (!window.__savvy || window.__savvy.version !== 2) {
       const seen = new Set();
       const nodes = [];
       const records = [];
-      const found = document.querySelectorAll(SELECTOR);
+      const doc = window.__savvy.scope();
+      const found = doc.querySelectorAll(SELECTOR);
       for (let i = 0; i < found.length && records.length < MAX_ELEMENTS; i += 1) {
         const el = found[i];
         if (seen.has(el)) continue;
@@ -493,9 +528,17 @@ if (!window.__savvy || window.__savvy.version !== 2) {
       if (!el) return null;
       el.scrollIntoView({ block: 'center', inline: 'center' });
       const r = el.getBoundingClientRect();
+      let ox = 0;
+      let oy = 0;
+      const fr = window.__savvy.frame;
+      if (fr && fr.isConnected && el.ownerDocument !== document) {
+        const box = fr.getBoundingClientRect();
+        ox = box.left + (fr.clientLeft || 0);
+        oy = box.top + (fr.clientTop || 0);
+      }
       return {
-        x: Math.round(r.left + r.width / 2),
-        y: Math.round(r.top + r.height / 2),
+        x: Math.round(ox + r.left + r.width / 2),
+        y: Math.round(oy + r.top + r.height / 2),
         width: Math.round(r.width), height: Math.round(r.height)
       };
     },
@@ -648,6 +691,7 @@ class CdpTransport:
         self._closed = False
         self._elements: list[dict] = []
         self._a11y_mode = False
+        self._frame_active = False
 
     # -- discovery ----------------------------------------------------------
     def discover(self) -> str:
@@ -782,6 +826,7 @@ class CdpTransport:
         handler = {
             "snapshot": self._snapshot,
             "a11y_snapshot": self._a11y_snapshot,
+            "frame": self._frame,
             "navigate": self._navigate,
             "click": self._click,
             "fill": self._fill,
@@ -795,7 +840,7 @@ class CdpTransport:
             raise CdpError(
                 method,
                 f"unknown transport method {method!r}; known: a11y_snapshot, "
-                "click, fill, navigate, press, screenshot, scroll, select, "
+                "click, fill, frame, navigate, press, screenshot, scroll, select, "
                 "snapshot, upload",
             )
         try:
@@ -860,7 +905,38 @@ class CdpTransport:
         self._a11y_mode = False
         return {"elements": self._elements}
 
+    def _frame(self, params: dict) -> dict:
+        """Switch the snapshot/action scope to an iframe (index) or back to top."""
+        if params.get("top") is True:
+            value = self._evaluate("(() => window.__savvy.exitFrame())()", "frame")
+            if not isinstance(value, dict) or value.get("ok") is not True:
+                raise CdpError("frame", "exitFrame did not return ok")
+            self._frame_active = False
+            self._elements = []
+            self._a11y_mode = False
+            return {"ok": True, "top": True}
+        index = params.get("index", 0)
+        if isinstance(index, bool) or not isinstance(index, int) or index < 0:
+            raise CdpError("frame",
+                           f"frame index must be a non-negative int, got {index!r}")
+        value = self._evaluate(
+            "(() => window.__savvy.enterFrameIndex(%d))()" % index, "frame")
+        if not isinstance(value, dict):
+            raise CdpError("frame", "enterFrameIndex returned a non-object")
+        if value.get("ok") is not True:
+            raise CdpError("frame", str(value.get("error", "frame switch failed")))
+        self._frame_active = True
+        self._elements = []
+        self._a11y_mode = False
+        return {"ok": True, "frame": {
+            "index": index,
+            "name": str(value.get("name", "")),
+            "src": str(value.get("src", "")),
+        }}
+
     def _a11y_snapshot(self, params: dict) -> dict:
+        if self._frame_active:
+            return self._snapshot(params)
         result = self.send_cdp("Accessibility.getFullAXTree", {})
         nodes = result.get("nodes")
         if not isinstance(nodes, list):
@@ -893,6 +969,7 @@ class CdpTransport:
             raise CdpError("navigate", str(result.get("errorText")))
         self._elements = []
         self._a11y_mode = False
+        self._frame_active = False
         frame = result.get("frameId", "") if isinstance(result, dict) else ""
         return {"ok": True, "url": url, "frame_id": str(frame or "")}
 
@@ -999,6 +1076,8 @@ class CdpTransport:
         return {"ok": True, "ref": ref, "value": str(result.get("value", ""))}
 
     def _upload(self, params: dict) -> dict:
+        if self._frame_active:
+            raise CdpError("upload", "upload inside a frame is not supported")
         ref, backend = self._a11y_node("upload", params)
         files = params.get("files")
         if files is None and "path" in params:
@@ -1028,8 +1107,9 @@ class CdpTransport:
             if abs(value) > 1_000_000:
                 raise CdpError("scroll", f"{name} is out of bounds")
         expression = (
-            "(() => { window.scrollBy(%d, %d); "
-            "return {x: Math.round(window.scrollX || 0), y: Math.round(window.scrollY || 0)}; })()"
+            "(() => { const f = window.__savvy && window.__savvy.frame; "
+            "const w = (f && f.contentWindow) || window; w.scrollBy(%d, %d); "
+            "return {x: Math.round(w.scrollX || 0), y: Math.round(w.scrollY || 0)}; })()"
             % (int(dx), int(dy))
         )
         value = self._evaluate(expression, "scroll")

@@ -412,6 +412,8 @@ class LongPressGestureTests(unittest.TestCase):
             self.assertEqual(outcome.status, "executed")
             self.assertEqual([" ".join(c) for c in device.calls],
                              ["adb shell input swipe 540 1200 540 1200 600"])
+            self.assertEqual(outcome.command,
+                             "input swipe 540 1200 540 1200 600")
             records = assert_chain_valid(self, Path(tmp) / "r.jsonl", 1)
             self.assertEqual(records[0]["payload"]["kind"], "long_press")
 
