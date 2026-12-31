@@ -1,4 +1,4 @@
-"""``savvy capture`` CLI: gated live full-screen capture (``--live``)."""
+"""``savvy capture`` CLI: gated live display capture (``--live``)."""
 from __future__ import annotations
 
 import argparse
@@ -11,13 +11,16 @@ from .drivers import screen
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="savvy capture",
-        description="Capture the full screen as a gray frame (dry run by default).")
+        description="Capture a display or Windows virtual desktop as a gray frame.")
     parser.add_argument("--live", action="store_true",
                         help="run the real OS capture (default: list installed tools)")
     parser.add_argument("--width", type=int, default=screen.DEFAULT_WIDTH)
     parser.add_argument("--height", type=int, default=screen.DEFAULT_HEIGHT,
                         help="output height")
     parser.add_argument("--json", action="store_true", help="print the capture summary as JSON")
+    parser.add_argument(
+        "--display", dest="display_id", default="primary",
+        help="Windows Screen.DeviceName, 'primary' (default) or 'virtual' for all displays")
     args = parser.parse_args(argv)
 
     platform = screen.platform_name()
@@ -29,7 +32,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  no capture driver for platform {platform!r}")
         return 0
     try:
-        result = screen.capture_with(args.width, args.height, gate=False)
+        result = screen.capture_with(
+            args.width, args.height, gate=False, display_id=args.display_id)
     except screen.CaptureError as exc:
         print(f"capture failed: {exc}", file=sys.stderr)
         return 1
@@ -37,9 +41,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         print(json.dumps(summary, sort_keys=True))
     else:
+        selected = f"{summary['display_id']}, " if summary.get("display_id") is not None else ""
         print(f"captured {summary['width']}x{summary['height']} via {summary['tool']} "
-              f"({summary['bytes']} gray bytes, {summary['distinct_values']} distinct "
-              f"values, sha256 {summary['sha256'][:12]})")
+              f"({selected}{summary['bytes']} gray bytes, "
+              f"{summary['distinct_values']} distinct values, "
+              f"sha256 {summary['sha256'][:12]})")
     return 0
 
 

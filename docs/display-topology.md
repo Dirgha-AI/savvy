@@ -46,3 +46,14 @@ SAVVY_LIVE=1 python3 -c 'from savvy.display_topology import detect_topology; pri
 - Windows: one PowerShell 5.1 script reads `System.Windows.Forms.Screen.AllScreens`.
 - macOS: CoreGraphics (`CGGetActiveDisplayList`, `CGDisplayBounds`, pixel size, main flag) with a scale derived from pixels/points.
 - Commands are argv lists with `shell=False`; a missing tool, non-zero exit, malformed output or zero displays raises `TopologyError` (`invalid_topology`). `SAVVY_DISPLAYS` still takes precedence, and `savvy.live_probe.probe_displays(runner=...)` accepts an injected runner for tests.
+
+## Virtual-desktop capture mapping
+
+`screen.capture_with(..., platform="windows")` accepts `display_id="primary"` (the default),
+`"virtual"` or a `Screen.DeviceName`. Passing this topology as `topology=...`
+checks the selected id and physical bounds and fails closed if they changed
+between the topology probe and capture. `CaptureResult.source` uses the same
+`Rect` coordinate space as `virtual_bounds`; `to_desktop`, `from_desktop` and
+`normalized_to_desktop` map resized capture pixels without losing negative
+virtual-desktop origins. See [`screen-capture.md`](screen-capture.md#display-mapping)
+and the `savvy capture --live --display ...` CLI for the end-to-end path.

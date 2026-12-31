@@ -1,15 +1,18 @@
 """Windows screen capture driver (PowerShell 5.1 + System.Drawing, stdlib only).
 
-The capture itself is PowerShell: grab the primary screen bounds, downscale
-to the requested size with HighQualityBicubic, then emit the raw 32bpp BGRA
-pixels as one Base64 string on stdout. Downscaling in the GDI+ pipeline and
-copying pixels with LockBits/Marshal.Copy keeps the script fast; averaging RGB
-into a single gray channel happens in Python so the result matches what
-``perception.changed_regions`` hashes (a width*height single-channel buffer).
+The capture itself is PowerShell: select the primary screen, one named display
+or the whole virtual desktop, downscale to the requested size with
+HighQualityBicubic, then emit capture geometry and the raw 32bpp BGRA pixels.
+The selected display id travels through ``SAVVY_CAP_DISPLAY`` and sizing
+through ``SAVVY_CAP_W``/``SAVVY_CAP_H``; nothing user-supplied is spliced into
+the script and the script writes no files.
 
-Capture sizing travels through the environment (SAVVY_CAP_W/SAVVY_CAP_H), so
-nothing user-supplied is ever spliced into the script text, and the script
-writes no files.
+Downscaling in the GDI+ pipeline and copying pixels with LockBits/Marshal.Copy
+keeps the script fast; averaging RGB into a single gray channel happens in
+Python so the result matches ``perception.changed_regions``. ``capture_raw``
+preserves the original bytes-only API. ``capture_raw_detailed`` additionally
+returns the display id and physical source bounds used to map captured points
+back to virtual-desktop coordinates.
 
 Strict at the function level: ``capture_raw``/``capture_changed`` raise
 ``CaptureError``. Fail closed at the driver level: ``ScreenCapture`` turns any
@@ -19,8 +22,10 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 import os
 import subprocess
+from dataclasses import dataclass
 
 from ..perception import Rect, changed_regions
 
@@ -28,11 +33,13 @@ DEFAULT_WIDTH = 960
 DEFAULT_HEIGHT = 540
 DEFAULT_TIMEOUT_S = 30
 BGRA_PIXEL_BYTES = 4
+_CAPTURE_PREFIX = "SAVVY-CAPTURE-V1 "
 
-# Primary screen -> downscaled 32bpp bitmap -> raw BGRA bytes -> Base64 stdout.
+# Selected display -> downscaled 32bpp bitmap -> raw BGRA bytes -> Base64.
+# A one-line JSON envelope records the exact display and source rectangle.
 # Add-Type loads GDI+ and the Screen class; the source bitmap is 32bpp so the
-# Stride is width*4, but the visible row bytes are re-packed anyway before
-# emitting so a padded stride can never reach Python as a length mismatch.
+# Stride is width*4, but visible rows are re-packed before emitting so a padded
+# stride can never reach Python as a length mismatch.
 _PS_SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
@@ -42,7 +49,24 @@ $width = [int]$env:SAVVY_CAP_W
 $height = [int]$env:SAVVY_CAP_H
 if ($width -le 0 -or $height -le 0) { throw "SAVVY_CAP_W/SAVVY_CAP_H must be positive integers" }
 
-$bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$display = [string]$env:SAVVY_CAP_DISPLAY
+if ([string]::IsNullOrWhiteSpace($display)) { $display = 'primary' }
+if ($display -ieq 'virtual') {
+    $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
+    $sourceId = 'virtual'
+} else {
+    if ($display -ieq 'primary') {
+        $selected = @([System.Windows.Forms.Screen]::AllScreens | Where-Object { $_.Primary })
+    } else {
+        $selected = @([System.Windows.Forms.Screen]::AllScreens |
+            Where-Object { $_.DeviceName -ieq $display })
+    }
+    if ($selected.Count -ne 1) { throw "display not found or ambiguous: $display" }
+    $bounds = $selected[0].Bounds
+    $sourceId = $selected[0].DeviceName
+}
+if ($bounds.Width -le 0 -or $bounds.Height -le 0) { throw "display has invalid bounds" }
+
 $source = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
 $sourceGraphics = [System.Drawing.Graphics]::FromImage($source)
 $sourceGraphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
@@ -77,6 +101,14 @@ if ($stride -eq $rowBytes) {
     }
 }
 
+$header = [pscustomobject]@{
+    display_id = [string]$sourceId
+    x = [int]$bounds.X
+    y = [int]$bounds.Y
+    width = [int]$bounds.Width
+    height = [int]$bounds.Height
+}
+'SAVVY-CAPTURE-V1 ' + ($header | ConvertTo-Json -Compress)
 [Convert]::ToBase64String($out)
 """
 
@@ -114,21 +146,64 @@ def bgra_to_gray(bgra: bytes, width: int, height: int) -> bytes:
     return bytes(out)
 
 
-def capture_raw(width: int = DEFAULT_WIDTH, height: int = DEFAULT_HEIGHT,
-                runner=None) -> bytes:
-    """Capture the primary screen as a width*height single-channel gray frame.
+@dataclass(frozen=True)
+class CapturedFrame:
+    """Gray pixels plus the physical virtual-desktop rectangle they represent."""
 
-    ``runner`` is injectable for tests: it is called as ``runner(script, env)``
-    and must return a ``subprocess.CompletedProcess``-like object (returncode,
-    stdout, stderr). Raises ``CaptureError`` on PowerShell failure, invalid
-    Base64, or a BGRA payload that is not exactly width*height*4 bytes.
-    """
+    frame: bytes
+    width: int
+    height: int
+    display_id: str
+    source: Rect
+
+
+def _display_id(value: str) -> str:
+    if not isinstance(value, str):
+        raise CaptureError("display id must be a string")
+    selected = value.strip()
+    if not selected or len(selected) > 512 or "\x00" in selected:
+        raise CaptureError("display id must be non-empty, at most 512 characters and NUL-free")
+    lowered = selected.casefold()
+    if lowered == "primary":
+        return "primary"
+    if lowered == "virtual":
+        return "virtual"
+    return selected
+
+
+def _capture_metadata(line: str) -> tuple[str, Rect]:
+    try:
+        raw = json.loads(line[len(_CAPTURE_PREFIX):])
+    except (TypeError, ValueError) as exc:
+        raise CaptureError(f"capture geometry is not valid JSON: {exc}") from None
+    if not isinstance(raw, dict):
+        raise CaptureError("capture geometry must be a JSON object")
+    actual_id = raw.get("display_id")
+    if not isinstance(actual_id, str):
+        raise CaptureError("capture geometry has an invalid display id")
+    actual_id = _display_id(actual_id)
+    values = []
+    for name in ("x", "y", "width", "height"):
+        value = raw.get(name)
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise CaptureError(f"capture geometry field {name} must be an integer")
+        values.append(value)
+    x, y, width, height = values
+    if width <= 0 or height <= 0:
+        raise CaptureError("capture geometry has a non-positive source size")
+    return actual_id, Rect(x, y, width, height)
+
+
+def _run_capture(width: int, height: int, display_id: str, runner,
+                 *, metadata_required: bool) -> tuple[bytes, str, Rect | None]:
     if width <= 0 or height <= 0:
         raise CaptureError(f"width and height must be positive, got {width}x{height}")
+    selected = _display_id(display_id)
     run = runner or _run_powershell
     env = dict(os.environ)
     env["SAVVY_CAP_W"] = str(int(width))
     env["SAVVY_CAP_H"] = str(int(height))
+    env["SAVVY_CAP_DISPLAY"] = selected
     try:
         proc = run(_PS_SCRIPT, env)
     except (OSError, subprocess.SubprocessError) as exc:
@@ -138,28 +213,72 @@ def capture_raw(width: int = DEFAULT_WIDTH, height: int = DEFAULT_HEIGHT,
         stderr = (getattr(proc, "stderr", "") or "").strip()
         raise CaptureError(f"PowerShell capture exited {returncode}: {stderr[:500]}")
     stdout = getattr(proc, "stdout", "") or ""
-    # PowerShell may end output with a newline; Base64 itself never contains
-    # whitespace, so stripping it all is safe and lets validate=True be strict.
+    if not isinstance(stdout, str):
+        raise CaptureError("capture output must be text")
+    lines = stdout.splitlines()
+    first = next((i for i, line in enumerate(lines) if line.strip()), None)
+    actual_id, source = selected, None
+    if first is not None and lines[first].strip().startswith(_CAPTURE_PREFIX):
+        actual_id, source = _capture_metadata(lines[first].strip())
+        if selected != "primary" and actual_id.casefold() != selected.casefold():
+            raise CaptureError(
+                "capture geometry does not match the requested display")
+        if selected == "primary" and actual_id.casefold() == "virtual":
+            raise CaptureError("primary capture returned virtual-desktop geometry")
+        payload = "".join(lines[first + 1:])
+    else:
+        if metadata_required:
+            raise CaptureError("capture did not return display geometry")
+        payload = stdout
+    # Base64 never contains whitespace; stripping it lets validate=True stay
+    # strict while tolerating the newline PowerShell appends to its output.
     try:
-        bgra = base64.b64decode("".join(stdout.split()), validate=True)
+        bgra = base64.b64decode("".join(payload.split()), validate=True)
     except (binascii.Error, ValueError) as exc:
         raise CaptureError(f"capture output is not valid Base64: {exc}") from exc
     expected = width * height * BGRA_PIXEL_BYTES
     if len(bgra) != expected:
         raise CaptureError(f"capture returned {len(bgra)} BGRA bytes, expected {expected}")
-    return bgra_to_gray(bgra, width, height)
+    return bgra_to_gray(bgra, width, height), actual_id, source
+
+
+def capture_raw(width: int = DEFAULT_WIDTH, height: int = DEFAULT_HEIGHT,
+                runner=None, *, display_id: str = "primary") -> bytes:
+    """Capture one display or the virtual desktop as a gray frame.
+
+    ``display_id`` is ``"primary"`` (the default), ``"virtual"`` for the whole
+    virtual desktop, or a case-insensitive Windows ``Screen.DeviceName``. The
+    value is passed only through the environment, never interpolated into code.
+
+    ``runner`` is injectable for tests. A legacy runner's bare Base64 response
+    is accepted so existing tests and embedders remain compatible; production
+    PowerShell responses also carry geometry for ``capture_raw_detailed``.
+    """
+    frame, _actual_id, _source = _run_capture(
+        width, height, display_id, runner, metadata_required=False)
+    return frame
+
+
+def capture_raw_detailed(width: int = DEFAULT_WIDTH, height: int = DEFAULT_HEIGHT,
+                         runner=None, *, display_id: str = "primary") -> CapturedFrame:
+    """Capture a gray frame and its actual display id and physical source bounds."""
+    frame, actual_id, source = _run_capture(
+        width, height, display_id, runner, metadata_required=True)
+    if source is None:  # metadata_required makes this defensive, not a fallback
+        raise CaptureError("capture did not return display geometry")
+    return CapturedFrame(frame, width, height, actual_id, source)
 
 
 def capture_changed(prev: bytes, width: int, height: int, block: int = 64,
-                    exclude: tuple[Rect, ...] = (),
-                    runner=None) -> tuple[bytes, list[tuple[int, int]]]:
-    """Capture one frame and diff it against ``prev`` with changed_regions.
+                    exclude: tuple[Rect, ...] = (), runner=None, *,
+                    display_id: str = "primary") -> tuple[bytes, list[tuple[int, int]]]:
+    """Capture the selected display and diff one frame against ``prev``.
 
     Returns ``(frame, regions)``; ``regions`` are block origins (bx, by) that
-    changed outside the excluded rectangles. ``runner`` is forwarded to
-    ``capture_raw`` for tests.
+    changed outside the excluded rectangles. ``runner`` and ``display_id`` are
+    forwarded to ``capture_raw``.
     """
-    frame = capture_raw(width, height, runner=runner)
+    frame = capture_raw(width, height, runner=runner, display_id=display_id)
     regions = changed_regions(prev, frame, width, height, block, exclude)
     return frame, regions
 
@@ -175,18 +294,25 @@ class ScreenCapture:
 
     def __init__(self, width: int = DEFAULT_WIDTH, height: int = DEFAULT_HEIGHT,
                  block: int = 64, exclude: tuple[Rect, ...] = (),
-                 capture_fn=capture_raw):
+                 capture_fn=capture_raw, display_id: str = "primary"):
         self.width = width
         self.height = height
         self.block = block
         self.exclude = tuple(exclude)
+        self.capture_display_id = display_id
         self._capture_fn = capture_fn
         self.last_frame: bytes | None = None
         self.last_error: str | None = None
 
     def frame(self) -> bytes | None:
         try:
-            frame = self._capture_fn(self.width, self.height)
+            selected = _display_id(self.capture_display_id)
+            if selected == "primary":
+                # Preserve the old injected-capture callable contract.
+                frame = self._capture_fn(self.width, self.height)
+            else:
+                frame = self._capture_fn(
+                    self.width, self.height, display_id=selected)
         except CaptureError as exc:
             self.last_error = str(exc)
             return None

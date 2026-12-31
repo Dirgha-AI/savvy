@@ -15,8 +15,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from savvy import live_gate, observe, screen_cli  # noqa: E402
+from savvy.display_topology import Display, DisplayTopology  # noqa: E402
 from savvy.drivers import screen  # noqa: E402
 from savvy.drivers.screen import CaptureError  # noqa: E402
+from savvy.drivers.screen_win import CapturedFrame  # noqa: E402
+from savvy.perception import Rect  # noqa: E402
 
 
 def png_bytes(width, height, rows, color_type=2):
@@ -78,6 +81,10 @@ class CaptureTests(unittest.TestCase):
                                      runner=runner, which=lambda tool: "/usr/bin/" + tool)
         self.assertEqual(result.frame, frame)
         self.assertEqual(result.tool, "import")
+        self.assertIsNone(result.display_id)
+        self.assertIsNone(result.source)
+        self.assertNotIn("display_id", result.to_dict())
+        self.assertNotIn("source_bounds", result.to_dict())
         self.assertEqual(len(calls), 1)
         self.assertIn("gray:-", calls[0])
         self.assertEqual(result.to_dict()["distinct_values"], 18)
@@ -144,19 +151,107 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(argv_seen[0][:3], ["screencapture", "-x", "-t"])
         self.assertEqual(result.frame, bytes([85, 0, 85, 85]))
 
-    def test_windows_delegates_to_powershell_driver(self):
-        with mock.patch("savvy.drivers.screen_win.capture_raw",
-                        lambda w, h: bytes([7]) * (w * h)):
+    def test_windows_delegates_to_detailed_powershell_driver(self):
+        def captured(width, height, *, display_id):
+            frame = bytes([7]) * (width * height)
+            return CapturedFrame(frame, width, height, "display-primary",
+                                 Rect(0, 0, width, height))
+
+        with mock.patch("savvy.drivers.screen_win.capture_raw_detailed", captured):
             result = screen.capture_with(2, 2, platform="windows", env={"SAVVY_LIVE": "1"})
         self.assertEqual(result.tool, "powershell")
         self.assertEqual(result.frame, bytes([7]) * 4)
-        with mock.patch("savvy.drivers.screen_win.capture_raw", lambda w, h: b"\x07"):
+        self.assertEqual(result.display_id, "display-primary")
+        short = lambda w, h, *, display_id: CapturedFrame(
+            b"\x07", w, h, "display-primary", Rect(0, 0, w, h))
+        with mock.patch("savvy.drivers.screen_win.capture_raw_detailed", short):
             with self.assertRaises(CaptureError):
                 screen.capture_with(2, 2, platform="windows", env={"SAVVY_LIVE": "1"})
-        with mock.patch("savvy.drivers.screen_win.capture_raw") as capture:
+        with mock.patch("savvy.drivers.screen_win.capture_raw_detailed") as capture:
             with self.assertRaises(CaptureError):
                 screen.capture_with(2, 2, platform="windows", env={})
         capture.assert_not_called()
+
+    def test_windows_virtual_capture_maps_negative_desktop_coordinates(self):
+        topology = DisplayTopology((
+            Display("left", -1920, 0, 1920, 1080, primary=True),
+            Display("right", 0, 0, 1920, 1080),
+        ))
+        captured = CapturedFrame(bytes((1, 2)), 2, 1, "virtual",
+                                 Rect(-1920, 0, 3840, 1080))
+        with mock.patch("savvy.drivers.screen_win.capture_raw_detailed",
+                        return_value=captured) as capture:
+            result = screen.capture_with(
+                2, 1, platform="windows", env={"SAVVY_LIVE": "1"},
+                display_id="VIRTUAL", topology=topology)
+        capture.assert_called_once_with(2, 1, display_id="VIRTUAL")
+        self.assertEqual(result.to_desktop(0, 0), (-1920, 0))
+        self.assertEqual(result.to_desktop(1, 0), (0, 0))
+        self.assertEqual(result.from_desktop(0, 0), (1, 0))
+        self.assertEqual(result.normalized_to_desktop(1, 0), (0, 0))
+        self.assertEqual(result.to_dict()["source_bounds"], {
+            "x": -1920, "y": 0, "width": 3840, "height": 1080,
+        })
+        with self.assertRaises(CaptureError):
+            result.to_desktop(2, 0)
+        with self.assertRaises(CaptureError):
+            result.from_desktop(3840, 0)
+        with self.assertRaises(CaptureError):
+            result.normalized_to_desktop(float("nan"), 0)
+
+    def test_windows_named_display_and_stale_topology_fail_closed(self):
+        topology = DisplayTopology((
+            Display("primary-id", 0, 0, 100, 100, primary=True),
+            Display("secondary-id", -100, 20, 100, 100),
+        ))
+        captured = CapturedFrame(b"\x00", 1, 1, "secondary-id",
+                                 Rect(-100, 20, 100, 100))
+        with mock.patch("savvy.drivers.screen_win.capture_raw_detailed",
+                        return_value=captured):
+            result = screen.capture_with(
+                1, 1, platform="windows", env={"SAVVY_LIVE": "1"},
+                display_id="SECONDARY-ID", topology=topology)
+            self.assertEqual(result.display_id, "secondary-id")
+            result = screen.capture_with(
+                1, 1, platform="windows", env={"SAVVY_LIVE": "1"},
+                display_id="secondary-id", topology=topology)
+            self.assertEqual(result.to_desktop(0, 0), (-100, 20))
+            with self.assertRaises(CaptureError):
+                screen.capture_with(
+                    1, 1, platform="windows", env={"SAVVY_LIVE": "1"},
+                    display_id="missing", topology=topology)
+        stale = CapturedFrame(b"\x00", 1, 1, "secondary-id",
+                              Rect(-100, 0, 100, 100))
+        with mock.patch("savvy.drivers.screen_win.capture_raw_detailed",
+                        return_value=stale):
+            with self.assertRaises(CaptureError):
+                screen.capture_with(
+                    1, 1, platform="windows", env={"SAVVY_LIVE": "1"},
+                    display_id="secondary-id", topology=topology)
+
+    def test_windows_named_primary_uses_the_supplied_topology(self):
+        topology = DisplayTopology((
+            Display("right-id", 0, 0, 100, 100, primary=True),
+            Display("left-id", -100, 0, 100, 100),
+        ))
+        captured = CapturedFrame(b"\x00", 1, 1, "right-id",
+                                 Rect(0, 0, 100, 100))
+        with mock.patch("savvy.drivers.screen_win.capture_raw_detailed",
+                        return_value=captured):
+            result = screen.capture_with(
+                1, 1, platform="windows", env={"SAVVY_LIVE": "1"},
+                display_id="PRIMARY", topology=topology)
+        self.assertEqual(result.display_id, "right-id")
+        self.assertEqual(result.to_desktop(0, 0), (0, 0))
+
+    def test_capture_mapping_and_non_windows_selection_require_real_geometry(self):
+        geometry_free = screen.CaptureResult(
+            frame=b"\x00", tool="fake", platform="linux", width=1, height=1)
+        with self.assertRaises(CaptureError):
+            geometry_free.to_desktop(0, 0)
+        with self.assertRaises(CaptureError):
+            screen.capture_with(
+                1, 1, platform="linux", env={"SAVVY_LIVE": "1"}, display_id="HDMI-1")
 
 
 class DecoderTests(unittest.TestCase):
@@ -249,12 +344,33 @@ class WiringTests(unittest.TestCase):
         payload = json.loads(out.getvalue())
         self.assertEqual(payload["tool"], "import")
         self.assertEqual(payload["distinct_values"], 2)
+        self.assertNotIn("display_id", payload)
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(screen, "capture_with", return_value=result):
+            self.assertEqual(screen_cli.main(["--live"]), 0)
+        self.assertIn("via import (2 gray bytes", out.getvalue())
+        self.assertNotIn("primary", out.getvalue())
 
         err = io.StringIO()
         with redirect_stderr(err), mock.patch.object(
                 screen, "capture_with", side_effect=CaptureError("no display")):
             self.assertEqual(screen_cli.main(["--live"]), 1)
         self.assertIn("capture failed", err.getvalue())
+
+    def test_cli_forwards_windows_display_and_reports_source(self):
+        result = screen.CaptureResult(
+            frame=b"\x01", tool="powershell", platform="windows", width=1, height=1,
+            display_id="virtual", source=Rect(-100, 0, 200, 100))
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(
+                screen, "capture_with", return_value=result) as capture:
+            code = screen_cli.main(["--live", "--display", "virtual", "--json"])
+        self.assertEqual(code, 0)
+        capture.assert_called_once_with(
+            screen.DEFAULT_WIDTH, screen.DEFAULT_HEIGHT, gate=False, display_id="virtual")
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["display_id"], "virtual")
+        self.assertEqual(payload["source_bounds"]["x"], -100)
 
     def test_live_gate_screen_step(self):
         frame = bytes([i % 200 + 1 for i in range(320 * 180)])
