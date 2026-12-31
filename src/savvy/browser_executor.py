@@ -60,7 +60,7 @@ _LIVE_MODES = frozenset({ActuationMode.BACKGROUND, ActuationMode.DRIVE})
 _TARGET_KINDS = frozenset({"click", "type", "select", "upload"})
 _SUPPORTED_KINDS = frozenset({
     "navigate", "click", "type", "select", "scroll", "screenshot",
-    "upload", "snapshot",
+    "upload", "snapshot", "frame",
 })
 _ALIASES = {
     "tap": "click",
@@ -259,6 +259,14 @@ def _validate_step(step: Any) -> tuple[str, dict]:
                     raise ValueError(f"{key} must be a number, got {value!r}")
                 if abs(value) > 1_000_000:
                     raise ValueError(f"{key} is out of bounds")
+    elif kind == "frame":
+        if clean.get("top") is True:
+            clean = {"kind": "frame", "top": True}
+        else:
+            index = clean.get("index")
+            if isinstance(index, bool) or not isinstance(index, int) or index < 0:
+                raise ValueError("frame needs a non-negative integer 'index' or top=true")
+            clean = {"kind": "frame", "index": index}
     elif kind == "screenshot":
         fmt = clean.get("format", "png")
         if not isinstance(fmt, str) or fmt.lower() not in ("png", "jpeg", "jpg"):
@@ -292,6 +300,10 @@ def _planned_call(kind: str, step: dict) -> tuple[str, dict]:
         return "navigate", {"url": step["url"]}
     if kind == "snapshot":
         return "a11y_snapshot", {}
+    if kind == "frame":
+        if step.get("top") is True:
+            return "frame", {"top": True}
+        return "frame", {"index": int(step["index"])}
     if kind == "screenshot":
         return "screenshot", {"format": step.get("format", "png")}
     if kind == "scroll":
@@ -547,6 +559,12 @@ class BrowserExecutor:
                       "dy": int(step.get("dy", 0) or 0)}
             result = self.transport.call("scroll", params)
             return {"result": result, "calls": (("scroll", params),)}
+        if kind == "frame":
+            params = {"top": True} if step.get("top") is True else \
+                {"index": int(step["index"])}
+            result = self.transport.call("frame", params)
+            self._elements = []
+            return {"result": result, "calls": (("frame", params),)}
 
         elements, snapshot_artifact = self._refresh_snapshot(
             store=True, name=f"before-{kind}")

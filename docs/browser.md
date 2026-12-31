@@ -154,6 +154,15 @@ does not import a browser module or open a socket.
 | `scroll` | `scroll` | `dx`/`dy` page scroll |
 | `screenshot` | `screenshot` | PNG/JPEG capture stored as a hashed artifact |
 | `snapshot` | `a11y_snapshot` | Numbered accessibility element table stored as a JSON artifact |
+| `frame` | `frame` | `{"kind": "frame", "index": N}` scopes snapshots/actions to same-origin iframe N; `{"kind": "frame", "top": true}` returns to the page |
+
+Frame switching is selector-free: `frame` enters the Nth `<iframe>` in the current
+scope (top document, or the active frame for nesting) by its `contentDocument` —
+cross-origin frames fail closed with a typed error — and clears the element table so
+the next snapshot reads the frame's document. Inside a frame, `a11y_snapshot` falls back
+to the DOM snapshot, clicks add the iframe's viewport offset to the element centre, and
+`scroll` targets the frame window; `upload` inside a frame is refused. `navigate` resets
+the scope to the top document.
 
 `a11y_snapshot` calls `Accessibility.getFullAXTree`, drops ignored/non-actionable nodes,
 and numbers the rest `1..N`. Each element also gets a deterministic id
