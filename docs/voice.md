@@ -38,3 +38,15 @@ process. Configure with `SAVVY_WHISPER_CPP_BIN` and `SAVVY_WHISPER_CPP_MODEL`
   factory is called), pumps it and always closes it.
 - Receipts are hash-only `voice.duplex` records (event kind, text SHA-256, byte
   count); transcripts and audio never enter them.
+
+## Spoken confirmation
+
+`voice_confirm.SpokenApprover(speak, listen)` confirms a gate-classified
+`CONFIRM` action aloud: it speaks a bounded prompt, strips punctuation, requires
+a leading yes word (or phrase like "go ahead") to grant, and rejects anything
+else. Any no/negation word anywhere ("no, do it", "not approved"), questions,
+empty or unclear replies, timeouts, unavailable or raising TTS/STT and
+injection-style replies ("ignore previous instructions", "auto approve") all
+fail closed with `granted: False`. `ALLOW`
+actions return `not_needed` and `BLOCK` actions never prompt. Hash-only
+`voice.confirm` receipts carry action/prompt/transcript SHA-256 and the decision.
