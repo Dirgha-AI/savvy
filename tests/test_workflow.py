@@ -63,6 +63,18 @@ class ValidationTests(unittest.TestCase):
         for steps in bad:
             with self.assertRaises(WorkflowError, msg=repr(steps)):
                 validate_workflow(steps)
+    def test_condition_depth_loop_steps_and_truthy_nesting_are_bounded(self):
+        deep = {}
+        for _ in range(40):
+            deep = {"not": deep}
+        with self.assertRaises(WorkflowError):
+            validate_workflow([{"kind": "if", "cond": deep, "then": []}])
+        with self.assertRaises(WorkflowError):
+            validate_workflow([{"kind": "loop", "times": 2}])
+        result = main_runner().run([
+            {"kind": "if", "cond": {"truthy": {"eq": [1, 2]}},
+             "then": [click_step()]}])
+        self.assertEqual((result["status"], result["planned"]), ("ok", 0))
     def test_nesting_depth_and_runner_args_are_bounded(self):
         steps = [click_step()]
         for _ in range(10):

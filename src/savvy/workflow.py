@@ -1,48 +1,40 @@
 """Bounded workflow / block orchestration: actions, conditionals, loops and HTTP.
-
 A workflow is a list of step dicts: ``action`` (gate-classified Savvy action),
 ``set`` (bind a variable; ``$x``/``${x}`` resolves in conditions, URLs, headers
 and bodies), ``if`` (``eq``/``ne``/``gt``/``contains``/``truthy``/``not``/
 ``and``/``or``), ``loop`` (``times`` or ``while`` + ``max``; a ``while`` that
 never turns false fails closed) and ``http`` (egress-guarded request through an
 injected fetcher; this module never opens a socket).
-
 Nothing dispatches without injected callables and a live mode. Loop iterations,
 total steps, nesting depth and variables are bounded; receipts are hash-only
 ``workflow.step`` records (step index, kind, status and step SHA-256) and never
 carry raw text, URLs or response bodies.
 """
 from __future__ import annotations
-
 import hashlib
 import json
 import re
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping
-
 from .egress import EgressDecision, EgressGuard
 from .gate import Action, ActuationMode, GateDecision, classify, mode_allows
 from .receipts import ReceiptLog
-
 MAX_STEPS = 200
 MAX_ITERATIONS = 100
 MAX_DEPTH = 8
 MAX_VARS = 64
 DEFAULT_WHILE_MAX = 10
 MAX_BODY_CHARS = 64 * 1024
-
 _STEP_KINDS = frozenset({"action", "if", "loop", "http", "set"})
 _METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
 _VAR_RE = re.compile(r"^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))$")
 _SUB_RE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 _NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _CONDS = frozenset({"eq", "ne", "gt", "contains", "truthy", "not", "and", "or"})
-
 class WorkflowError(ValueError):
     """Typed failure: invalid workflow document or runner configuration."""
 
     code = "workflow_error"
-
 class WorkflowStop(Exception):
     """Internal unwind carrying the terminal status of a failed workflow."""
 
@@ -50,19 +42,18 @@ class WorkflowStop(Exception):
         super().__init__(reason)
         self.status = status
         self.reason = reason
-
 def _sha(obj: Any) -> str:
     data = json.dumps(obj, sort_keys=True, separators=(",", ":"),
                       ensure_ascii=True, default=str).encode("utf-8")
     return hashlib.sha256(data).hexdigest()
-
 def _require_int(value: Any, name: str, low: int, high: int) -> int:
     if (isinstance(value, bool) or not isinstance(value, int)
             or not low <= value <= high):
         raise WorkflowError(f"{name} must be an integer in {low}..{high}, got {value!r}")
     return value
-
-def _validate_cond(cond: Any) -> None:
+def _validate_cond(cond: Any, depth: int = 0) -> None:
+    if depth > MAX_DEPTH:
+        raise WorkflowError(f"condition nesting exceeds {MAX_DEPTH}")
     if isinstance(cond, (bool, int, float, str)) or cond is None:
         return
     if not isinstance(cond, Mapping) or len(cond) != 1:
@@ -70,20 +61,19 @@ def _validate_cond(cond: Any) -> None:
     op, arg = next(iter(cond.items()))
     if op not in _CONDS:
         raise WorkflowError(f"unknown condition operator {op!r}")
-    if op in ("not",):
-        _validate_cond(arg)
+    if op == "not":
+        _validate_cond(arg, depth + 1)
     elif op in ("and", "or"):
         if not isinstance(arg, list) or not arg:
             raise WorkflowError(f"condition {op!r} needs a non-empty list")
         for item in arg:
-            _validate_cond(item)
+            _validate_cond(item, depth + 1)
     elif op == "truthy":
-        _validate_cond(arg)
+        _validate_cond(arg, depth + 1)
     else:
         if not isinstance(arg, list) or len(arg) != 2:
             raise WorkflowError(f"condition {op!r} needs a two-item list")
-        _validate_cond(arg[0])
-
+        _validate_cond(arg[0], depth + 1)
 def _validate_steps(steps: Any, depth: int = 0) -> tuple[int, int]:
     """Validate a step list; return (leaf count, max depth)."""
     if depth > MAX_DEPTH:
@@ -148,11 +138,13 @@ def _validate_steps(steps: Any, depth: int = 0) -> tuple[int, int]:
             if index_var is not None and (not isinstance(index_var, str)
                                           or not _NAME_RE.match(index_var)):
                 raise WorkflowError(f"index_var must be a variable name, got {index_var!r}")
-            body_leaves, body_depth = _validate_steps(step["steps"], depth + 1)
+            body = step.get("steps")
+            if not isinstance(body, list):
+                raise WorkflowError("loop needs a 'steps' list")
+            body_leaves, body_depth = _validate_steps(body, depth + 1)
             leaves += body_leaves
             max_depth = max(max_depth, body_depth)
     return leaves, max_depth
-
 def validate_workflow(steps: Any) -> dict:
     """Validate a workflow and return a summary (never executes anything)."""
     leaves, depth = _validate_steps(steps)
@@ -161,7 +153,6 @@ def validate_workflow(steps: Any) -> dict:
         kinds[step["kind"]] = kinds.get(step["kind"], 0) + 1
     return {"steps": len(steps), "leaf_steps": leaves, "max_depth": depth,
             "kinds": kinds}
-
 def _resolve(value: Any, variables: Mapping[str, Any]) -> Any:
     if isinstance(value, str):
         match = _VAR_RE.match(value)
@@ -172,18 +163,21 @@ def _resolve(value: Any, variables: Mapping[str, Any]) -> Any:
                 lambda hit: str(variables.get(hit.group(1) or hit.group(2), "")),
                 value)
     return value
-
-def _truthy(cond: Any, variables: Mapping[str, Any]) -> bool:
+def _truthy(cond: Any, variables: Mapping[str, Any], depth: int = 0) -> bool:
+    if depth > MAX_DEPTH:
+        return False
     if not isinstance(cond, Mapping):
         return bool(_resolve(cond, variables))
     op, arg = next(iter(cond.items()))
     if op == "and":
-        return all(_truthy(item, variables) for item in arg)
+        return all(_truthy(item, variables, depth + 1) for item in arg)
     if op == "or":
-        return any(_truthy(item, variables) for item in arg)
+        return any(_truthy(item, variables, depth + 1) for item in arg)
     if op == "not":
-        return not _truthy(arg, variables)
+        return not _truthy(arg, variables, depth + 1)
     if op == "truthy":
+        if isinstance(arg, Mapping):
+            return _truthy(arg, variables, depth + 1)
         return bool(_resolve(arg, variables))
     left = _resolve(arg[0], variables)
     right = _resolve(arg[1], variables)
@@ -202,14 +196,12 @@ def _truthy(cond: Any, variables: Mapping[str, Any]) -> bool:
         except TypeError:
             return False
     return False
-
 @dataclass
 class WorkflowOutcome:
     index: int
     kind: str
     status: str
     detail: str = ""
-
 class WorkflowRunner:
     """Run or plan a workflow with injected action and HTTP dispatchers.
 
