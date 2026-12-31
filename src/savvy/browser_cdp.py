@@ -454,15 +454,37 @@ if (!window.__savvy || window.__savvy.version !== 3) {
   window.__savvy = {
     version: 3,
     refs: [],
-    frame: null,
-    scope() {
-      const fr = window.__savvy.frame;
-      if (!fr || !fr.isConnected) return document;
-      try {
-        return fr.contentDocument || document;
-      } catch (e) {
-        return document;
+    frames: [],
+    depth() {
+      const stack = window.__savvy.frames || [];
+      let n = 0;
+      for (let i = 0; i < stack.length; i += 1) {
+        const fr = stack[i];
+        if (!fr || !fr.isConnected) continue;
+        let doc = null;
+        try {
+          doc = fr.contentDocument;
+        } catch (e) {
+          doc = null;
+        }
+        if (doc) n += 1;
       }
+      return n;
+    },
+    scope() {
+      const stack = window.__savvy.frames || [];
+      for (let i = stack.length - 1; i >= 0; i -= 1) {
+        const fr = stack[i];
+        if (!fr || !fr.isConnected) continue;
+        let doc = null;
+        try {
+          doc = fr.contentDocument;
+        } catch (e) {
+          doc = null;
+        }
+        if (doc) return doc;
+      }
+      return document;
     },
     enterFrameIndex(index) {
       const doc = window.__savvy.scope();
@@ -476,17 +498,21 @@ if (!window.__savvy || window.__savvy.version !== 3) {
         sub = null;
       }
       if (!sub) return { ok: false, error: 'cross-origin iframe' };
-      window.__savvy.frame = fr;
+      const stack = window.__savvy.frames || [];
+      stack.push(fr);
+      window.__savvy.frames = stack;
       window.__savvy.refs = [];
       return {
-        ok: true, index: index,
+        ok: true, index: index, depth: window.__savvy.depth(),
         name: String(fr.name || ''), src: String(fr.src || '')
       };
     },
     exitFrame() {
-      window.__savvy.frame = null;
+      const stack = window.__savvy.frames || [];
+      stack.pop();
+      window.__savvy.frames = stack;
       window.__savvy.refs = [];
-      return { ok: true };
+      return { ok: true, depth: window.__savvy.depth() };
     },
     resolve(ref) {
       const list = window.__savvy.refs || [];
@@ -530,11 +556,15 @@ if (!window.__savvy || window.__savvy.version !== 3) {
       const r = el.getBoundingClientRect();
       let ox = 0;
       let oy = 0;
-      const fr = window.__savvy.frame;
-      if (fr && fr.isConnected && el.ownerDocument !== document) {
-        const box = fr.getBoundingClientRect();
-        ox = box.left + (fr.clientLeft || 0);
-        oy = box.top + (fr.clientTop || 0);
+      if (el.ownerDocument !== document) {
+        const stack = window.__savvy.frames || [];
+        for (let i = 0; i < stack.length; i += 1) {
+          const fr = stack[i];
+          if (!fr || !fr.isConnected) continue;
+          const box = fr.getBoundingClientRect();
+          ox += box.left + (fr.clientLeft || 0);
+          oy += box.top + (fr.clientTop || 0);
+        }
       }
       return {
         x: Math.round(ox + r.left + r.width / 2),
@@ -908,35 +938,50 @@ class CdpTransport:
     def _frame(self, params: dict) -> dict:
         """Switch the snapshot/action scope to an iframe (index) or back to top."""
         if params.get("top") is True:
-            value = self._evaluate("(() => window.__savvy.exitFrame())()", "frame")
+            value = self._evaluate(
+                "(() => {\n" + _HELPER_JS + "\nreturn window.__savvy.exitFrame();\n})()",
+                "frame")
             if not isinstance(value, dict) or value.get("ok") is not True:
                 raise CdpError("frame", "exitFrame did not return ok")
-            self._frame_active = False
+            depth = value.get("depth")
+            self._frame_active = isinstance(depth, int) and not isinstance(depth, bool) \
+                and depth > 0
             self._elements = []
             self._a11y_mode = False
-            return {"ok": True, "top": True}
+            return {"ok": True, "top": True,
+                    "depth": depth if isinstance(depth, int) else 0}
         index = params.get("index", 0)
         if isinstance(index, bool) or not isinstance(index, int) or index < 0:
             raise CdpError("frame",
                            f"frame index must be a non-negative int, got {index!r}")
         value = self._evaluate(
-            "(() => window.__savvy.enterFrameIndex(%d))()" % index, "frame")
+            "(() => {\n" + _HELPER_JS
+            + "\nreturn window.__savvy.enterFrameIndex(%d);\n})()" % index,
+            "frame")
         if not isinstance(value, dict):
             raise CdpError("frame", "enterFrameIndex returned a non-object")
         if value.get("ok") is not True:
             raise CdpError("frame", str(value.get("error", "frame switch failed")))
-        self._frame_active = True
+        depth = value.get("depth")
+        self._frame_active = isinstance(depth, int) and not isinstance(depth, bool) \
+            and depth > 0
         self._elements = []
         self._a11y_mode = False
         return {"ok": True, "frame": {
             "index": index,
+            "depth": depth if isinstance(depth, int) else 1,
             "name": str(value.get("name", "")),
             "src": str(value.get("src", "")),
         }}
 
     def _a11y_snapshot(self, params: dict) -> dict:
         if self._frame_active:
-            return self._snapshot(params)
+            depth = self._evaluate(
+                "(() => {\n" + _HELPER_JS + "\nreturn window.__savvy.depth();\n})()",
+                "frame")
+            if isinstance(depth, int) and not isinstance(depth, bool) and depth > 0:
+                return self._snapshot(params)
+            self._frame_active = False
         result = self.send_cdp("Accessibility.getFullAXTree", {})
         nodes = result.get("nodes")
         if not isinstance(nodes, list):
@@ -1107,8 +1152,10 @@ class CdpTransport:
             if abs(value) > 1_000_000:
                 raise CdpError("scroll", f"{name} is out of bounds")
         expression = (
-            "(() => { const f = window.__savvy && window.__savvy.frame; "
-            "const w = (f && f.contentWindow) || window; w.scrollBy(%d, %d); "
+            "(() => { const stack = (window.__savvy && window.__savvy.frames) || []; "
+            "let w = window; for (let i = stack.length - 1; i >= 0; i -= 1) { "
+            "const f = stack[i]; if (f && f.isConnected && f.contentWindow) "
+            "{ w = f.contentWindow; break; } } w.scrollBy(%d, %d); "
             "return {x: Math.round(w.scrollX || 0), y: Math.round(w.scrollY || 0)}; })()"
             % (int(dx), int(dy))
         )
