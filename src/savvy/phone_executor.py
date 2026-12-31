@@ -65,6 +65,7 @@ __all__ = [
 _LIVE_MODES = frozenset({ActuationMode.BACKGROUND, ActuationMode.DRIVE})
 _GATE_KINDS = {
     "tap": "click",
+    "long_press": "long_press",
     "swipe": "scroll",
     "keyevent": "key",
     "type": "type",
@@ -514,7 +515,8 @@ class AndroidPhoneExecutor(_PhoneExecutorBase):
     """Gate-first Android executor over an injectable ``AdbRunner``."""
 
     supported_kinds = frozenset({
-        "tap", "swipe", "type", "keyevent", "screenshot", "observe", "ui_dump", "launch",
+        "tap", "long_press", "swipe", "type", "keyevent", "screenshot", "observe",
+        "ui_dump", "launch",
     })
 
     def __init__(self, runner: AdbRunner | None = None, *,
@@ -542,6 +544,15 @@ class AndroidPhoneExecutor(_PhoneExecutorBase):
                     self.driver.width, self.driver.height)
             else:
                 preview = f"input tap {_preview_target(target)}"
+            return {"kind": kind, "target": target, "preview": preview}
+        if kind == "long_press":
+            target = _parse_tap_target(action.target)
+            if target[0] == "coords":
+                preview = PhoneAction("long_press", rx=target[1][0],
+                                      ry=target[1][1], duration_ms=600).to_adb(
+                    self.driver.width, self.driver.height)
+            else:
+                preview = f"input swipe {_preview_target(target)} (long press)"
             return {"kind": kind, "target": target, "preview": preview}
         if kind == "type":
             if not action.text:
@@ -590,6 +601,11 @@ class AndroidPhoneExecutor(_PhoneExecutorBase):
             artifacts: list[Artifact] = []
             command = self._tap(action.target, artifacts)
             return {"target": _preview_target(_parse_tap_target(action.target))}, artifacts, command
+        if kind == "long_press":
+            artifacts = []
+            command = self._long_press(action.target, artifacts)
+            return {"target": _preview_target(_parse_tap_target(action.target))}, \
+                artifacts, command
         if kind == "type":
             artifacts = []
             fragments: list[str] = []
@@ -648,6 +664,29 @@ class AndroidPhoneExecutor(_PhoneExecutorBase):
         self.driver.tap_pixels(cx, cy)
         return f"input tap {cx} {cy}"
 
+    def _long_press(self, target_text: str, artifacts: list[Artifact]) -> str:
+        mode, value = _parse_tap_target(target_text)
+        if mode == "coords":
+            rx, ry = value
+            self.driver.long_press(rx, ry)
+            return PhoneAction("long_press", rx=rx, ry=ry, duration_ms=600).to_adb(
+                self.driver.width, self.driver.height)
+        if mode == "ref":
+            element = _find_by_ref(self._elements, value)
+            cx, cy = _element_center(element)
+            self.driver.long_press_pixels(cx, cy)
+            return f"input swipe {cx} {cy} {cx} {cy} 600"
+        xml = self.driver.ui_dump()
+        artifact = self.artifacts.put("ui_dump", xml.encode("utf-8"), "xml",
+                                      "application/xml")
+        artifacts.append(artifact)
+        elements = self.driver.elements(xml)
+        self._elements = elements
+        element = _find_by_name(elements, value)
+        cx, cy = _element_center(element)
+        self.driver.long_press_pixels(cx, cy)
+        return f"input swipe {cx} {cy} {cx} {cy} 600"
+
 
 # -- iOS WebDriverAgent executor --------------------------------------------
 
@@ -656,7 +695,8 @@ class WdaPhoneExecutor(_PhoneExecutorBase):
     """Gate-first iOS executor over an injectable WDA ``HttpTransport``."""
 
     supported_kinds = frozenset({
-        "tap", "swipe", "type", "screenshot", "observe", "source", "launch", "home", "back",
+        "tap", "long_press", "swipe", "type", "screenshot", "observe", "source",
+        "launch", "home", "back",
     })
 
     def __init__(self, transport: HttpTransport | None = None, *,
@@ -688,6 +728,10 @@ class WdaPhoneExecutor(_PhoneExecutorBase):
             focus = f"wda tap {_preview_target(target)}; " if target else ""
             return {"kind": kind, "text": action.text, "target": target,
                     "preview": f"{focus}wda keys <{len(action.text)} chars>"}
+        if kind == "long_press":
+            target = _parse_tap_target(action.target)
+            return {"kind": kind, "target": target,
+                    "preview": f"wda hold {_preview_target(target)}"}
         if kind == "swipe":
             rx1, ry1, rx2, ry2, duration = _parse_swipe_target(action.target)
             return {"kind": kind, "swipe": (rx1, ry1, rx2, ry2, duration),
@@ -738,6 +782,10 @@ class WdaPhoneExecutor(_PhoneExecutorBase):
         if kind == "tap":
             artifacts: list[Artifact] = []
             command, detail = self._tap(client, action.target, artifacts)
+            return detail, artifacts, command
+        if kind == "long_press":
+            artifacts = []
+            command, detail = self._long_press(client, action.target, artifacts)
             return detail, artifacts, command
         if kind == "type":
             artifacts = []
@@ -794,4 +842,31 @@ class WdaPhoneExecutor(_PhoneExecutorBase):
         cx, cy = _element_center(element)
         client.tap_point(cx, cy)
         return f"wda POST /session/{sid}/wda/tap/0 x={cx} y={cy}", \
+            {"target": _preview_target((mode, value))}
+
+    def _long_press(self, client: WdaClient, target_text: str,
+                    artifacts: list[Artifact]) -> tuple[str, dict]:
+        sid = self.session_id
+        mode, value = _parse_tap_target(target_text)
+        if mode == "coords":
+            rx, ry = value
+            client.long_press(rx, ry)
+            return f"wda POST /session/{sid}/actions rx={rx} ry={ry} hold", \
+                {"target": _preview_target((mode, value))}
+        if mode == "ref":
+            element = _find_by_ref(self._elements, value)
+            cx, cy = _element_center(element)
+            client.long_press_point(cx, cy)
+            return f"wda POST /session/{sid}/actions x={cx} y={cy} hold", \
+                {"target": _preview_target((mode, value))}
+        xml = client.source()
+        artifact = self.artifacts.put("page_source", xml.encode("utf-8"), "xml",
+                                      "application/xml")
+        artifacts.append(artifact)
+        elements = parse_source_elements(xml)
+        self._elements = elements
+        element = _find_by_name(elements, value)
+        cx, cy = _element_center(element)
+        client.long_press_point(cx, cy)
+        return f"wda POST /session/{sid}/actions x={cx} y={cy} hold", \
             {"target": _preview_target((mode, value))}

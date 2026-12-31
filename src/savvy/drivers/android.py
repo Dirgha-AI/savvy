@@ -51,6 +51,14 @@ class AdbRunner(Protocol):
         ...
 
 
+def _check_duration(duration_ms: int) -> int:
+    """Validate a press/hold duration in milliseconds (1 ms .. 10 s)."""
+    if (isinstance(duration_ms, bool) or not isinstance(duration_ms, int)
+            or not 1 <= duration_ms <= 10_000):
+        raise ValueError(f"duration_ms must be an integer in 1..10000, got {duration_ms!r}")
+    return duration_ms
+
+
 def _parse_bounds(value: str) -> list[int] | None:
     """``"[x1,y1][x2,y2]"`` -> ``[x, y, width, height]``; None if malformed."""
     match = _BOUNDS_RE.match((value or "").strip())
@@ -222,6 +230,19 @@ class AndroidDriver:
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                 raise ValueError(f"{label} must be a non-negative integer, got {value!r}")
         self._shell(f"input tap {x} {y}")
+
+    def long_press(self, rx: int, ry: int, duration_ms: int = 600) -> None:
+        """Long-press normalized (0-1000) coordinates (a zero-distance swipe)."""
+        self._action(PhoneAction("long_press", rx=rx, ry=ry,
+                                 duration_ms=_check_duration(duration_ms)))
+
+    def long_press_pixels(self, x: int, y: int, duration_ms: int = 600) -> None:
+        """Long-press absolute device pixels (for element bounds centers)."""
+        for label, value in (("x", x), ("y", y)):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError(f"{label} must be a non-negative integer, got {value!r}")
+        duration = _check_duration(duration_ms)
+        self._shell(f"input swipe {x} {y} {x} {y} {duration}")
 
     def keyevent(self, keycode: int) -> None:
         """Send a raw Android key event code."""

@@ -90,6 +90,8 @@ class FakeWdaTransport:
             return {"value": {"width": 390, "height": 844}}
         if method == "POST" and path.startswith(f"/session/{sid}/wda/"):
             return {"value": None}
+        if method == "POST" and path == f"/session/{sid}/actions":
+            return {"value": None}
         raise AssertionError(f"unexpected WDA request {method} {path}")
 
 
@@ -483,6 +485,84 @@ class SemanticTargetTests(unittest.TestCase):
             self.assertEqual((name_outcome.status, name_outcome.reason_code),
                              ("error", "target_not_found"))
             assert_chain_valid(self, Path(tmp) / "r.jsonl", 2)
+
+
+class LongPressGestureTests(unittest.TestCase):
+    def test_android_long_press_coords_dispatches_zero_distance_swipe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            device = FakeAdbDevice()
+            executor = AndroidPhoneExecutor(
+                device, receipts=Path(tmp) / "r.jsonl", mode=ActuationMode.DRIVE)
+            outcome = executor.act(Action("long_press", target="500,500"))
+            self.assertEqual(outcome.status, "executed")
+            self.assertEqual([" ".join(c) for c in device.calls],
+                             ["adb shell input swipe 540 1200 540 1200 600"])
+            self.assertEqual(outcome.command,
+                             "input swipe 540 1200 540 1200 600")
+            records = assert_chain_valid(self, Path(tmp) / "r.jsonl", 1)
+            self.assertEqual(records[0]["payload"]["kind"], "long_press")
+
+    def test_android_long_press_semantic_name_dumps_then_holds_center(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            device = FakeAdbDevice()
+            executor = AndroidPhoneExecutor(
+                device, receipts=Path(tmp) / "r.jsonl", mode=ActuationMode.DRIVE)
+            outcome = executor.act(Action("long_press", target="Save"))
+            self.assertEqual(outcome.status, "executed")
+            self.assertEqual([" ".join(c) for c in device.calls], [
+                "adb shell uiautomator dump /sdcard/window_dump.xml",
+                "adb exec-out cat /sdcard/window_dump.xml",
+                "adb shell input swipe 975 2260 975 2260 600",
+            ])
+            self.assertEqual(len(outcome.artifacts), 1)
+
+    def test_ios_long_press_coords_posts_w3c_touch_hold(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            transport = FakeWdaTransport()
+            executor = WdaPhoneExecutor(
+                transport, receipts=Path(tmp) / "r.jsonl", mode=ActuationMode.DRIVE)
+            outcome = executor.act(Action("long_press", target="500,500"))
+            self.assertEqual(outcome.status, "executed")
+            holds = [body for method, path, body in transport.requests
+                     if method == "POST" and path.endswith("/actions")]
+            self.assertEqual(len(holds), 1)
+            actions = holds[0]["actions"][0]["actions"]
+            self.assertEqual(actions[0], {"type": "pointerMove", "duration": 0,
+                                          "x": 195, "y": 422})
+            self.assertEqual(actions[1], {"type": "pointerDown", "button": 0})
+            self.assertEqual(actions[2], {"type": "pause", "duration": 600})
+            self.assertEqual(actions[3], {"type": "pointerUp", "button": 0})
+
+    def test_ios_long_press_semantic_ref_uses_logical_points(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            transport = FakeWdaTransport()
+            executor = WdaPhoneExecutor(
+                transport, receipts=Path(tmp) / "r.jsonl", mode=ActuationMode.DRIVE)
+            observed = executor.act(Action("observe"))
+            self.assertEqual(observed.status, "executed")
+            outcome = executor.act(Action("long_press", target="#2"))
+            self.assertEqual(outcome.status, "executed")
+            holds = [body for method, path, body in transport.requests
+                     if method == "POST" and path.endswith("/actions")]
+            move = holds[-1]["actions"][0]["actions"][0]
+            self.assertEqual((move["x"], move["y"]), (195, 142))
+
+    def test_long_press_dry_run_default_dispatches_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            device = FakeAdbDevice()
+            executor = AndroidPhoneExecutor(device, receipts=Path(tmp) / "r.jsonl")
+            outcome = executor.act(Action("long_press", target="500,500"))
+            self.assertEqual(outcome.status, "dry_run")
+            self.assertEqual(device.calls, [])
+
+    def test_long_press_needs_a_target(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            device = FakeAdbDevice()
+            executor = AndroidPhoneExecutor(
+                device, receipts=Path(tmp) / "r.jsonl", mode=ActuationMode.DRIVE)
+            outcome = executor.act(Action("long_press"))
+            self.assertEqual(outcome.status, "blocked")
+            self.assertEqual(device.calls, [])
 
 
 class GateTests(unittest.TestCase):

@@ -279,6 +279,38 @@ class WdaClient:
                 raise ValueError(f"{label} must be a non-negative integer, got {value!r}")
         self._action("POST", self._session_path("wda/tap/0"), {"x": x, "y": y})
 
+    def long_press(self, rx: int, ry: int, duration_ms: int = 600) -> None:
+        """Long-press normalized (0-1000) coordinates through W3C touch actions."""
+        width, height = self.window_size()
+        self._hold(self._to_points(rx, width), self._to_points(ry, height),
+                   duration_ms)
+
+    def long_press_point(self, x: int, y: int, duration_ms: int = 600) -> None:
+        """Long-press absolute logical points (for element bounds centers)."""
+        for label, value in (("x", x), ("y", y)):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError(f"{label} must be a non-negative integer, got {value!r}")
+        self._hold(x, y, duration_ms)
+
+    def _hold(self, x: int, y: int, duration_ms: int) -> None:
+        if (isinstance(duration_ms, bool) or not isinstance(duration_ms, int)
+                or not 1 <= duration_ms <= 10_000):
+            raise ValueError(
+                f"duration_ms must be an integer in 1..10000, got {duration_ms!r}")
+        self._action("POST", self._session_path("actions"), {
+            "actions": [{
+                "type": "pointer",
+                "id": "finger1",
+                "parameters": {"pointerType": "touch"},
+                "actions": [
+                    {"type": "pointerMove", "duration": 0, "x": x, "y": y},
+                    {"type": "pointerDown", "button": 0},
+                    {"type": "pause", "duration": duration_ms},
+                    {"type": "pointerUp", "button": 0},
+                ],
+            }],
+        })
+
     def swipe(self, rx1: int, ry1: int, rx2: int, ry2: int,
               duration_ms: int = 300) -> None:
         width, height = self.window_size()
