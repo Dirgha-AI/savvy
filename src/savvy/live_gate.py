@@ -368,7 +368,8 @@ def run_gate(platform: str, steps: list[Callable[[], Check]], *,
         checks.append(check)
         if log is not None:
             log.append("live_gate.check", {"name": check.name, "status": check.status,
-                                           "code": check.code, "evidence": check.evidence})
+                                           "code": check.code, "evidence": check.evidence,
+                                           "platform": platform})
     if receipts_path is not None:
         ok, message = verify(receipts_path)
         checks.append(Check("receipts", PASS if ok else FAIL,
