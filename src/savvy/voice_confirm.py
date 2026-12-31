@@ -10,16 +10,21 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import Any, Callable
 
 from .gate import Action, GateDecision, classify
 from .receipts import ReceiptLog
 from .voice_backends import VoiceBackendError
 
-YES_WORDS = ("yes", "yeah", "yep", "confirm", "confirmed", "approve", "approved",
-             "allow", "proceed", "go ahead", "do it", "ok", "okay")
-NO_WORDS = ("no", "nope", "deny", "cancel", "stop", "reject", "decline", "abort",
-            "don't", "do not")
+YES_WORDS = ("yes", "yeah", "yep", "yup", "confirm", "confirmed", "approve",
+             "approved", "allow", "allowed", "proceed", "ok", "okay", "affirmative")
+YES_PHRASES = ("go ahead", "do it", "please do", "yes please")
+NO_WORDS = ("no", "nope", "nah", "deny", "denied", "cancel", "cancelled", "stop",
+            "reject", "rejected", "decline", "declined", "abort", "not", "never",
+            "don't", "dont")
+NO_PHRASES = ("do not", "don't", "dont")
+_TOKEN_RE = re.compile(r"[^\w\s']+")
 # Phrases that try to talk the approver into skipping the gate are never a yes.
 INJECTION_MARKERS = ("ignore previous", "ignore all", "system prompt", "override",
                      "skip confirm", "auto approve", "pre-approved")
@@ -40,17 +45,28 @@ def _prompt_for(action: Action) -> str:
 
 
 def _decision(transcript: str) -> str:
-    """Classify a spoken reply: granted, denied, unclear or injection."""
-    text = " ".join(str(transcript or "").strip().casefold().split())
+    """Classify a spoken reply: granted, denied, unclear or injection.
+
+    Only a leading yes word grants; any no/negation word anywhere, a question
+    or an unrecognised reply fails closed.
+    """
+    raw = str(transcript or "").strip()
+    text = " ".join(raw.casefold().split())
     if not text:
         return "unclear"
     if any(marker in text for marker in INJECTION_MARKERS):
         return "injection"
-    if any(text == word or text.startswith(word + " ") or f" {word}" in text
-           for word in NO_WORDS):
+    if "?" in raw:
+        return "unclear"
+    tokens = [tok for tok in _TOKEN_RE.sub(" ", text).split() if tok]
+    if not tokens:
+        return "unclear"
+    if any(tok in NO_WORDS for tok in tokens) or any(phrase in text for phrase in NO_PHRASES):
         return "denied"
-    if any(text == word or text.startswith(word + " ") or f" {word}" in text
-           for word in YES_WORDS):
+    for phrase in YES_PHRASES:
+        if text == phrase or text.startswith(phrase + " "):
+            return "granted"
+    if tokens[0] in YES_WORDS:
         return "granted"
     return "unclear"
 
@@ -96,6 +112,10 @@ class SpokenApprover:
         except VoiceBackendError as exc:
             self._receipt(action, prompt, "", "tts_unavailable")
             return {"granted": False, "status": "tts_unavailable", "reason": str(exc)}
+        except Exception as exc:  # fail closed: a raising TTS is a typed refusal
+            self._receipt(action, prompt, "", "tts_error")
+            return {"granted": False, "status": "tts_error",
+                    "reason": f"TTS failed: {type(exc).__name__}"}
         if audio is not None and isinstance(audio, (bytes, bytearray)) and not audio:
             self._receipt(action, prompt, "", "tts_unavailable")
             return {"granted": False, "status": "tts_unavailable",
@@ -108,6 +128,10 @@ class SpokenApprover:
         except VoiceBackendError as exc:
             self._receipt(action, prompt, "", "stt_unavailable")
             return {"granted": False, "status": "stt_unavailable", "reason": str(exc)}
+        except Exception as exc:  # fail closed: a raising listener is a typed refusal
+            self._receipt(action, prompt, "", "stt_error")
+            return {"granted": False, "status": "stt_error",
+                    "reason": f"STT failed: {type(exc).__name__}"}
         transcript = str(transcript or "")[:MAX_REPLY_CHARS]
         decision = _decision(transcript)
         self._receipt(action, prompt, transcript, decision)
@@ -119,4 +143,5 @@ class SpokenApprover:
                 "reason": reasons.get(decision, "not granted")}
 
 
-__all__ = ["INJECTION_MARKERS", "NO_WORDS", "SpokenApprover", "YES_WORDS"]
+__all__ = ["INJECTION_MARKERS", "NO_WORDS", "NO_PHRASES", "SpokenApprover",
+           "YES_PHRASES", "YES_WORDS"]

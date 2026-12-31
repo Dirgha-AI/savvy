@@ -20,9 +20,11 @@ process. Configure with `SAVVY_WHISPER_CPP_BIN` and `SAVVY_WHISPER_CPP_MODEL`
 ## Spoken confirmation
 
 `voice_confirm.SpokenApprover(speak, listen)` confirms a gate-classified
-`CONFIRM` action aloud: it speaks a bounded prompt, matches the transcript's
-leading yes/no words and grants only an explicit yes. No, empty, unclear,
-timeout, unavailable TTS/STT and injection-style replies ("ignore previous
-instructions", "auto approve") all fail closed with `granted: False`. `ALLOW`
+`CONFIRM` action aloud: it speaks a bounded prompt, strips punctuation, requires
+a leading yes word (or phrase like "go ahead") to grant, and rejects anything
+else. Any no/negation word anywhere ("no, do it", "not approved"), questions,
+empty or unclear replies, timeouts, unavailable or raising TTS/STT and
+injection-style replies ("ignore previous instructions", "auto approve") all
+fail closed with `granted: False`. `ALLOW`
 actions return `not_needed` and `BLOCK` actions never prompt. Hash-only
 `voice.confirm` receipts carry action/prompt/transcript SHA-256 and the decision.
