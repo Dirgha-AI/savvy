@@ -1,27 +1,16 @@
 """Bounded workflow / block orchestration: actions, conditionals, loops and HTTP.
 
-A workflow is a list of step dicts:
+A workflow is a list of step dicts: ``action`` (gate-classified Savvy action),
+``set`` (bind a variable; ``$x``/``${x}`` resolves in conditions, URLs, headers
+and bodies), ``if`` (``eq``/``ne``/``gt``/``contains``/``truthy``/``not``/
+``and``/``or``), ``loop`` (``times`` or ``while`` + ``max``; a ``while`` that
+never turns false fails closed) and ``http`` (egress-guarded request through an
+injected fetcher; this module never opens a socket).
 
-* ``{"kind": "action", "action": {"kind": "click", "target": "10,20"}}`` — a
-  gate-classified Savvy action; ``BLOCK`` stops the workflow, ``CONFIRM`` needs
-  an approval, and a dry run only plans it.
-* ``{"kind": "if", "cond": {...}, "then": [...], "else": [...]}`` — branch on a
-  condition (``eq``, ``ne``, ``gt``, ``contains``, ``truthy``, ``not``,
-  ``and``, ``or`` or a bare value).
-* ``{"kind": "loop", "times": N, "steps": [...]}`` or
-  ``{"kind": "loop", "while": {...}, "max": N, "steps": [...]}`` — a bounded
-  loop; a ``while`` loop that never turns false fails closed.
-* ``{"kind": "http", "method": "GET", "url": "https://...", "save": "name"}``
-  — an egress-guarded HTTP request through an injected fetcher; the runner
-  never opens a socket itself.
-* ``{"kind": "set", "name": "x", "value": ...}`` — bind a variable; ``$x`` or
-  ``${x}`` resolves it in a condition, URL, header or body.
-
-Nothing dispatches without injected callables and a live mode: with no
-``acts``/``fetch`` (or in ``DRY_RUN``) every leaf step is planned. Loop
-iterations, total steps and nesting depth are bounded; receipts are hash-only
-``workflow.step`` records (step index, kind, status and SHA-256 of the step
-JSON) and never carry raw text, URLs or response bodies.
+Nothing dispatches without injected callables and a live mode. Loop iterations,
+total steps, nesting depth and variables are bounded; receipts are hash-only
+``workflow.step`` records (step index, kind, status and step SHA-256) and never
+carry raw text, URLs or response bodies.
 """
 from __future__ import annotations
 
@@ -49,12 +38,10 @@ _SUB_RE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*
 _NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _CONDS = frozenset({"eq", "ne", "gt", "contains", "truthy", "not", "and", "or"})
 
-
 class WorkflowError(ValueError):
     """Typed failure: invalid workflow document or runner configuration."""
 
     code = "workflow_error"
-
 
 class WorkflowStop(Exception):
     """Internal unwind carrying the terminal status of a failed workflow."""
@@ -64,19 +51,16 @@ class WorkflowStop(Exception):
         self.status = status
         self.reason = reason
 
-
 def _sha(obj: Any) -> str:
     data = json.dumps(obj, sort_keys=True, separators=(",", ":"),
                       ensure_ascii=True, default=str).encode("utf-8")
     return hashlib.sha256(data).hexdigest()
-
 
 def _require_int(value: Any, name: str, low: int, high: int) -> int:
     if (isinstance(value, bool) or not isinstance(value, int)
             or not low <= value <= high):
         raise WorkflowError(f"{name} must be an integer in {low}..{high}, got {value!r}")
     return value
-
 
 def _validate_cond(cond: Any) -> None:
     if isinstance(cond, (bool, int, float, str)) or cond is None:
@@ -99,7 +83,6 @@ def _validate_cond(cond: Any) -> None:
         if not isinstance(arg, list) or len(arg) != 2:
             raise WorkflowError(f"condition {op!r} needs a two-item list")
         _validate_cond(arg[0])
-
 
 def _validate_steps(steps: Any, depth: int = 0) -> tuple[int, int]:
     """Validate a step list; return (leaf count, max depth)."""
@@ -170,7 +153,6 @@ def _validate_steps(steps: Any, depth: int = 0) -> tuple[int, int]:
             max_depth = max(max_depth, body_depth)
     return leaves, max_depth
 
-
 def validate_workflow(steps: Any) -> dict:
     """Validate a workflow and return a summary (never executes anything)."""
     leaves, depth = _validate_steps(steps)
@@ -179,7 +161,6 @@ def validate_workflow(steps: Any) -> dict:
         kinds[step["kind"]] = kinds.get(step["kind"], 0) + 1
     return {"steps": len(steps), "leaf_steps": leaves, "max_depth": depth,
             "kinds": kinds}
-
 
 def _resolve(value: Any, variables: Mapping[str, Any]) -> Any:
     if isinstance(value, str):
@@ -191,7 +172,6 @@ def _resolve(value: Any, variables: Mapping[str, Any]) -> Any:
                 lambda hit: str(variables.get(hit.group(1) or hit.group(2), "")),
                 value)
     return value
-
 
 def _truthy(cond: Any, variables: Mapping[str, Any]) -> bool:
     if not isinstance(cond, Mapping):
@@ -223,21 +203,12 @@ def _truthy(cond: Any, variables: Mapping[str, Any]) -> bool:
             return False
     return False
 
-
 @dataclass
 class WorkflowOutcome:
     index: int
     kind: str
     status: str
     detail: str = ""
-
-
-@dataclass
-class _State:
-    steps_run: int = 0
-    executed: int = 0
-    planned: int = 0
-
 
 class WorkflowRunner:
     """Run or plan a workflow with injected action and HTTP dispatchers.
@@ -278,7 +249,9 @@ class WorkflowRunner:
                                            MAX_ITERATIONS)
         self.variables: dict[str, Any] = {}
         self.outcomes: list[WorkflowOutcome] = []
-        self._state = _State()
+        self._steps_run = 0
+        self._executed = 0
+        self._planned = 0
 
     @property
     def _approved(self) -> bool:
@@ -304,8 +277,8 @@ class WorkflowRunner:
         self._receipt(index, kind, status, step if step is not None else {})
 
     def _spend(self, index: int, kind: str) -> None:
-        self._state.steps_run += 1
-        if self._state.steps_run > self.budget:
+        self._steps_run += 1
+        if self._steps_run > self.budget:
             self._record(index, kind, "budget_exceeded",
                          f"step budget {self.budget} exceeded")
             raise WorkflowStop("budget_exceeded",
@@ -321,9 +294,9 @@ class WorkflowRunner:
             status = stop.status
         return {
             "status": status,
-            "steps": self._state.steps_run,
-            "executed": self._state.executed,
-            "planned": self._state.planned,
+            "steps": self._steps_run,
+            "executed": self._executed,
+            "planned": self._planned,
             "leaf_steps": summary["leaf_steps"],
             "receipts": len(self.outcomes),
             "outcomes": [o.__dict__ for o in self.outcomes],
@@ -336,7 +309,7 @@ class WorkflowRunner:
 
     def _run_step(self, step: Mapping[str, Any]) -> None:
         kind = step["kind"]
-        index = self._state.steps_run
+        index = self._steps_run
         self._spend(index, kind)
         if kind == "action":
             self._run_action(index, step)
@@ -359,7 +332,7 @@ class WorkflowRunner:
 
     def _run_set(self, index: int, step: Mapping[str, Any]) -> None:
         self._set_var(step["name"], _resolve(step.get("value"), self.variables))
-        self._state.executed += 1
+        self._executed += 1
         self._record(index, "set", "executed", "", step)
 
     def _run_action(self, index: int, step: Mapping[str, Any]) -> None:
@@ -378,7 +351,7 @@ class WorkflowRunner:
             self._record(index, "action", "blocked", detail, step)
             raise WorkflowStop("blocked", detail)
         if not self._live or self.acts is None:
-            self._state.planned += 1
+            self._planned += 1
             self._record(index, "action", "planned", "", step)
             return
         try:
@@ -394,7 +367,7 @@ class WorkflowRunner:
             detail = str(result.get("reason") or result.get("status") or "dispatch failed")
             self._record(index, "action", "error", detail, step)
             raise WorkflowStop("error", detail)
-        self._state.executed += 1
+        self._executed += 1
         self._record(index, "action", "executed", "", step)
 
     def _run_http(self, index: int, step: Mapping[str, Any]) -> None:
@@ -416,7 +389,7 @@ class WorkflowRunner:
         body = _resolve(step.get("body"), self.variables)
         request = {"method": method, "url": url, "headers": headers, "body": body}
         if not self._live or self.fetch is None:
-            self._state.planned += 1
+            self._planned += 1
             self._record(index, "http", "planned", "", step)
             return
         try:
@@ -440,7 +413,7 @@ class WorkflowRunner:
             if not isinstance(body_text, str):
                 body_text = ""
             self._set_var(saved, body_text[:MAX_BODY_CHARS])
-        self._state.executed += 1
+        self._executed += 1
         self._record(index, "http", "executed", "", step)
 
     def _run_loop(self, index: int, step: Mapping[str, Any]) -> None:
@@ -467,10 +440,3 @@ class WorkflowRunner:
             self._record(index, "loop", "error", detail, step)
             raise WorkflowStop("error", detail)
         self._record(index, "loop", "executed", f"iterations={limit}", step)
-
-
-__all__ = [
-    "DEFAULT_WHILE_MAX", "MAX_BODY_CHARS", "MAX_DEPTH", "MAX_ITERATIONS",
-    "MAX_STEPS", "MAX_VARS", "WorkflowError", "WorkflowOutcome", "WorkflowRunner",
-    "validate_workflow",
-]
