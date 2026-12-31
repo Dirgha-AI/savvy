@@ -21,7 +21,8 @@ from .voice_backends import VoiceBackendError
 
 SAMPLE_RATE = 16000
 DEFAULT_BINARY = "whisper-cli"
-INSTALL_HINT = "install whisper.cpp (https://github.com/ggml-org/whisper.cpp) or pip install dirgha-savvy[voice-local]"
+INSTALL_HINT = ("build whisper.cpp (https://github.com/ggml-org/whisper.cpp) "
+                "and set SAVVY_WHISPER_CPP_BIN / SAVVY_WHISPER_CPP_MODEL")
 
 Runner = Callable[[list[str]], "tuple[int, bytes]"]
 
@@ -73,6 +74,9 @@ class WhisperCppSTT:
             raise VoiceBackendError(
                 f"whisper.cpp binary {self.binary!r} not found ({WHISPER_CPP.backend_id}); "
                 f"{INSTALL_HINT}")
+        if not os.access(resolved, os.X_OK):
+            raise VoiceBackendError(
+                f"whisper.cpp binary {self.binary!r} is not executable; {INSTALL_HINT}")
         return resolved
 
     def transcribe(self, wav_path: str) -> str:
@@ -89,7 +93,7 @@ class WhisperCppSTT:
                     "-nt", "-otxt", "-of", str(out_prefix)]
             try:
                 code, _stdout = self.runner(argv)
-            except FileNotFoundError as exc:
+            except OSError as exc:
                 raise VoiceBackendError(
                     f"whisper.cpp binary {binary!r} could not start: {exc}") from exc
             except subprocess.TimeoutExpired as exc:  # pragma: no cover - subprocess only

@@ -101,6 +101,24 @@ class WhisperCppTests(unittest.TestCase):
             bad.transcribe(str(stereo))
         self.assertIn("16 kHz mono 16-bit", str(caught.exception))
 
+    def test_non_executable_binary_and_os_errors_are_typed(self):
+        plain = self.root / "plain-cli"
+        plain.write_bytes(b"x")
+        plain.chmod(0o644)
+        stt = WhisperCppSTT(binary=plain, model=self.model, runner=self.runner_that())
+        with self.assertRaises(VoiceBackendError) as caught:
+            stt.transcribe(str(self.wav))
+        self.assertIn("not executable", str(caught.exception))
+
+        def exec_format(argv):
+            raise OSError(8, "Exec format error")
+
+        broken = WhisperCppSTT(binary=self.binary, model=self.model,
+                               runner=exec_format)
+        with self.assertRaises(VoiceBackendError) as caught:
+            broken.transcribe(str(self.wav))
+        self.assertIn("could not start", str(caught.exception))
+
     def test_default_model_path_honours_env(self):
         old = os.environ.get("SAVVY_WHISPER_CPP_MODEL")
         try:
