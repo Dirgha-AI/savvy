@@ -10,6 +10,7 @@ The first working candidate is sampled to ``width`` x ``height`` gray bytes for
 from __future__ import annotations
 
 import hashlib
+import math
 import os
 import shutil
 import struct
@@ -20,6 +21,8 @@ import zlib
 from dataclasses import dataclass
 from typing import Callable, Mapping, Sequence
 
+from ..display_topology import DisplayTopology, TopologyError
+from ..perception import Rect
 from .screen_win import DEFAULT_HEIGHT, DEFAULT_WIDTH, CaptureError
 
 LIVE_ENV = "SAVVY_LIVE"
@@ -220,16 +223,61 @@ class CaptureResult:
     platform: str
     width: int
     height: int
+    display_id: str | None = None
+    source: Rect | None = None
 
     @property
     def sha256(self) -> str:
         return hashlib.sha256(self.frame).hexdigest()
 
+    def to_desktop(self, x: int, y: int) -> tuple[int, int]:
+        """Map an output pixel index to an absolute physical desktop point."""
+        if self.source is None:
+            raise CaptureError("capture source geometry is unavailable")
+        for name, value, limit in (("x", x, self.width), ("y", y, self.height)):
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise CaptureError(f"capture {name} must be an integer pixel index")
+            if not 0 <= value < limit:
+                raise CaptureError(f"capture {name} is outside 0..{limit - 1}")
+        return (self.source.x + x * self.source.w // self.width,
+                self.source.y + y * self.source.h // self.height)
+
+    def from_desktop(self, x: int, y: int) -> tuple[int, int]:
+        """Map an absolute physical desktop point to an output pixel index."""
+        if self.source is None:
+            raise CaptureError("capture source geometry is unavailable")
+        if (isinstance(x, bool) or isinstance(y, bool)
+                or not isinstance(x, int) or not isinstance(y, int)):
+            raise CaptureError("desktop coordinates must be integers")
+        if not (self.source.x <= x < self.source.x + self.source.w
+                and self.source.y <= y < self.source.y + self.source.h):
+            raise CaptureError("desktop point is outside the captured source rectangle")
+        return ((x - self.source.x) * self.width // self.source.w,
+                (y - self.source.y) * self.height // self.source.h)
+
+    def normalized_to_desktop(self, nx: float, ny: float) -> tuple[int, int]:
+        """Map a normalized (0..1) captured point to physical desktop pixels."""
+        if (isinstance(nx, bool) or isinstance(ny, bool)
+                or not isinstance(nx, (int, float)) or not isinstance(ny, (int, float))
+                or not math.isfinite(nx) or not math.isfinite(ny)
+                or not 0 <= nx <= 1 or not 0 <= ny <= 1):
+            raise CaptureError("normalized capture coordinates must be finite and in 0..1")
+        return self.to_desktop(round(nx * (self.width - 1)),
+                               round(ny * (self.height - 1)))
+
     def to_dict(self) -> dict:
-        return {"platform": self.platform, "tool": self.tool,
-                "width": self.width, "height": self.height,
-                "bytes": len(self.frame), "sha256": self.sha256,
-                "distinct_values": len(set(self.frame))}
+        summary = {"platform": self.platform, "tool": self.tool,
+                   "width": self.width, "height": self.height,
+                   "bytes": len(self.frame), "sha256": self.sha256,
+                   "distinct_values": len(set(self.frame))}
+        if self.display_id is not None:
+            summary["display_id"] = self.display_id
+        if self.source is not None:
+            summary["source_bounds"] = {
+                "x": self.source.x, "y": self.source.y,
+                "width": self.source.w, "height": self.source.h,
+            }
+        return summary
 
 
 def _check(proc, tool: str) -> bytes:
@@ -311,11 +359,50 @@ def available_tools(platform: str, which: Callable[[str], str | None] = shutil.w
     return {tool: bool(which(tool)) for tool in candidates(platform, 1, 1)}
 
 
+def _check_windows_topology(topology: DisplayTopology | None, requested: str,
+                            captured) -> None:
+    """Ensure a caller-supplied topology still matches the captured OS geometry."""
+    if topology is None:
+        return
+    if not isinstance(topology, DisplayTopology):
+        raise CaptureError("topology must be a DisplayTopology")
+    selected = requested.strip().casefold()
+    try:
+        if selected == "virtual":
+            expected_bounds = topology.virtual_bounds
+            expected_id = "virtual"
+        else:
+            if selected == "primary":
+                expected = topology.primary
+            else:
+                named = requested.strip()
+                matches = [d for d in topology.displays
+                           if d.display_id.casefold() == named.casefold()]
+                if len(matches) != 1:
+                    raise TopologyError(f"unknown or ambiguous display: {named!r}")
+                [expected] = matches
+            expected_bounds = expected.bounds
+            expected_id = expected.display_id
+    except TopologyError as exc:
+        raise CaptureError(f"invalid capture display topology: {exc}") from None
+    if (captured.source != expected_bounds
+            or captured.display_id.casefold() != expected_id.casefold()):
+        raise CaptureError(
+            "display topology is stale: capture geometry or display id does not match")
+
+
 def capture_with(width: int = DEFAULT_WIDTH, height: int = DEFAULT_HEIGHT, *,
                  platform: str | None = None, env: Mapping[str, str] | None = None,
                  runner: Callable | None = None, which: Callable[[str], str | None] = shutil.which,
-                 gate: bool = True, timeout: float = COMMAND_TIMEOUT_S) -> CaptureResult:
-    """Capture the full screen as width*height gray bytes via the first working tool.
+                 gate: bool = True, timeout: float = COMMAND_TIMEOUT_S,
+                 display_id: str = "primary",
+                 topology: DisplayTopology | None = None) -> CaptureResult:
+    """Capture a selected screen as width*height gray bytes via the first working tool.
+
+    ``display_id`` supports ``primary`` (default), ``virtual`` or a Windows
+    ``Screen.DeviceName``. A supplied topology validates that the Windows probe
+    and captured geometry still agree. Other platforms retain their existing
+    primary capture and reject display-selection options rather than ignore them.
 
     Requires ``SAVVY_LIVE=1`` unless the caller is already behind an opt-in
     live flag (``gate=False``). Raises ``CaptureError`` when no candidate tool
@@ -329,13 +416,18 @@ def capture_with(width: int = DEFAULT_WIDTH, height: int = DEFAULT_HEIGHT, *,
     if plat == "windows":
         from . import screen_win
 
-        frame = screen_win.capture_raw(width, height)
+        captured = screen_win.capture_raw_detailed(width, height, display_id=display_id)
+        frame = captured.frame
+        _check_windows_topology(topology, display_id, captured)
         if not isinstance(frame, (bytes, bytearray)) or len(frame) != width * height:
             size = len(frame) if isinstance(frame, (bytes, bytearray)) else -1
             raise CaptureError(
                 f"powershell returned {size} gray bytes, expected {width * height}")
         return CaptureResult(frame=bytes(frame), tool="powershell", platform=plat,
-                             width=width, height=height)
+                             width=width, height=height,
+                             display_id=captured.display_id, source=captured.source)
+    if display_id != "primary" or topology is not None:
+        raise CaptureError(f"display selection is only implemented on Windows, not {plat}")
     if plat not in ("linux", "macos"):
         raise CaptureError(f"no live screen capture driver for platform {plat!r}")
     run = runner or run_command
