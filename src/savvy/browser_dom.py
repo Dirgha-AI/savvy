@@ -119,6 +119,9 @@ class DomDriver:
     def press(self, key: str) -> dict:
         return self._call("press", {"key": key})
 
+    def navigate(self, url: str) -> dict:
+        return self._call("navigate", {"url": url})
+
 
 class FakeTransport:
     """Test double: records every call and replays scripted snapshots.

@@ -11,6 +11,9 @@ on:
       - 'scripts/gtk_fixture.py'
       - 'src/savvy/live_gate.py'
       - 'src/savvy/drivers/atspi.py'
+      - 'src/savvy/a11y_live.py'
+      - 'tests/test_a11y_live.py'
+      - 'tests/fixtures/a11y_observer_acceptance.py'
       - 'src/savvy/os_input.py'
       - 'tests/test_live_gate.py'
       - '.github/workflows/acceptance-linux.yml'
@@ -33,7 +36,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            xvfb dbus dbus-x11 at-spi2-core python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0 xdotool
+            xvfb dbus dbus-x11 at-spi2-core python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0 xdotool imagemagick
       # No actions/setup-python here on purpose: the apt python3-gi binds to
       # the system python3, which is what the scripts invoke.
       - name: Headless AT-SPI acceptance

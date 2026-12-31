@@ -1,0 +1,47 @@
+"""``savvy capture`` CLI: gated live full-screen capture (``--live``)."""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+from .drivers import screen
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="savvy capture",
+        description="Capture the full screen as a gray frame (dry run by default).")
+    parser.add_argument("--live", action="store_true",
+                        help="run the real OS capture (default: list installed tools)")
+    parser.add_argument("--width", type=int, default=screen.DEFAULT_WIDTH)
+    parser.add_argument("--height", type=int, default=screen.DEFAULT_HEIGHT,
+                        help="output height")
+    parser.add_argument("--json", action="store_true", help="print the capture summary as JSON")
+    args = parser.parse_args(argv)
+
+    platform = screen.platform_name()
+    if not args.live:
+        print(f"capture: {platform}: dry run (pass --live to capture)")
+        for tool, present in screen.available_tools(platform).items():
+            print(f"  {tool}: {'installed' if present else 'missing'}")
+        if not screen.candidates(platform, args.width, args.height):
+            print(f"  no capture driver for platform {platform!r}")
+        return 0
+    try:
+        result = screen.capture_with(args.width, args.height, gate=False)
+    except screen.CaptureError as exc:
+        print(f"capture failed: {exc}", file=sys.stderr)
+        return 1
+    summary = result.to_dict()
+    if args.json:
+        print(json.dumps(summary, sort_keys=True))
+    else:
+        print(f"captured {summary['width']}x{summary['height']} via {summary['tool']} "
+              f"({summary['bytes']} gray bytes, {summary['distinct_values']} distinct "
+              f"values, sha256 {summary['sha256'][:12]})")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
