@@ -1,0 +1,233 @@
+"""Runnable duplex voice shell: streaming partials, barge-in and a bounded turn loop.
+
+``DuplexShell`` drives any :class:`savvy.voice_realtime.DuplexSession`:
+
+* ``feed(frame)`` sends a bounded audio frame; ``say(text)`` sends text.
+* ``pump()`` consumes the session's event iterator (bounded by ``max_events``):
+  ``partial`` transcripts are collected and trigger barge-in when they start
+  with a barge word while audio is playing; ``audio`` events are played through
+  an injected ``speak`` callable (counted as planned when absent); ``final``
+  transcripts are interpreted by an injected ``interpret`` callable into a
+  gate-classified :class:`~savvy.gate.Action` and dispatched only when allowed
+  (``BLOCK`` stops, ``CONFIRM`` needs an approval, no dispatcher plans).
+* Receipts are hash-only ``voice.duplex`` records (event kind, text SHA-256,
+  byte count) and never carry transcripts or audio.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Any, Callable, Mapping
+
+from .gate import Action, GateDecision, classify
+from .receipts import ReceiptLog
+from .voice_backends import VoiceBackendError
+from .voice_realtime import DuplexSession, open_session
+
+MAX_EVENTS = 200
+MAX_PARTIALS = 32
+MAX_TEXT_CHARS = 4000
+MAX_FRAME_BYTES = 256 * 1024
+MAX_AUDIO_BYTES = 4 * 1024 * 1024
+DEFAULT_BARGE_WORDS = ("stop", "cancel")
+
+
+def _sha_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest() if text else ""
+
+
+class DuplexShell:
+    """One bounded full-duplex voice session over an injected ``DuplexSession``."""
+
+    def __init__(self, session: DuplexSession, *,
+                 interpret: Callable[[str], Action | None] | None = None,
+                 act: Callable[[Action], Any] | None = None,
+                 speak: Callable[[bytes], Any] | None = None,
+                 stop_speaking: Callable[[], Any] | None = None,
+                 approval: Any | None = None,
+                 barge_words: tuple[str, ...] = DEFAULT_BARGE_WORDS,
+                 max_events: int = MAX_EVENTS,
+                 max_partials: int = MAX_PARTIALS,
+                 receipts: ReceiptLog | None = None) -> None:
+        if session is None:
+            raise VoiceBackendError("duplex shell needs a live DuplexSession")
+        for name, value in (("interpret", interpret), ("act", act), ("speak", speak),
+                            ("stop_speaking", stop_speaking)):
+            if value is not None and not callable(value):
+                raise ValueError(f"{name} must be callable")
+        self.session = session
+        self.interpret = interpret
+        self.act = act
+        self.speak = speak
+        self.stop_speaking = stop_speaking
+        self.approval = approval
+        self.barge_words = tuple(str(w).casefold() for w in barge_words)
+        self.max_events = int(max_events)
+        self.max_partials = int(max_partials)
+        self.receipts = receipts
+        self.partials: list[str] = []
+        self.finals: list[str] = []
+        self.actions: list[dict] = []
+        self.audio_bytes = 0
+        self.events = 0
+        self.barge_ins = 0
+        self.dropped = 0
+        self._speaking = False
+        self._interrupted = False
+
+    @property
+    def _approved(self) -> bool:
+        return self.approval is not None and bool(
+            getattr(self.approval, "granted", True))
+
+    def _receipt(self, event: str, *, text: str = "", nbytes: int = 0) -> None:
+        if self.receipts is not None:
+            self.receipts.append("voice.duplex", {
+                "event": event, "text_sha256": _sha_text(text), "bytes": int(nbytes),
+            })
+
+    def feed(self, frame: bytes) -> None:
+        """Send one bounded audio frame to the duplex session."""
+        if not isinstance(frame, (bytes, bytearray)):
+            raise ValueError("audio frame must be bytes")
+        if len(frame) > MAX_FRAME_BYTES:
+            raise ValueError(f"audio frame exceeds {MAX_FRAME_BYTES} bytes")
+        self.session.send_audio(bytes(frame))
+        self._receipt("audio_in", nbytes=len(frame))
+
+    def say(self, text: str) -> None:
+        """Send a text turn to the duplex session."""
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("say needs non-empty text")
+        self.session.send_text(text[:MAX_TEXT_CHARS])
+        self._receipt("text_out", text=text[:MAX_TEXT_CHARS])
+
+    def barge_in(self) -> bool:
+        """Interrupt playback: stop speaking, drop pending speech, receipt it."""
+        if not self._speaking:
+            return False
+        if self.stop_speaking is not None:
+            self.stop_speaking()
+        self._speaking = False
+        self._interrupted = True
+        self.barge_ins += 1
+        self._receipt("barge_in")
+        return True
+
+    def pump(self) -> dict:
+        """Consume the session's events until it closes or a bound/block trips."""
+        status = "ok"
+        for event in self.session.events():
+            self.events += 1
+            if self.events > self.max_events:
+                status = "budget_exceeded"
+                break
+            if not isinstance(event, Mapping):
+                status = "error"
+                break
+            kind = str(event.get("type", ""))
+            if kind == "partial":
+                text = str(event.get("text", ""))
+                if len(self.partials) < self.max_partials:
+                    self.partials.append(text[:MAX_TEXT_CHARS])
+                self._receipt("partial", text=text)
+                if self._speaking and any(text.casefold().strip().startswith(word)
+                                          for word in self.barge_words):
+                    self.barge_in()
+            elif kind == "final":
+                text = str(event.get("text", ""))[:MAX_TEXT_CHARS]
+                self.finals.append(text)
+                self._interrupted = False
+                self._receipt("final", text=text)
+                status = self._handle_final(text)
+                if status not in ("ok", "planned"):
+                    break
+            elif kind == "audio":
+                data = event.get("data", b"")
+                if not isinstance(data, (bytes, bytearray)):
+                    status = "error"
+                    break
+                if self.audio_bytes + len(data) > MAX_AUDIO_BYTES:
+                    status = "budget_exceeded"
+                    break
+                if self._interrupted:
+                    self.dropped += 1
+                    self._receipt("audio_dropped", nbytes=len(data))
+                    continue
+                self.audio_bytes += len(data)
+                if self.speak is not None:
+                    self.speak(bytes(data))
+                    self._speaking = True
+                self._receipt("audio_out", nbytes=len(data))
+            elif kind == "error":
+                self._receipt("error")
+                status = "error"
+                break
+            elif kind in ("closed", "done"):
+                break
+            else:
+                self._receipt("ignored")
+        return {"status": status, "events": self.events, "partials": list(self.partials),
+                "finals": list(self.finals), "actions": list(self.actions),
+                "audio_bytes": self.audio_bytes, "barge_ins": self.barge_ins,
+                "dropped_audio": self.dropped}
+
+    def _handle_final(self, text: str) -> str:
+        if self.interpret is None:
+            return "ok"
+        try:
+            action = self.interpret(text)
+        except Exception:  # fail closed: a raising interpreter is an error
+            self.actions.append({"kind": "", "status": "error"})
+            self._receipt("interpret_error", text=text)
+            return "error"
+        if action is None:
+            return "ok"
+        if not isinstance(action, Action):
+            self.actions.append({"kind": "", "status": "error"})
+            return "error"
+        _risk, decision, _reason = classify(action)
+        if decision is GateDecision.BLOCK:
+            self.actions.append({"kind": action.kind, "status": "blocked"})
+            self._receipt("action_blocked", text=action.text)
+            return "blocked"
+        if decision is GateDecision.CONFIRM and not self._approved:
+            self.actions.append({"kind": action.kind, "status": "needs_approval"})
+            self._receipt("action_needs_approval", text=action.text)
+            return "needs_approval"
+        if self.act is None:
+            self.actions.append({"kind": action.kind, "status": "planned"})
+            self._receipt("action_planned", text=action.text)
+            return "planned"
+        try:
+            result = self.act(action)
+        except Exception:  # fail closed: a raising dispatcher is an error
+            self.actions.append({"kind": action.kind, "status": "error"})
+            self._receipt("action_error", text=action.text)
+            return "error"
+        ok = not isinstance(result, Mapping) or result.get(
+            "ok", result.get("status") in ("executed", "ok", "done"))
+        self.actions.append({"kind": action.kind, "status": "executed" if ok else "error"})
+        self._receipt("action_executed" if ok else "action_error", text=action.text)
+        return "ok" if ok else "error"
+
+
+def run_duplex(provider, transport_factory, *, env: dict[str, str] | None = None,
+               **shell_kwargs) -> dict:
+    """Open a duplex session through ``open_session``, pump it and close it.
+
+    Refuses with ``VoiceBackendError`` when the provider is not ready (a cloud
+    provider without its API key); the transport factory is never called then.
+    """
+    session = open_session(provider, transport_factory, env=env)
+    try:
+        return DuplexShell(session, **shell_kwargs).pump()
+    finally:
+        try:
+            session.close()
+        except Exception:
+            pass
+
+
+__all__ = ["DEFAULT_BARGE_WORDS", "DuplexShell", "MAX_AUDIO_BYTES", "MAX_EVENTS",
+           "MAX_FRAME_BYTES", "MAX_PARTIALS", "run_duplex"]
