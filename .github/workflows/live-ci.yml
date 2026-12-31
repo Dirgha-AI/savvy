@@ -1,0 +1,106 @@
+# Live gate on a three-OS matrix, evidence artifacts, one offline aggregate verdict.
+name: Savvy live CI verification
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'src/savvy/live_ci.py'
+      - 'src/savvy/live_gate.py'
+      - 'src/savvy/cli.py'
+      - 'src/savvy/receipts.py'
+      - 'scripts/live_ci_verify.py'
+      - 'scripts/linux_live_gate.sh'
+      - 'tests/test_live_ci.py'
+      - 'docs/live-ci.md'
+      - '.github/workflows/live-ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  live-gate:
+    name: Live gate (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            os: ubuntu-latest
+          - platform: macos
+            os: macos-latest
+          - platform: windows
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Linux live-gate runtime
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb dbus dbus-x11 at-spi2-core python3-gi gir1.2-gtk-3.0 \
+            gir1.2-atspi-2.0 xdotool imagemagick scrot
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        if: matrix.platform == 'windows'
+        with:
+          python-version: "3.12"
+      - name: Run live gate and verify evidence (Unix)
+        if: matrix.platform != 'windows'
+        env:
+          PYTHONPATH: src
+        run: python3 scripts/live_ci_verify.py --platform ${{ matrix.platform }} --out "$RUNNER_TEMP/live-ci-out"
+      - name: Run live gate and verify evidence (Windows)
+        if: matrix.platform == 'windows'
+        env:
+          PYTHONPATH: src
+        run: python scripts/live_ci_verify.py --platform windows --out live-ci-out
+      - name: Upload live-gate evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: live-ci-${{ matrix.platform }}
+          path: |
+            ${{ runner.temp }}/live-ci-out/
+            live-ci-out/
+          if-no-files-found: warn
+
+  aggregate:
+    name: Aggregate live-gate evidence
+    needs: live-gate
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f422bc89e # v4.2.1
+        with:
+          pattern: live-ci-*
+          path: collected
+      - name: Verify all platforms and emit the evidence bundle
+        env:
+          PYTHONPATH: src
+        run: |
+          python3 -m savvy.cli live-ci report \
+            --dir collected \
+            --out collected/live-ci-bundle.json \
+            --json \
+            --commit "${{ github.sha }}" \
+            --run-id "${{ github.run_id }}" \
+            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+      - name: Upload aggregate evidence bundle
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: live-ci-bundle
+          path: |
+            collected/live-ci-bundle.json
+            collected/live-ci-receipts.jsonl
+          if-no-files-found: warn

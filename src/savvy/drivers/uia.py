@@ -209,9 +209,19 @@ def find(tree: list[dict], name: str, role: str | None = None) -> dict | None:
     return None
 
 
-def dump_text(max_depth: int = 4, timeout_s: int = 30) -> str:
-    """Raw PowerShell UIA dump on this Windows host; "" off Windows or on failure."""
+class UiaReadError(RuntimeError):
+    """A strict live UIA read failed; no empty-tree fallback is allowed."""
+
+
+def dump_text(max_depth: int = 4, timeout_s: int = 30, *, strict: bool = False) -> str:
+    """Raw PowerShell UIA dump; off Windows/failure is "" unless strict.
+
+    The optional strict live-read mode preserves transport errors. ``dump_text``
+    retains its legacy empty-string failure mode for existing drivers.
+    """
     if platform.system() != "Windows":
+        if strict:
+            raise UiaReadError("UIA is available only on Windows")
         return ""
     env = dict(os.environ)
     env["SAVVY_UIA_MAX_DEPTH"] = str(max(0, _as_int(max_depth, 4)))
@@ -222,16 +232,32 @@ def dump_text(max_depth: int = 4, timeout_s: int = 30) -> str:
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=timeout_s, env=env,
         )
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError) as exc:
+        if strict:
+            raise UiaReadError(f"UIA process failed: {type(exc).__name__}: {exc}") from exc
         return ""
     if proc.returncode != 0:
+        if strict:
+            detail = (proc.stderr or "").strip().splitlines()
+            raise UiaReadError(f"UIA PowerShell exited {proc.returncode}"
+                               + (f": {detail[-1][:200]}" if detail else ""))
         return ""
     return proc.stdout or ""
 
 
-def dump_tree(max_depth: int = 4, timeout_s: int = 30) -> list[dict]:
-    """Snapshot the UIA tree on this Windows host; [] on any failure."""
-    return parse_dump(dump_text(max_depth=max_depth, timeout_s=timeout_s))
+def dump_tree(max_depth: int = 4, timeout_s: int = 30, *, strict: bool = False) -> list[dict]:
+    """UIA rows; legacy [] failures, or explicit fail-closed live reads."""
+    raw = dump_text(max_depth=max_depth, timeout_s=timeout_s, strict=strict)
+    if not strict:
+        return parse_dump(raw)
+    if not raw.strip():
+        raise UiaReadError("UIA returned no tree")
+    data = _extract_json(raw)
+    if data is None:
+        raise UiaReadError("UIA returned malformed JSON")
+    if not isinstance(data, (list, dict)):
+        raise UiaReadError("UIA returned JSON that was not a tree array")
+    return parse_dump(raw)
 
 
 class UiaDriver:
