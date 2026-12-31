@@ -47,7 +47,7 @@ browser paths.
 
 ## Phone actions
 
-`PhoneAction` renders normalized actions to ADB command strings: `tap`, `swipe`, `type`
+`PhoneAction` renders normalized actions to ADB command strings: `tap`, `long_press`, `swipe`, `type`
 (POSIX single-quoted), `launch` (package id only), `back`, `home`, `wait`, `hand_over`,
 `shell` and `finish`. Text interpolated into shell strings is quoted and validated:
 
@@ -80,7 +80,7 @@ browser paths.
   statuses; a missing adb binary, unreachable WDA or expired command becomes a
   receipted outcome instead of a crash.
 
-Actions are `Action` values: `tap`, `swipe`, `type`, `keyevent` (Android),
+Actions are `Action` values: `tap`, `long_press`, `swipe`, `type`, `keyevent` (Android),
 `screenshot`, `observe`/`ui_dump` (Android) or `observe`/`source` (iOS), and
 `launch`. Targets are selector-free where possible:
 
@@ -90,6 +90,10 @@ Actions are `Action` values: `tap`, `swipe`, `type`, `keyevent` (Android),
 | `"#3"` / `"ref:3"` | Ref from the last `observe`, reusing the cached element table |
 | `"500,500"` | Normalized 0-1000 coordinates (Android pixels, iOS logical points) |
 | `"500,800,500,200,400"` | Swipe `x1,y1,x2,y2[,duration_ms]` in normalized coordinates |
+
+`long_press` takes the same targets as `tap` (name, ref or `x,y`) and holds for a
+fixed 600 ms: Android issues a zero-distance `input swipe x y x y 600`, iOS posts a
+W3C touch pointer hold (`pointerDown`, `pause`, `pointerUp`) to `/session/<id>/actions`.
 
 `launch` validates bare package ids (Android) and bundle ids (iOS); anything
 else is blocked as an invalid target. Register them by name via
