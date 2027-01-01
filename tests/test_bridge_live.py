@@ -45,6 +45,8 @@ def script_reply(method, params):
             return {"result": {"value": {"x": 12, "y": 34}}}
         if "window.__savvy.fill(" in expression:
             return {"result": {"value": {"value": "ada"}}}
+        if "window.__savvy.frames = [];" in expression:
+            return {"result": {"value": True}}
     if method in ("Input.dispatchMouseEvent", "Input.dispatchKeyEvent"):
         return {}
     if method == "Page.navigate":
