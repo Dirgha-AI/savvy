@@ -31,7 +31,7 @@ class WhisperCppTests(unittest.TestCase):
         make_wav(self.wav)
         self.model = self.root / "ggml-base.en.bin"
         self.model.write_bytes(b"model")
-        self.binary = self.root / "whisper-cli"
+        self.binary = self.root / ("whisper-cli.exe" if os.name == "nt" else "whisper-cli")
         self.binary.write_bytes(b"#!/bin/sh\n")
         self.binary.chmod(0o755)
 
@@ -118,6 +118,17 @@ class WhisperCppTests(unittest.TestCase):
         with self.assertRaises(VoiceBackendError) as caught:
             broken.transcribe(str(self.wav))
         self.assertIn("could not start", str(caught.exception))
+
+    def test_windows_executable_check_uses_the_suffix(self):
+        from unittest import mock
+
+        from savvy import voice_whisper_cpp
+
+        with mock.patch("savvy.voice_whisper_cpp._host_is_windows", lambda: True):
+            self.assertFalse(voice_whisper_cpp._is_executable(str(self.root / "plain-cli")))
+            self.assertTrue(
+                voice_whisper_cpp._is_executable(str(self.root / "whisper-cli.exe")))
+        self.assertTrue(voice_whisper_cpp._is_executable(str(self.binary)))
 
     def test_default_model_path_honours_env(self):
         old = os.environ.get("SAVVY_WHISPER_CPP_MODEL")

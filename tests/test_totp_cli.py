@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -76,17 +77,30 @@ class TotpCliTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(json.loads(err)["code"], "invalid_totp_secret")
 
+    def test_windows_mode_ignores_the_posix_mode_bits(self):
+        # os.stat() reports 0o666 for every file on Windows; the mode check is
+        # POSIX-only so the store still loads there.
+        if os.name == "posix":
+            os.chmod(self.store, stat.S_IRUSR | stat.S_IWUSR | stat.S_IRGRP)
+        with mock.patch("savvy.totp_cli._posix_modes_enforced", lambda: False):
+            code, out, err = self.run_cli("code", "work-sso",
+                                          "--secrets-file", str(self.store))
+        self.assertEqual(code, 0, err)
+        self.assertRegex(out.strip(), r"^\d{6}$")
+
     def test_store_missing_or_world_readable_is_refused(self):
         code, out, err = self.run_cli("code", "work-sso",
                                       "--secrets-file", str(self.store) + ".nope")
         self.assertEqual(code, 1)
         self.assertEqual(json.loads(err)["code"], "totp_secrets_file_missing")
 
-        os.chmod(self.store, stat.S_IRUSR | stat.S_IWUSR | stat.S_IRGRP)
-        code, out, err = self.run_cli("code", "work-sso",
-                                      "--secrets-file", str(self.store))
-        self.assertEqual(code, 1)
-        self.assertEqual(json.loads(err)["code"], "totp_secrets_file_insecure")
+        if os.name == "posix":
+            # Windows reports 0o666 for every file; the mode check is POSIX-only.
+            os.chmod(self.store, stat.S_IRUSR | stat.S_IWUSR | stat.S_IRGRP)
+            code, out, err = self.run_cli("code", "work-sso",
+                                          "--secrets-file", str(self.store))
+            self.assertEqual(code, 1)
+            self.assertEqual(json.loads(err)["code"], "totp_secrets_file_insecure")
 
 
 if __name__ == "__main__":
