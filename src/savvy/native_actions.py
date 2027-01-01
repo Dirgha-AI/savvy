@@ -114,6 +114,8 @@ class NativeAction:
     text: str = ""
     params: tuple[tuple[str, str], ...] = ()
     raw: str = ""
+    element: str = ""
+    element_bounds: tuple[int, int, int, int] | None = None
 
     def param(self, key: str, default: str = "") -> str:
         for k, v in self.params:
@@ -145,6 +147,8 @@ class NativeAction:
             "end_point": list(self.end_point) if self.end_point is not None else None,
             "text": self.text,
             "params": dict(self.params),
+            **({"element": self.element, "bounds": self.element_bounds}
+               if self.element else {}),
         }
 
     def to_pyautogui(self, width: int | None, height: int | None, *,
@@ -563,6 +567,59 @@ def _parse_json_reply(text: str, *, family: str, width: float | None, height: fl
 # Public parser
 # ---------------------------------------------------------------------------
 
+def _element_reference(kwargs: dict[str, str], positional: list[str], *, marks,
+                       family: str, width: float | None, height: float | None):
+    """Return a resolved mark or None; False means ordinary point parsing.
+
+    A point accompanying ``element=`` must fall inside the selected inclusive
+    rectangle. Invalid marks never degrade into free-coordinate clicks.
+    """
+    pos_keys = []
+    if len(positional) == 1 and "=" in positional[0]:
+        pos_kwargs, positional = _split_kwargs([positional[0]])
+        pos_keys = [name for name in pos_kwargs if name in kwargs]
+    key = next((name for name in ("element", "mark") if name in kwargs), None)
+    if key is None and len(positional) == 1:
+        if re.fullmatch(r"e[1-9][0-9]{0,2}", _unquote(positional[0]).strip()):
+            key = "element"
+            kwargs = dict(kwargs, element=positional.pop())
+    if positional and len(positional) != 2:
+        return False if key is None else None
+    if len(positional) == 2:
+        if key is None:
+            return False
+        if set(kwargs) - {key}:
+            return None
+        kwargs = {**kwargs, "x": positional[0], "y": positional[1]}
+    if key is None:
+        return False
+    if set(kwargs) - {key, "start_box", "point", "start_point", "box", "position", "x", "y"}:
+        return None
+    if set(kwargs) & set(pos_keys) - {key}:
+        return None
+    ref = _unquote(kwargs.get(key, "")).strip()
+    if not re.fullmatch(r"e[1-9][0-9]{0,2}", ref) or not marks:
+        return None
+    element = next((item for item in marks if getattr(item, "id", None) == ref), None)
+    bounds = getattr(element, "bounds", None) if element is not None else None
+    if (not isinstance(bounds, (tuple, list)) or len(bounds) != 4
+            or width is None or height is None or width <= 0 or height <= 0):
+        return None
+    left, top, right, bottom = bounds
+    if not (0 <= left < right < width and 0 <= top < bottom < height):
+        return None
+    point = _point_from_kwargs(kwargs, [], family=family, width=width, height=height)
+    if any(name in kwargs for name in ("start_box", "point", "start_point", "box", "position", "x", "y")):
+        if point is None:
+            return None
+        px, py = point[0] * width, point[1] * height
+        if not left <= px <= right or not top <= py <= bottom:
+            return None
+    else:
+        point = ((left + right + 1) / (2 * width), (top + bottom + 1) / (2 * height))
+    return ref, tuple(bounds), point
+
+
 def split_thought_action(raw: str) -> tuple[str, str]:
     """Return ``(thought, action_text)`` from one native model reply."""
     if not isinstance(raw, str) or not raw.strip():
@@ -575,7 +632,7 @@ def split_thought_action(raw: str) -> tuple[str, str]:
 
 def parse_native_action(raw: str, model_id: str = "ui-tars-1.5-7b",
                         width: float | None = None,
-                        height: float | None = None) -> NativeAction | None:
+                        height: float | None = None, *, marks=None) -> NativeAction | None:
     """Parse one native model reply into a :class:`NativeAction`, or ``None``.
 
     ``model_id`` selects the coordinate convention through
@@ -603,6 +660,18 @@ def parse_native_action(raw: str, model_id: str = "ui-tars-1.5-7b",
     kwargs, positional = _split_kwargs(parts)
 
     if canonical in _POINT_ACTIONS:
+        if marks is not None and sum(
+                re.match(r"^(?:element|mark)\s*=", part.strip(), re.I) is not None
+                for part in parts) > 1:
+            return None
+        referenced = _element_reference(kwargs, positional, marks=marks, family=family,
+                                       width=width, height=height)
+        if referenced is None:
+            return None
+        if referenced is not False:
+            ref, element_bounds, point = referenced
+            return NativeAction(name=canonical, thought=thought, point=point, raw=raw,
+                                element=ref, element_bounds=element_bounds)
         pt = _point_from_kwargs(kwargs, positional, family=family, width=width, height=height)
         if pt is None:
             return None

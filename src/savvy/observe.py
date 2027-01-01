@@ -182,6 +182,9 @@ class Observation:
     seq: int = 0
     frame_sha256: str = ""
     captured_at_ms: int = 0
+    # Optional MarkedFrame from savvy.vision_observer, bound to frame_sha256.
+    # Typed as object to keep core observation independent of image adapters.
+    vision: object = None
     excluded: tuple[Rect, ...] = ()
     excluded_windows: tuple[str, ...] = ()
     judge: dict | None = None

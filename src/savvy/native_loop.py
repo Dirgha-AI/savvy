@@ -306,6 +306,10 @@ class StepRecord:
     chosen: int = 0
     zoom: dict | None = None
     precondition: str = ""
+    # Marker metadata is provenance, never an authority to bypass action parsing.
+    observation_prompt: str = ""
+    vision_sha256: str = ""
+    vision: object | None = field(default=None, repr=False)
     frame: bytes | None = field(default=None, repr=False)
 
     def to_dict(self, secrets: tuple[str, ...] = ()) -> dict:
@@ -324,6 +328,7 @@ class StepRecord:
             "receipt_hash": self.receipt_hash,
             "command": _safe(self.command, secrets),
             "observation_sha256": self.observation_sha256,
+            "vision_sha256": self.vision_sha256,
             "reflection": _safe(self.reflection, secrets),
             "elapsed_ms": self.elapsed_ms,
             "samples": self.samples,
@@ -390,8 +395,8 @@ def build_native_messages(instruction: str, history: list[StepRecord],
                           current_step: int = 1, max_steps: int = 10,
                           max_observations: int = 5, max_history_chars: int = 12000,
                           allow_tools: bool = True,
-                          frame_encoder: Callable[[bytes], str | None] | None = None
-                          ) -> list[dict]:
+                          frame_encoder: Callable[[bytes], str | None] | None = None,
+                          current_vision_prompt: str = "") -> list[dict]:
     """Build the chat messages for one native loop step.
 
     The system prompt is the family's action template with the instruction.
@@ -414,6 +419,8 @@ def build_native_messages(instruction: str, history: list[StepRecord],
         if step.frame is not None and i >= image_from:
             data_url = encoder(step.frame)
         observation_text = f"Step {i + 1} observation."
+        if data_url and step.observation_prompt:
+            observation_text += "\n" + step.observation_prompt
         if data_url:
             observation_msg = {"role": "user", "content": [
                 {"type": "image_url", "image_url": {"url": data_url}},
@@ -453,6 +460,8 @@ def build_native_messages(instruction: str, history: list[StepRecord],
     current_url = encoder(current_frame) if current_frame is not None else None
     prompt_text = (f"Step {current_step} of {max_steps}. "
                    "Reply with Thought: ... and Action: ...")
+    if current_vision_prompt:
+        prompt_text += "\n" + current_vision_prompt
     if current_url:
         messages.append({"role": "user", "content": [
             {"type": "image_url", "image_url": {"url": current_url}},
@@ -460,6 +469,14 @@ def build_native_messages(instruction: str, history: list[StepRecord],
         ]})
     else:
         messages.append({"role": "user", "content": prompt_text})
+    # Clear discarded or over-budget image packages together. Provenance
+    # hashes stay on StepRecord, but old pixels and mark tables do not linger.
+    first_retained = len(history) - len(groups)
+    for index, step in enumerate(history):
+        if index < first_retained or index < image_from or max_observations <= 0:
+            step.frame = None
+            step.vision = None
+            step.observation_prompt = ""
     return messages
 
 
@@ -745,6 +762,8 @@ class NativeLoop:
         started = time.monotonic()
         chosen_index = 0
         successful_samples = 0
+        current_marks = None
+        prompt_frame: bytes | None = None
         self.events = []
         events_file = None
         if self.events_path is not None:
@@ -775,6 +794,13 @@ class NativeLoop:
                                         "error": type(exc).__name__})
 
         def emit_action(record: StepRecord) -> None:
+            # Preserve each step's annotated image and its own IDs in history.
+            # The original screenshot hash stays the observation evidence hash.
+            if current_marks is not None and record.observation_sha256 == frame_sha:
+                record.frame = prompt_frame
+                record.observation_prompt = current_marks.prompt
+                record.vision_sha256 = current_marks.image_sha256
+                record.vision = current_marks
             record.samples = successful_samples
             record.chosen = chosen_index
             emit({
@@ -858,17 +884,38 @@ class NativeLoop:
                         emit_error(step_index, "observe_failed", reason)
                         break
                 frame = obs.frame
+                current_marks = None
+                prompt_frame = frame
+                if obs.vision is not None:
+                    from .vision import MarkedFrame
+                    if not isinstance(obs.vision, MarkedFrame):
+                        status, reason = "observe_failed", "invalid set-of-marks observation"
+                        emit_error(step_index, status, reason)
+                        break
+                    current_marks = obs.vision
+                    prompt_frame = current_marks.image_bytes
+                    if frame is None or current_marks.source_frame_sha256 != (
+                            obs.frame_sha256 or hashlib.sha256(frame).hexdigest()):
+                        status, reason = "observe_failed", "set-of-marks source-frame mismatch"
+                        emit_error(step_index, status, reason)
+                        break
                 frame_sha = obs.frame_sha256 or (
                     hashlib.sha256(frame).hexdigest() if frame else "")
                 self.precondition_checker.note_observation(frame_sha)
-                emit({"type": "observation", "step": step_index, "width": obs.width,
-                      "height": obs.height, "frame_sha256": frame_sha})
+                observation_event = {"type": "observation", "step": step_index,
+                                     "width": obs.width, "height": obs.height,
+                                     "frame_sha256": frame_sha}
+                if current_marks is not None:
+                    observation_event.update(vision_sha256=current_marks.image_sha256,
+                                             vision_element_count=len(current_marks.elements))
+                emit(observation_event)
                 messages = build_native_messages(
-                    instruction, history, self.profile, current_frame=frame,
+                    instruction, history, self.profile, current_frame=prompt_frame,
                     current_step=step_index, max_steps=steps_limit,
                     max_observations=self.max_observations,
                     max_history_chars=self.max_history_chars,
-                    allow_tools=self.allow_tools, frame_encoder=self.frame_encoder)
+                    allow_tools=self.allow_tools, frame_encoder=self.frame_encoder,
+                    current_vision_prompt=current_marks.prompt if current_marks else "")
                 if memory_text:
                     messages[0]["content"] = (
                         str(messages[0].get("content", "")).rstrip()
@@ -917,7 +964,8 @@ class NativeLoop:
                     if reply is None:
                         continue
                     sample_native = parse_native_action(
-                        reply, model_id=self.model, width=obs.width, height=obs.height)
+                        reply, model_id=self.model, width=obs.width, height=obs.height,
+                        marks=current_marks.elements if current_marks is not None else None)
                     if sample_native is None:
                         key = (0, 0, 0.0)
                     else:
