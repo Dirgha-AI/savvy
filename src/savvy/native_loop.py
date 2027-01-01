@@ -617,11 +617,17 @@ class NativeLoop:
     def _observation_from_event(self, event) -> Observation:
         width = int(event.width or getattr(self.observer, "width", 0) or 1280)
         height = int(event.height or getattr(self.observer, "height", 0) or 800)
+        image = getattr(event, "image", None)
+        form = getattr(event, "capture_form", "text")
+        digest = (hashlib.sha256(image).hexdigest()
+                  if form == "model-form" and image else event.digest)
         return Observation(
             frame=event.frame, width=width, height=height,
             changed=list(event.changed_regions),
             elements=list(event.elements or ()), error=event.error,
-            seq=event.seq, frame_sha256=event.digest,
+            seq=event.seq, frame_sha256=digest,
+            image=image, capture_form=form,
+            image_size=getattr(event, "image_size", None),
             captured_at_ms=int(event.timestamp * 1000))
 
     def _overlay_verdict(self, verdict: str, action=None) -> None:
@@ -857,7 +863,8 @@ class NativeLoop:
                         reason = f"observer error: {type(exc).__name__}"
                         emit_error(step_index, "observe_failed", reason)
                         break
-                frame = obs.frame
+                frame = (obs.image if obs.capture_form == "model-form" and obs.image
+                         is not None else obs.frame)
                 frame_sha = obs.frame_sha256 or (
                     hashlib.sha256(frame).hexdigest() if frame else "")
                 self.precondition_checker.note_observation(frame_sha)
