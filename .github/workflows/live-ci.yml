@@ -12,6 +12,7 @@ on:
       - 'src/savvy/cli.py'
       - 'src/savvy/receipts.py'
       - 'scripts/live_ci_verify.py'
+      - 'scripts/live_preflight.py'
       - 'scripts/linux_live_gate.sh'
       - 'tests/test_live_ci.py'
       - 'docs/live-ci.md'
@@ -52,6 +53,12 @@ jobs:
         if: matrix.platform == 'windows'
         with:
           python-version: "3.12"
+      - name: Preflight (fail if a required binary or display is missing)
+        if: matrix.platform != 'windows'
+        run: python3 scripts/live_preflight.py --platform ${{ matrix.platform }}
+      - name: Preflight (fail if a required binary or display is missing)
+        if: matrix.platform == 'windows'
+        run: python scripts/live_preflight.py --platform windows
       - name: Run live gate and verify evidence (Unix)
         if: matrix.platform != 'windows'
         env:
@@ -84,6 +91,8 @@ jobs:
         with:
           pattern: live-ci-*
           path: collected
+      - name: Self-test the fail-if-skipped verifier
+        run: python3 scripts/live_ci_verify.py --selftest
       - name: Verify all platforms and emit the evidence bundle
         env:
           PYTHONPATH: src
