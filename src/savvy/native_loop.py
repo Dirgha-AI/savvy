@@ -669,10 +669,13 @@ class NativeLoop:
                 step_index, label, action_hash=action_hash(action), risk=risk.value,
                 verdict="REQUIRE_APPROVAL", timeout_s=self.confirm_timeout_s)
             resolved = wait(pending.approval_id, timeout_s=self.confirm_timeout_s,
-                            poll_s=self.confirm_poll_s)
+                            poll_s=self.confirm_poll_s, interrupt=self._abort)
         except Exception:
             self._overlay_verdict("REQUIRE_APPROVAL", label)
             return "proceed", "", ""
+        if resolved is None and self._abort.is_set():
+            self._overlay_verdict("DENY", label)
+            return "interrupted", "interrupted during approval wait", ""
         if resolved is not None and resolved.granted:
             self._overlay_verdict("ALLOW", label)
             return "granted", resolved.reason, resolved.receipt_hash
@@ -1149,6 +1152,18 @@ class NativeLoop:
                 if self.overlay is not None:
                     gate_outcome, gate_note, gate_receipt = self._overlay_gate(
                         step_index, native, action, approved=approved_flag, secrets=secrets)
+                    if gate_outcome == "interrupted":
+                        emit({"type": "interrupt", "step": step_index,
+                              "reason": gate_note})
+                        record = StepRecord(
+                            index=step_index, thought=thought, action=native,
+                            action_raw=action_raw, status="cancelled",
+                            reason=gate_note, observation_sha256=frame_sha,
+                            frame=frame, elapsed_ms=elapsed_since(step_started))
+                        history.append(record)
+                        emit_action(record)
+                        status, reason = "cancelled", gate_note
+                        break
                     if gate_outcome == "deny":
                         emit({"type": "approval_decision", "step": step_index,
                               "granted": False, "reason": gate_note,
