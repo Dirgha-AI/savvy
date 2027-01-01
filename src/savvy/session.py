@@ -86,6 +86,19 @@ class SessionMachine:
             return True
         return False
 
+    def stop(self) -> bool:
+        """User interrupt: STOPPED from any non-terminal state.
+
+        Unlike ``transition("session.stop")`` this is defined from every
+        working state (including APPROVAL_PENDING and PLANNING), so an
+        interrupt can never be refused mid-task. A terminal session stays put
+        and returns False.
+        """
+        if self.terminal:
+            return False
+        self.state = SessionState.STOPPED
+        return True
+
     def transition(self, event: str) -> SessionState:
         nxt = _TRANSITIONS.get(self.state, {}).get(event)
         if nxt is None:
