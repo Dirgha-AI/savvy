@@ -1134,7 +1134,7 @@ class FrameScopingTests(unittest.TestCase):
         self.assertEqual(final["depth"], 0)
         self.assertFalse(transport._frame_active)
 
-    def test_frame_scope_resyncs_when_the_frame_disappears(self):
+    def test_frame_scope_fails_closed_when_the_frame_disappears(self):
         transport, _calls = self.make()
 
         def fake_send(method, params=None):
@@ -1145,16 +1145,50 @@ class FrameScopingTests(unittest.TestCase):
                     return {"result": {"value": {"ok": True, "index": 0, "depth": 1,
                                                  "name": "pay",
                                                  "src": "https://pay.test/frame"}}}
+                if "return window.__savvy.exitFrame();" in params["expression"]:
+                    return {"result": {"value": {"ok": True, "depth": 0}}}
             if method == "Accessibility.getFullAXTree":
-                return {"nodes": []}
+                raise AssertionError("must not fall back to the top page a11y tree")
             raise AssertionError(f"unexpected CDP call {method} {params}")
 
         transport.send_cdp = fake_send
         transport.call("frame", {"index": 0})
         self.assertTrue(transport._frame_active)
-        payload = transport.call("a11y_snapshot", {})
-        self.assertEqual(payload["elements"], [])
+        with self.assertRaises(CdpError) as caught:
+            transport.call("a11y_snapshot", {})
+        self.assertEqual(caught.exception.method, "a11y_snapshot")
+        self.assertIn("frame_detached", str(caught.exception))
+        self.assertTrue(transport._frame_active)
+        transport.call("frame", {"top": True})
         self.assertFalse(transport._frame_active)
+
+    def test_hash_navigate_clears_js_frame_scope(self):
+        transport = CdpTransport(port=free_port(), timeout=1.0)
+        self.addCleanup(transport.close)
+        calls = []
+
+        def fake_send(method, params=None):
+            calls.append((method, dict(params or {})))
+            if method == "Page.navigate":
+                return {"frameId": "FRAME-1"}
+            if method == "Runtime.evaluate":
+                expression = params["expression"]
+                if "return window.__savvy.enterFrameIndex(" in expression:
+                    return {"result": {"value": {"ok": True, "index": 0, "depth": 1,
+                                                 "name": "pay",
+                                                 "src": "https://pay.test/frame"}}}
+                if "window.__savvy.frames = [];" in expression:
+                    return {"result": {"value": True}}
+            raise AssertionError(f"unexpected CDP call {method} {params}")
+
+        transport.send_cdp = fake_send
+        transport.call("frame", {"index": 0})
+        nav = transport.call("navigate", {"url": "https://pay.test/top#section2"})
+        self.assertTrue(nav["ok"])
+        self.assertFalse(transport._frame_active)
+        self.assertTrue(any(
+            "window.__savvy.frames = [];" in c[1].get("expression", "")
+            for c in calls if c[0] == "Runtime.evaluate"))
 
     def test_helper_exposes_frame_scope(self):
         from savvy.browser_cdp import _HELPER_JS
@@ -1163,6 +1197,8 @@ class FrameScopingTests(unittest.TestCase):
         self.assertIn("window.__savvy.scope()", _HELPER_JS)
         self.assertIn("frames: []", _HELPER_JS)
         self.assertIn("depth()", _HELPER_JS)
+        self.assertIn("requireScope", _HELPER_JS)
+        self.assertIn("frame_detached", _HELPER_JS)
 
 
 if __name__ == "__main__":
