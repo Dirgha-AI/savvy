@@ -353,7 +353,7 @@ class WebSocket:
 # -- page-side element table -------------------------------------------------
 
 _HELPER_JS = r"""
-if (!window.__savvy || window.__savvy.version !== 3) {
+if (!window.__savvy || window.__savvy.version !== 4) {
   const ROLE_BY_TAG = {
     a: 'link', area: 'link', button: 'button', select: 'combobox', textarea: 'textbox',
     datalist: 'listbox', optgroup: 'group', option: 'option', output: 'status',
@@ -452,18 +452,16 @@ if (!window.__savvy || window.__savvy.version !== 3) {
     return rect.width > 0 && rect.height > 0;
   };
   window.__savvy = {
-    version: 3,
+    version: 4,
     refs: [],
     frames: [],
     depth() {
-      const stack = window.__savvy.frames || [];
+      const stack = window.__savvy.requireScope();
       let n = 0;
       for (let i = 0; i < stack.length; i += 1) {
-        const fr = stack[i];
-        if (!fr || !fr.isConnected) continue;
         let doc = null;
         try {
-          doc = fr.contentDocument;
+          doc = stack[i].contentDocument;
         } catch (e) {
           doc = null;
         }
@@ -471,18 +469,30 @@ if (!window.__savvy || window.__savvy.version !== 3) {
       }
       return n;
     },
-    scope() {
+    requireScope() {
       const stack = window.__savvy.frames || [];
+      for (let i = 0; i < stack.length; i += 1) {
+        const fr = stack[i];
+        if (!fr || !fr.isConnected) {
+          throw new Error('frame_detached: the active iframe was removed from the page; switch back to top or select the frame again');
+        }
+      }
+      return stack;
+    },
+    scope() {
+      const stack = window.__savvy.requireScope();
       for (let i = stack.length - 1; i >= 0; i -= 1) {
         const fr = stack[i];
-        if (!fr || !fr.isConnected) continue;
         let doc = null;
         try {
           doc = fr.contentDocument;
         } catch (e) {
           doc = null;
         }
-        if (doc) return doc;
+        if (!doc) {
+          throw new Error('frame_detached: the active iframe is no longer accessible; switch back to top or select the frame again');
+        }
+        return doc;
       }
       return document;
     },
@@ -510,11 +520,12 @@ if (!window.__savvy || window.__savvy.version !== 3) {
     exitFrame() {
       const stack = window.__savvy.frames || [];
       stack.pop();
-      window.__savvy.frames = stack;
+      window.__savvy.frames = stack.filter((fr) => fr && fr.isConnected);
       window.__savvy.refs = [];
       return { ok: true, depth: window.__savvy.depth() };
     },
     resolve(ref) {
+      window.__savvy.requireScope();
       const list = window.__savvy.refs || [];
       const el = list[ref - 1];
       if (!el || !el.isConnected) return null;
@@ -976,12 +987,23 @@ class CdpTransport:
 
     def _a11y_snapshot(self, params: dict) -> dict:
         if self._frame_active:
-            depth = self._evaluate(
-                "(() => {\n" + _HELPER_JS + "\nreturn window.__savvy.depth();\n})()",
-                "frame")
+            try:
+                depth = self._evaluate(
+                    "(() => {\n" + _HELPER_JS + "\nreturn window.__savvy.depth();\n})()",
+                    "frame")
+            except CdpError as exc:
+                if "frame_detached" not in str(exc):
+                    raise
+                raise CdpError(
+                    "frame_detached",
+                    "frame_detached: the active iframe was removed from the page; "
+                    "switch back to top or select the frame again") from exc
             if isinstance(depth, int) and not isinstance(depth, bool) and depth > 0:
                 return self._snapshot(params)
-            self._frame_active = False
+            raise CdpError(
+                "frame_detached",
+                "frame_detached: the active iframe was removed from the page; "
+                "switch back to top or select the frame again")
         result = self.send_cdp("Accessibility.getFullAXTree", {})
         nodes = result.get("nodes")
         if not isinstance(nodes, list):
@@ -1012,6 +1034,24 @@ class CdpTransport:
         result = self.send_cdp("Page.navigate", {"url": url})
         if isinstance(result, dict) and result.get("errorText"):
             raise CdpError("navigate", str(result.get("errorText")))
+        try:
+            self._evaluate(
+                "(() => {\n"
+                "  if (window.__savvy) {\n"
+                "    window.__savvy.frames = [];\n"
+                "    window.__savvy.refs = [];\n"
+                "  }\n"
+                "  return true;\n"
+                "})()",
+                "navigate")
+        except CdpError as exc:
+            # A full document navigation destroys the old execution context and
+            # replaces the helper anyway; any other failure leaves JS/Python
+            # frame scope out of sync, so it must not be swallowed.
+            text = str(exc).lower()
+            if not any(token in text for token in
+                       ("context", "destroyed", "cannot find context")):
+                raise
         self._elements = []
         self._a11y_mode = False
         self._frame_active = False
