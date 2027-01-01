@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from .approval import approval_granted
 from .devices import DeviceOutcome, PhoneAction
 from .drivers.android import AdbError, AdbRunner, AndroidDriver, DUMP_PATH
 from .drivers.wda import (
@@ -361,7 +362,7 @@ class _PhoneExecutorBase:
             return self._finish("blocked", action, reason=gate_reason,
                                 reason_code="gate_blocked",
                                 outcome=DeviceOutcome.LAUNCH_REFUSED)
-        approved = approval is not None and bool(getattr(approval, "granted", True))
+        approved = approval_granted(approval, gate_action)
         if decision is GateDecision.CONFIRM and not approved:
             return self._finish("needs_approval", action,
                                 reason=f"{gate_reason}; pass an Approval",
