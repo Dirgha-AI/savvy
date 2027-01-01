@@ -294,6 +294,48 @@ fn tools_list_declares_approval_tool() {
 }
 
 #[test]
+fn tools_list_payload_is_structurally_valid_json() {
+    // The substring checks above missed a stray `}` in TOOLS_JSON, which made
+    // the whole tools/list response unparseable JSON. Scan the array's braces
+    // and strings so an unbalanced closer fails here.
+    let r = handle_request(r#"{"jsonrpc":"2.0","id":"T","method":"tools/list"}"#).unwrap();
+    let marker = "\"tools\":";
+    let start = r.find(marker).expect("tools marker") + marker.len();
+    let payload = &r[start..];
+    let (mut depth, mut in_string, mut escaped, mut end) = (0i32, false, false, None);
+    for (index, ch) in payload.char_indices() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_string = true,
+            '[' | '{' => depth += 1,
+            ']' | '}' => {
+                depth -= 1;
+                assert!(depth >= 0, "tools payload closed early at {index}: {payload}");
+                if depth == 0 && ch == ']' {
+                    end = Some(index);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let end = end.expect("tools array is not closed");
+    assert_eq!(&payload[end + 1..], "}}", "tools array is not followed by exactly two object closers");
+    // Seven tool objects, one per name, each with a schema object.
+    let tools = &payload[..=end];
+    assert_eq!(tools.matches("\"inputSchema\":{").count(), 7, "{tools}");
+}
+
+#[test]
 fn approval_of_an_unknown_ticket_fails_closed() {
     // No ticket, no execution: the verb refuses instead of inventing a state.
     let r = dispatch(

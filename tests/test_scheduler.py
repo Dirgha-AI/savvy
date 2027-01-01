@@ -86,7 +86,8 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(created.next_run_ms, ms(utc(2026, 12, 30, 2)))
         reloaded = Scheduler(ScheduleStore(self.path)).list()
         self.assertEqual([s.instruction for s in reloaded], ["open settings"])
-        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        if os.name == "posix":
+            self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
         self.path.write_text("{not json", encoding="utf-8")
         with self.assertRaises(ScheduleStoreError):
             ScheduleStore(self.path).load()

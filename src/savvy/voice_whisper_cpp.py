@@ -53,6 +53,20 @@ def _subprocess_runner(argv: list[str], timeout_s: float = 60.0) -> tuple[int, b
     return int(completed.returncode), bytes(completed.stdout or b"")
 
 
+WINDOWS_EXECUTABLE_SUFFIXES = (".exe", ".bat", ".cmd", ".com")
+
+
+def _host_is_windows() -> bool:
+    return os.name == "nt"
+
+
+def _is_executable(path: str) -> bool:
+    """Windows has no execute bit: os.access(X_OK) is true for any file there."""
+    if _host_is_windows():
+        return Path(path).suffix.lower() in WINDOWS_EXECUTABLE_SUFFIXES
+    return os.access(path, os.X_OK)
+
+
 class WhisperCppSTT:
     """On-device STT through the whisper.cpp CLI (MIT), argv-only."""
 
@@ -74,7 +88,7 @@ class WhisperCppSTT:
             raise VoiceBackendError(
                 f"whisper.cpp binary {self.binary!r} not found ({WHISPER_CPP.backend_id}); "
                 f"{INSTALL_HINT}")
-        if not os.access(resolved, os.X_OK):
+        if not _is_executable(resolved):
             raise VoiceBackendError(
                 f"whisper.cpp binary {self.binary!r} is not executable; {INSTALL_HINT}")
         return resolved

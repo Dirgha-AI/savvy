@@ -112,7 +112,8 @@ class StoreTests(unittest.TestCase):
         store = self.store()
         store.remember("first")
         store.remember("second")
-        self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
+        if os.name == "posix":
+            self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
         lines = [json.loads(line) for line in self.path.read_text().splitlines()]
         self.assertEqual(lines[0]["prev"], GENESIS)
         self.assertEqual(lines[0]["hash"], record_hash(lines[0]))
