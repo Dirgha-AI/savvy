@@ -168,15 +168,19 @@ class FakeDuplexTransport:
 
 
 def open_session(
-    provider: RealtimeProvider,
+    provider: RealtimeProvider | str | None,
     transport_factory: Callable[[RealtimeProvider], DuplexSession],
     env: dict[str, str] | None = None,
 ) -> DuplexSession:
     """Open a duplex session through the injected transport, or refuse.
 
-    Refuses with ``VoiceBackendError`` when the provider is not ready
-    (a cloud provider without its API key); the factory is never called then.
+    ``provider`` may be a :class:`RealtimeProvider`, a provider id/prefix, or
+    ``None`` for the default. Refuses with ``VoiceBackendError`` when the
+    provider is not ready (a cloud provider without its API key); the factory
+    is never called then.
     """
+    if not isinstance(provider, RealtimeProvider):
+        provider = resolve_provider(provider, env)
     ok, detail = check_provider(provider, env)
     if not ok:
         raise VoiceBackendError(

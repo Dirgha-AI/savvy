@@ -22,7 +22,7 @@ from typing import Any, Callable, Mapping
 from .gate import Action, GateDecision, classify
 from .receipts import ReceiptLog
 from .voice_backends import VoiceBackendError
-from .voice_realtime import DuplexSession, open_session
+from .voice_realtime import DuplexSession, RealtimeProvider, open_session
 
 MAX_EVENTS = 200
 MAX_PARTIALS = 32
@@ -212,7 +212,8 @@ class DuplexShell:
         return "ok" if ok else "error"
 
 
-def run_duplex(provider, transport_factory, *, env: dict[str, str] | None = None,
+def run_duplex(provider: str | None, transport_factory, *,
+               env: dict[str, str] | None = None,
                **shell_kwargs) -> dict:
     """Open a duplex session through ``open_session``, pump it and close it.
 

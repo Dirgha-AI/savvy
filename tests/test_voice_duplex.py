@@ -161,6 +161,21 @@ class ShellTests(unittest.TestCase):
         self.assertEqual(result["status"], "ok")
         self.assertEqual(called, [True])
 
+    def test_run_duplex_accepts_a_provider_id_string(self):
+        called = []
+
+        def factory(_provider):
+            called.append(_provider.provider_id)
+            return FakeDuplexTransport([{"type": "closed"}])
+
+        with self.assertRaises(VoiceBackendError):
+            run_duplex("openai-realtime", factory, env={})
+        self.assertEqual(called, [])
+        result = run_duplex("openai-realtime", factory,
+                            env={"OPENAI_API_KEY": "k"})
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(called, ["openai-realtime"])
+
 
 if __name__ == "__main__":
     unittest.main()
