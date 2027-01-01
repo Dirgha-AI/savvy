@@ -15,7 +15,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 EXPECTED_TOOLS = (
     "savvy_observe", "savvy_plan", "savvy_act", "savvy_decide",
-    "savvy_stop", "savvy_replay", "savvy_approval",
+    "savvy_stop", "savvy_replay", "savvy_approval", "savvy_screenshot",
+    "savvy_read_screen", "savvy_click", "savvy_type", "savvy_policy_check",
 )
 
 
