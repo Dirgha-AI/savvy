@@ -39,6 +39,7 @@ from .browser_a11y import (
     snapshot_contains,
 )
 from .action_receipts import ActionReceiptLog
+from .approval_gate import approval_granted
 from .browser_device import Approval
 from .egress import EgressDecision, EgressGuard
 from .egress_navigation import NavigationEgress
@@ -397,7 +398,7 @@ class BrowserExecutor:
             return self._finish("blocked", kind, reason=gate_reason,
                                 receipt_reason="gate_blocked", step=clean)
         effective = approval if approval is not None else self.approval
-        approved = effective is not None and bool(getattr(effective, "granted", True))
+        approved = approval_granted(effective, gate_action)
         if decision is GateDecision.CONFIRM and not approved:
             return self._finish(
                 "needs_approval", kind,

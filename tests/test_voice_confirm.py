@@ -57,6 +57,25 @@ class SpokenApproverTests(unittest.TestCase):
             self.assertEqual(approver.confirm(CONFIRM_ACTION)["status"],
                              "granted", reply)
 
+    def test_hesitation_and_clarification_never_grant(self):
+        for reply in ("okay wait a second", "yes wait", "allow me to think about it",
+                      "okay tell me what this does", "proceed with caution",
+                      "go ahead and hold on", "sounds good"):
+            approver, _ = self.approver(reply)
+            result = approver.confirm(CONFIRM_ACTION)
+            self.assertIs(result["granted"], False, reply)
+
+    def test_long_prompt_keeps_the_distinguishing_tail(self):
+        from savvy.voice_confirm import _prompt_for
+
+        prefix = "pay invoice batch 2027-W01 supplier acct " + "0" * 10
+        first = _prompt_for(Action(kind="script", text=prefix + "11111111"))
+        second = _prompt_for(Action(kind="script", text=prefix + "99999999"))
+        self.assertNotEqual(first, second)
+        self.assertIn("11111111", first)
+        self.assertIn("99999999", second)
+        self.assertLessEqual(len(first), 160)
+
     def test_allowed_action_needs_no_prompt_and_blocked_never_prompts(self):
         approver, spoken = self.approver("yes")
         allowed = approver.confirm(Action(kind="read", text="memo"))
