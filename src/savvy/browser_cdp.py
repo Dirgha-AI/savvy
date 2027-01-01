@@ -353,7 +353,7 @@ class WebSocket:
 # -- page-side element table -------------------------------------------------
 
 _HELPER_JS = r"""
-if (!window.__savvy || window.__savvy.version !== 3) {
+if (!window.__savvy || window.__savvy.version !== 4) {
   const ROLE_BY_TAG = {
     a: 'link', area: 'link', button: 'button', select: 'combobox', textarea: 'textbox',
     datalist: 'listbox', optgroup: 'group', option: 'option', output: 'status',
@@ -452,7 +452,7 @@ if (!window.__savvy || window.__savvy.version !== 3) {
     return rect.width > 0 && rect.height > 0;
   };
   window.__savvy = {
-    version: 3,
+    version: 4,
     refs: [],
     frames: [],
     depth() {
@@ -520,11 +520,12 @@ if (!window.__savvy || window.__savvy.version !== 3) {
     exitFrame() {
       const stack = window.__savvy.frames || [];
       stack.pop();
-      window.__savvy.frames = stack;
+      window.__savvy.frames = stack.filter((fr) => fr && fr.isConnected);
       window.__savvy.refs = [];
       return { ok: true, depth: window.__savvy.depth() };
     },
     resolve(ref) {
+      window.__savvy.requireScope();
       const list = window.__savvy.refs || [];
       const el = list[ref - 1];
       if (!el || !el.isConnected) return null;
@@ -991,6 +992,8 @@ class CdpTransport:
                     "(() => {\n" + _HELPER_JS + "\nreturn window.__savvy.depth();\n})()",
                     "frame")
             except CdpError as exc:
+                if "frame_detached" not in str(exc):
+                    raise
                 raise CdpError(
                     "frame_detached",
                     "frame_detached: the active iframe was removed from the page; "
@@ -1041,10 +1044,14 @@ class CdpTransport:
                 "  return true;\n"
                 "})()",
                 "navigate")
-        except CdpError:
-            # A full document navigation replaces the helper anyway; a
-            # same-document navigation reached the reset above.
-            pass
+        except CdpError as exc:
+            # A full document navigation destroys the old execution context and
+            # replaces the helper anyway; any other failure leaves JS/Python
+            # frame scope out of sync, so it must not be swallowed.
+            text = str(exc).lower()
+            if not any(token in text for token in
+                       ("context", "destroyed", "cannot find context")):
+                raise
         self._elements = []
         self._a11y_mode = False
         self._frame_active = False

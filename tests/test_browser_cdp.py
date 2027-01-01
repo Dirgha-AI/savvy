@@ -1162,6 +1162,47 @@ class FrameScopingTests(unittest.TestCase):
         transport.call("frame", {"top": True})
         self.assertFalse(transport._frame_active)
 
+    def test_a11y_snapshot_frame_detached_script_error_is_typed(self):
+        transport, _calls = self.make()
+
+        def fake_send(method, params=None):
+            if method == "Runtime.evaluate":
+                if "return window.__savvy.depth();" in params["expression"]:
+                    return {"exceptionDetails": {
+                        "text": "Uncaught",
+                        "exception": {"description":
+                                      "Error: frame_detached: removed"}}}
+                if "return window.__savvy.enterFrameIndex(" in params["expression"]:
+                    return {"result": {"value": {"ok": True, "index": 0, "depth": 1,
+                                                 "name": "pay",
+                                                 "src": "https://pay.test/frame"}}}
+            raise AssertionError(f"unexpected CDP call {method} {params}")
+
+        transport.send_cdp = fake_send
+        transport.call("frame", {"index": 0})
+        with self.assertRaises(CdpError) as caught:
+            transport.call("a11y_snapshot", {})
+        self.assertIn("frame_detached", str(caught.exception))
+
+    def test_other_frame_scope_errors_are_not_relabelled_detached(self):
+        transport, _calls = self.make()
+
+        def fake_send(method, params=None):
+            if method == "Runtime.evaluate":
+                if "return window.__savvy.depth();" in params["expression"]:
+                    return {"exceptionDetails": {"text": "websocket dropped"}}
+                if "return window.__savvy.enterFrameIndex(" in params["expression"]:
+                    return {"result": {"value": {"ok": True, "index": 0, "depth": 1,
+                                                 "name": "pay",
+                                                 "src": "https://pay.test/frame"}}}
+            raise AssertionError(f"unexpected CDP call {method} {params}")
+
+        transport.send_cdp = fake_send
+        transport.call("frame", {"index": 0})
+        with self.assertRaises(CdpError) as caught:
+            transport.call("a11y_snapshot", {})
+        self.assertNotIn("frame_detached", str(caught.exception))
+
     def test_hash_navigate_clears_js_frame_scope(self):
         transport = CdpTransport(port=free_port(), timeout=1.0)
         self.addCleanup(transport.close)
