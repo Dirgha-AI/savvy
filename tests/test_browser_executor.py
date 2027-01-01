@@ -940,6 +940,17 @@ class ExecutorTests(unittest.TestCase):
         self.assertEqual(approved.status, "dry_run")
         self.assertEqual(self.server.requests, [])
 
+    def test_denied_dict_and_unknown_approval_fail_closed(self):
+        executor = self.make()
+        for handle in ({"granted": False, "status": "denied"},
+                       {"granted": "yes"}, object()):
+            outcome = executor.act(click_step("button", "Delete Item Alpha"),
+                                   approval=handle)
+            self.assertEqual(outcome.status, "needs_approval", repr(handle))
+        granted = executor.act(click_step("button", "Delete Item Alpha"),
+                               approval={"granted": True, "status": "granted"})
+        self.assertEqual(granted.status, "dry_run")
+
     def test_live_gate_block_approval_and_mode_fail_closed(self):
         executor = self.make(mode=ActuationMode.DRIVE)
         blocked = executor.act(type_step("textbox", "Email", "my password is hunter2"))

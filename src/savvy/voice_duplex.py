@@ -19,9 +19,11 @@ import hashlib
 import json
 from typing import Any, Callable, Mapping
 
+from .approval_gate import confirm_action
 from .gate import Action, GateDecision, classify
 from .receipts import ReceiptLog
 from .voice_backends import VoiceBackendError
+from .voice_confirm import _decision as _confirmation_decision
 from .voice_realtime import DuplexSession, RealtimeProvider, open_session
 
 MAX_EVENTS = 200
@@ -74,11 +76,12 @@ class DuplexShell:
         self.dropped = 0
         self._speaking = False
         self._interrupted = False
+        self._pending_action: Action | None = None
 
     @property
-    def _approved(self) -> bool:
-        return self.approval is not None and bool(
-            getattr(self.approval, "granted", True))
+    def pending_action(self) -> Action | None:
+        """The CONFIRM action waiting for an explicit approval, if any."""
+        return self._pending_action
 
     def _receipt(self, event: str, *, text: str = "", nbytes: int = 0) -> None:
         if self.receipts is not None:
@@ -139,7 +142,10 @@ class DuplexShell:
                 self.finals.append(text)
                 self._interrupted = False
                 self._receipt("final", text=text)
-                status = self._handle_final(text)
+                if self._pending_action is not None:
+                    status = self._handle_pending_reply(text)
+                else:
+                    status = self._handle_final(text)
                 if status not in ("ok", "planned"):
                     break
             elif kind == "audio":
@@ -172,6 +178,58 @@ class DuplexShell:
                 "audio_bytes": self.audio_bytes, "barge_ins": self.barge_ins,
                 "dropped_audio": self.dropped}
 
+    def approve(self) -> dict:
+        """Explicitly approve the pending CONFIRM action (typed approval)."""
+        action = self._pending_action
+        if action is None:
+            return {"status": "no_pending_action"}
+        self._pending_action = None
+        status = self._dispatch(action)
+        return {"status": status, "action": self.actions[-1] if self.actions else {}}
+
+    def deny(self) -> dict:
+        """Explicitly refuse the pending CONFIRM action."""
+        action = self._pending_action
+        if action is None:
+            return {"status": "no_pending_action"}
+        self._pending_action = None
+        self.actions.append({"kind": action.kind, "status": "denied"})
+        self._receipt("action_denied", text=action.text)
+        return {"status": "denied", "action": self.actions[-1]}
+
+    def _handle_pending_reply(self, text: str) -> str:
+        """Resolve the pending CONFIRM action with a typed/spoken yes or no.
+
+        The confirmation reply is never interpreted as a fresh command.
+        """
+        action = self._pending_action
+        if action is None:
+            return "ok"
+        if _confirmation_decision(text) == "granted":
+            self._pending_action = None
+            return self._dispatch(action)
+        self._pending_action = None
+        self.actions.append({"kind": action.kind, "status": "denied"})
+        self._receipt("action_denied", text=action.text)
+        return "denied"
+
+    def _dispatch(self, action: Action) -> str:
+        if self.act is None:
+            self.actions.append({"kind": action.kind, "status": "planned"})
+            self._receipt("action_planned", text=action.text)
+            return "planned"
+        try:
+            result = self.act(action)
+        except Exception:  # fail closed: a raising dispatcher is an error
+            self.actions.append({"kind": action.kind, "status": "error"})
+            self._receipt("action_error", text=action.text)
+            return "error"
+        ok = not isinstance(result, Mapping) or result.get(
+            "ok", result.get("status") in ("executed", "ok", "done"))
+        self.actions.append({"kind": action.kind, "status": "executed" if ok else "error"})
+        self._receipt("action_executed" if ok else "action_error", text=action.text)
+        return "ok" if ok else "error"
+
     def _handle_final(self, text: str) -> str:
         if self.interpret is None:
             return "ok"
@@ -191,25 +249,20 @@ class DuplexShell:
             self.actions.append({"kind": action.kind, "status": "blocked"})
             self._receipt("action_blocked", text=action.text)
             return "blocked"
-        if decision is GateDecision.CONFIRM and not self._approved:
-            self.actions.append({"kind": action.kind, "status": "needs_approval"})
-            self._receipt("action_needs_approval", text=action.text)
-            return "needs_approval"
-        if self.act is None:
-            self.actions.append({"kind": action.kind, "status": "planned"})
-            self._receipt("action_planned", text=action.text)
-            return "planned"
-        try:
-            result = self.act(action)
-        except Exception:  # fail closed: a raising dispatcher is an error
-            self.actions.append({"kind": action.kind, "status": "error"})
-            self._receipt("action_error", text=action.text)
-            return "error"
-        ok = not isinstance(result, Mapping) or result.get(
-            "ok", result.get("status") in ("executed", "ok", "done"))
-        self.actions.append({"kind": action.kind, "status": "executed" if ok else "error"})
-        self._receipt("action_executed" if ok else "action_error", text=action.text)
-        return "ok" if ok else "error"
+        if decision is GateDecision.CONFIRM:
+            if self.approval is None:
+                # No approver available: fail closed, keep the action pending
+                # so an explicit approve()/deny() or typed yes can resolve it.
+                self._pending_action = action
+                self.actions.append({"kind": action.kind, "status": "needs_approval"})
+                self._receipt("action_needs_approval", text=action.text)
+                return "needs_approval"
+            granted, confirm_status = confirm_action(self.approval, action)
+            if not granted:
+                self.actions.append({"kind": action.kind, "status": confirm_status})
+                self._receipt("action_denied", text=action.text)
+                return confirm_status
+        return self._dispatch(action)
 
 
 def run_duplex(provider: str | None, transport_factory, *,
