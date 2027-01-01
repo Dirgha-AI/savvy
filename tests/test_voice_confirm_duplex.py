@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from savvy.approval import approval_granted  # noqa: E402
+from savvy.approval_gate import approval_granted  # noqa: E402
 from savvy.gate import Action, GateDecision, classify  # noqa: E402
 from savvy.voice_confirm import SpokenApprover  # noqa: E402
 from savvy.voice_duplex import DuplexShell  # noqa: E402

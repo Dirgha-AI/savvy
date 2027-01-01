@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from .approval import approval_granted
+from .approval_gate import approval_granted
 from .devices import DeviceOutcome, PhoneAction
 from .drivers.android import AdbError, AdbRunner, AndroidDriver, DUMP_PATH
 from .drivers.wda import (
