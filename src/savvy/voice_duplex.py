@@ -21,7 +21,7 @@ import json
 import re
 from typing import Any, Callable, Mapping
 
-from .approval import confirm_action
+from .approval_gate import confirm_action
 from .gate import Action, GateDecision, classify
 from .receipts import ReceiptLog
 from .voice_backends import VoiceBackendError

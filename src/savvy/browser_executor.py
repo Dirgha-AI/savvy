@@ -39,7 +39,7 @@ from .browser_a11y import (
     snapshot_contains,
 )
 from .action_receipts import ActionReceiptLog
-from .approval import approval_granted
+from .approval_gate import approval_granted
 from .browser_device import Approval
 from .egress import EgressDecision, EgressGuard
 from .egress_navigation import NavigationEgress
