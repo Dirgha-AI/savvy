@@ -437,11 +437,29 @@ class CliTests(unittest.TestCase):
 
     def test_unknown_command_lists_mcp(self):
         out = io.StringIO()
-        with mock.patch("sys.stdout", new=out):
+        err = io.StringIO()
+        with mock.patch("sys.stdout", new=out), mock.patch("sys.stderr", new=err):
             code = cli.main(["nope"])
         self.assertEqual(code, 2)
-        self.assertIn("unknown command: nope", out.getvalue())
-        self.assertIn("mcp", out.getvalue())
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn("unknown command: nope", err.getvalue())
+        self.assertIn("mcp", err.getvalue())
+        self.assertIn("savvy --help", err.getvalue())
+
+    def test_version_prints_and_exits_zero(self):
+        out = io.StringIO()
+        with mock.patch("sys.stdout", new=out):
+            code = cli.main(["--version"])
+        self.assertEqual(code, 0)
+        self.assertRegex(out.getvalue().strip(), r"^savvy \d+\.\d+\.\d+$")
+
+    def test_mcp_help_prints_usage_without_serving(self):
+        out = io.StringIO()
+        with mock.patch("savvy.mcp_server.serve_stdio") as served, mock.patch("sys.stdout", new=out):
+            code = cli.main(["mcp", "--help"])
+        served.assert_not_called()
+        self.assertEqual(code, 0)
+        self.assertIn("usage: savvy mcp", out.getvalue())
 
     def test_mcp_extra_args_still_serve(self):
         with mock.patch("savvy.mcp_server.serve_stdio") as served:

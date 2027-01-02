@@ -162,6 +162,10 @@ savvy parse "click 10, 20"
 ParsedCommand { verb: "click", args: [], element_id: None, coords: [10, 20] }
 ```
 
+> The four demo verbs below belong to the Rust binary. The pip-installed Python CLI
+> (`pip install dirgha-savvy`) exposes `savvy demo`, which runs the offline gate, receipts and
+> replay proof in one command.
+
 The four deterministic offline demos (`savvy demo parse|gate|receipt|replay`) run fixed scripts
 through the real core with no model and no network:
 

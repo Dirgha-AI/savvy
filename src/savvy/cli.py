@@ -124,6 +124,20 @@ def main(argv: list[str] | None = None) -> int:
     if args[0] == "demo":
         return _cmd_demo(args[1:])
     if args[0] == "mcp":
+        if any(flag in ("-h", "--help") for flag in args[1:]):
+            print(
+                "usage: savvy mcp [--help] [--version]\n"
+                "\n"
+                "Serve the dry-run Savvy MCP surface over stdio (newline-delimited\n"
+                "JSON-RPC 2.0, one request line in and one reply line out).\n"
+                "No tool executes an action in dry-run mode."
+            )
+            return 0
+        if any(flag in ("--version", "-V") for flag in args[1:]):
+            from . import __version__
+
+            print(f"savvy {__version__}")
+            return 0
         from .mcp_server import serve_stdio
 
         serve_stdio()
@@ -243,6 +257,11 @@ def main(argv: list[str] | None = None) -> int:
                     "parse": native_cli.cmd_parse,
                     "trajectories": native_cli.cmd_trajectories}
         return handlers[args[0]](args[1:])
+    if args[0] in ("--version", "-V", "version"):
+        from . import __version__
+
+        print(f"savvy {__version__}")
+        return 0
     if args[0] in ("-h", "--help", "help"):
         print("usage: savvy [doctor [--fix] [--json] | demo [--out DIR] [--quiet] | mcp] | noca ...")
         print("       savvy task start|status|pause|resume|stop|inject|respond|events"
@@ -273,7 +292,13 @@ def main(argv: list[str] | None = None) -> int:
         print("       savvy grounding-eval --dataset FILE [--threshold 0.55] [--json]")
         print("       savvy workflow validate|plan FILE [--json]")
         return 0
-    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, voice, schedule, webhook, audit, clipboard, pool, record, osworld, run, models, parse, instabox, totp, preflight, live-gate, live-browser, live-ci, desktop-seat, evaluate-pair, grounding-eval)")
+    print(
+        f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, voice, schedule, "
+        "webhook, audit, clipboard, pool, record, osworld, run, models, parse, instabox, totp, "
+        "preflight, live-gate, live-browser, live-ci, desktop-seat, evaluate-pair, grounding-eval)",
+        file=sys.stderr,
+    )
+    print("Run `savvy --help` for usage.", file=sys.stderr)
     return 2
 
 
