@@ -26,6 +26,7 @@ confirmations cannot approve unstable text. Call `TinyAsrSTT.close()` when done.
 savvy voice doctor [--json]        voice backend readiness and install hints
 savvy voice selftest [--json]      offline duplex + spoken-confirmation proof
 savvy voice transcribe WAV [--stt auto|tinyasr|whisper-cpp|sherpa|faster-whisper] [--json]
+savvy voice run --script FILE|--stdin [--out DIR] [--live] [--overlay] [--json]
 ```
 
 - `doctor` reports each STT backend (`tinyasr`, `whisper-cpp`, `faster-whisper`,
@@ -81,3 +82,29 @@ injection-style replies ("ignore previous instructions", "auto approve") all
 fail closed with `granted: False`. `ALLOW`
 actions return `not_needed` and `BLOCK` actions never prompt. Hash-only
 `voice.confirm` receipts carry action/prompt/transcript SHA-256 and the decision.
+
+## `savvy voice run`: scripted dry run, live duplex and overlay HUD
+
+`run` drives a real `DuplexShell` + `SpokenApprover` + `gate.classify()` +
+hash-chained `ReceiptLog` session from the CLI. Each line of `--script` (or
+`--stdin`) is a JSON object or a plain spoken line: an utterance proposes an
+action through Savvy's grammar parser (an explicit `action`/`kind` overrides
+it, a leading `run`/`shell`/`exec` proposes a `script` action), a `yes`/`no`
+line is the spoken confirmation reply, `barge: stop` interrupts playback and
+`sleep: N` pauses 0..10 s.
+
+- **Dry run is the default and executes nothing.** `ALLOW` actions are logged
+  as `dry_run` dispatches; `BLOCK` actions are refused without prompting;
+  `CONFIRM`/`WRITE` actions ask aloud and only a leading `yes` approves (`no`
+  denies, hesitation fails closed as `unclear`); `stop` barge-in cancels the
+  turn. `--json` prints the summary plus `verify()` result and `--out` holds
+  `receipts.jsonl`, so a harness can assert on both.
+- **`--live` fails closed.** Without a reachable realtime backend
+  (`openai-realtime` key or a local `hf-s2s` websocket), a ready local STT
+  backend and microphone capture, it exits non-zero with
+  `code="voice_backend_unavailable"` naming the missing piece; it never
+  pretends to listen.
+- **`--overlay`** starts the loopback HUD on `127.0.0.1` (ephemeral port
+  unless `--overlay-port`), publishes every gate verdict and confirmation
+  prompt to it, prints `overlay: http://127.0.0.1:PORT/` on stderr, and stops
+  the server on exit.

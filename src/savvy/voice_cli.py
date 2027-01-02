@@ -4,6 +4,7 @@ Verbs:
   savvy voice doctor [--json]        voice stack readiness with install hints
   savvy voice selftest [--json]      offline duplex + spoken-confirmation proof
   savvy voice transcribe WAV [...]   transcribe a 16 kHz mono PCM16 WAV file
+  savvy voice run --script F|--stdin drive a real duplex session (dry-run default)
 
 ``selftest`` needs no microphone, model or network: it drives the real
 :class:`~savvy.voice_duplex.DuplexShell`, :class:`~savvy.voice_confirm.SpokenApprover`
@@ -33,6 +34,7 @@ from .voice_backends import VoiceBackendError
 from .voice_confirm import SpokenApprover
 from .voice_duplex import DuplexShell
 from .voice_realtime import PROVIDERS, FakeDuplexTransport, check_provider
+from .voice_session import SessionError, format_session, run_session
 from .voice_tinyasr import LIB_HINT as TINYASR_LIB_HINT
 from .voice_tinyasr import MODEL_HINT as TINYASR_MODEL_HINT
 from .voice_whisper_cpp import INSTALL_HINT as WHISPER_CPP_HINT
@@ -401,6 +403,17 @@ def build_parser() -> argparse.ArgumentParser:
                                      "faster-whisper"))
     transcribe.add_argument("--language", default="en", help="TinyASR language code")
     transcribe.add_argument("--json", action="store_true", dest="json_output")
+
+    run = sub.add_parser("run", help="run a scripted or live duplex voice session")
+    run.add_argument("--script", default=None, help="JSONL/plain-text turn file")
+    run.add_argument("--stdin", action="store_true", help="read turns from stdin")
+    run.add_argument("--out", default=None, help="directory for receipts.jsonl")
+    run.add_argument("--live", action="store_true",
+                     help="use microphone, STT and a realtime backend (fails closed)")
+    run.add_argument("--provider", default=None, help="realtime provider id for --live")
+    run.add_argument("--overlay", action="store_true", help="start the loopback HUD")
+    run.add_argument("--overlay-port", type=int, default=0, dest="overlay_port")
+    run.add_argument("--json", action="store_true", dest="json_output")
     return parser
 
 
@@ -429,7 +442,17 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print(result["text"])
             return EXIT_OK
-    except VoiceCliError as exc:
+        if args.verb == "run":
+            result = run_session(script=args.script, use_stdin=args.stdin, out_dir=args.out,
+                                 live=args.live, provider=args.provider,
+                                 overlay=args.overlay, overlay_port=args.overlay_port,
+                                 json_output=args.json_output)
+            if args.json_output:
+                _print_json(result)
+            else:
+                print(format_session(result))
+            return EXIT_OK if result["ok"] else EXIT_ERROR
+    except (VoiceCliError, SessionError) as exc:
         print(json.dumps({"error": str(exc), "code": exc.code}), file=sys.stderr)
         return EXIT_ERROR
     return EXIT_ERROR
