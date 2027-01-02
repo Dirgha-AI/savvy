@@ -51,3 +51,32 @@ prompt, not skip the ticket.
 
 Verified hosts: OpenCode 1.19.6 (`opencode mcp list`) and Hermes Agent v1.1.0
 (`hermes mcp test`) both connect to `savvy mcp` and list all twelve tools.
+
+## Live capture and screen read (`SAVVY_MODE=live`)
+
+By default (`SAVVY_MODE` unset or `dry-run`), `savvy_screenshot`,
+`savvy_read_screen`, and `savvy_observe` perform zero OS I/O and return the
+deterministic dry-run descriptors above.
+
+Set `SAVVY_MODE=live` on the Python stdio server (`savvy mcp` / `savvy-mcp`)
+to opt into real observation:
+
+- **`savvy_screenshot`** (`scope="screen"`): captures a lossless native PNG via
+  `savvy.drivers.screen.capture_with(capture_form="model-form", gate=False)`,
+  writes the PNG to `<SAVVY_MCP_STATE_DIR>/artifacts/` (default
+  `~/.savvy/mcp-live/artifacts/`), appends an Ed25519-signed `ReceiptLogV1`
+  record (`mcp.capture`, hashes and metadata only — never raw pixels or
+  secrets) to `receipts.v1.jsonl` (public key in `mcp-receipt.pub`), and
+  returns both a JSON metadata `text` block and an MCP `image` block
+  (`mimeType: "image/png"`, base64 PNG, capped at
+  `SAVVY_MCP_MAX_INLINE_IMAGE_BYTES`, default 4 MiB).
+- **`savvy_read_screen` / `savvy_observe`** (`scope="screen"`): probes live
+  accessibility (`savvy.a11y_live.LiveA11y` — AT-SPI/AX/UIA) and real OS
+  screen capture (plus local `tesseract` OCR when installed), emits an
+  Ed25519-signed receipt (`mcp.read_screen` / `mcp.observe`), and returns the
+  structured observation JSON.
+- **Fail-closed guarantees:** in `SAVVY_MODE=live`, if no display/capture
+  backend works or a non-`screen` scope is requested, the server **never**
+  returns a dry-run stub — it returns an MCP tool error (`isError: true`) with
+  `{"code":"capture_unavailable", ...}` and emits a signed `*_failed` receipt.
+  `SAVVY_MODE=disabled` or an unknown value also fails closed.

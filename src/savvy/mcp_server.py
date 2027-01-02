@@ -22,9 +22,11 @@ from __future__ import annotations
 import io
 import json
 import sys
+from pathlib import Path
 
 from . import __version__
 from . import mcp_approval
+from . import mcp_live
 from .approval import action_hash as canonical_action_hash
 from .decider import RulesDecider
 from .gate import Action, GateDecision, Risk, classify
@@ -56,7 +58,7 @@ _DECISION_NAMES = {
 
 # Same six tools/schemas/descriptions as rust/src/mcp_tools.rs TOOLS_JSON.
 TOOLS_JSON = (
-    '[{"name":"savvy_observe","description":"Latest screen state summary (dry-run core)",'
+    '[{"name":"savvy_observe","description":"Latest screen state summary (dry-run default; live observation with SAVVY_MODE=live)",'
     '"inputSchema":{"type":"object","properties":{"scope":{"type":"string",'
     '"enum":["screen","browser","phone","terminal"]}}}},'
     '{"name":"savvy_plan","description":"Plan commands for an intent (streamed lines)",'
@@ -80,10 +82,10 @@ TOOLS_JSON = (
     '"text":{"type":"string"},"target":{"type":"string"}}},'
     '"approval_id":{"type":"string"},"action_hash":{"type":"string"},'
     '"decision":{"type":"string","enum":["approve","deny"]}}}},'
-    '{"name":"savvy_screenshot","description":"Capture the screen (dry-run core; descriptor only, no capture)",'
+    '{"name":"savvy_screenshot","description":"Capture the screen (dry-run descriptor by default; real PNG + signed receipt with SAVVY_MODE=live)",'
     '"inputSchema":{"type":"object","properties":{"scope":{"type":"string",'
     '"enum":["screen","browser","phone","terminal"]},"target":{"type":"string"}}}},'
-    '{"name":"savvy_read_screen","description":"Read the current screen state summary (dry-run core)",'
+    '{"name":"savvy_read_screen","description":"Read screen state via a11y/capture (dry-run default; live with SAVVY_MODE=live)",'
     '"inputSchema":{"type":"object","properties":{"scope":{"type":"string",'
     '"enum":["screen","browser","phone","terminal"]}}}},'
     '{"name":"savvy_click","description":"Click a target after gate approval (dry-run default)",'
@@ -112,8 +114,12 @@ class McpSession:
     prove state is per-connection, not a hidden global.
     """
 
-    def __init__(self, ttl_s: float = APPROVAL_TTL_S, now=None) -> None:
+    def __init__(self, ttl_s: float = APPROVAL_TTL_S, now=None, *,
+                 mode: str | None = None,
+                 state_dir: str | Path | None = None) -> None:
         self.ttl_s = float(ttl_s)
+        self.mode = mode
+        self.state_dir = Path(state_dir) if state_dir is not None else None
         self.approvals = McpApprovalStore(ttl_s=self.ttl_s, now=now)
 
 
@@ -242,6 +248,41 @@ def _ok(id_token: str, text: str) -> str:
         f'{{"jsonrpc":"2.0","id":{id_token},"result":{{"content":'
         f'[{{"type":"text","text":"{escape(text)}"}}]}}}}'
     )
+
+
+def _ok_content(id_token: str, content: list[dict], *, is_error: bool = False) -> str:
+    result: dict[str, object] = {"content": content}
+    if is_error:
+        result["isError"] = True
+    encoded = json.dumps(result, separators=(",", ":"))
+    return f'{{"jsonrpc":"2.0","id":{id_token},"result":{encoded}}}'
+
+
+def _read_tool_reply(tool_name: str, scope: str, dry_run_text: str,
+                     id_token: str, session: McpSession) -> str:
+    """Dispatch read/capture tools fail-closed across dry-run and live modes."""
+    try:
+        mode = mcp_live.resolve_mcp_mode(session.mode)
+    except mcp_live.LiveCaptureError as exc:
+        body = _json_text({
+            "code": exc.code, "error": str(exc),
+            "scope": scope, "tool_name": tool_name,
+        })
+        return _ok_content(id_token, [{"type": "text", "text": body}], is_error=True)
+    if mode == "dry-run":
+        return _ok(id_token, dry_run_text)
+    if mode == "disabled":
+        body = _json_text({
+            "code": "capture_unavailable",
+            "error": "SAVVY_MODE=disabled refuses capture and screen read",
+            "mode": "disabled", "scope": scope, "tool_name": tool_name,
+        })
+        return _ok_content(id_token, [{"type": "text", "text": body}], is_error=True)
+    if tool_name == "savvy_screenshot":
+        reply = mcp_live.handle_live_screenshot(scope, state_dir=session.state_dir)
+    else:
+        reply = mcp_live.handle_live_read_screen(tool_name, scope, state_dir=session.state_dir)
+    return _ok_content(id_token, reply.content, is_error=reply.is_error)
 
 
 def initialize_response(id_token: str) -> str:
@@ -452,7 +493,10 @@ def _dispatch_call(request: dict, id_token: str,
 
     if name == "savvy_observe":
         scope = str_arg("scope", "screen")
-        return _ok(id_token, f"dry-run observe: scope={scope}; no capture in core")
+        return _read_tool_reply(
+            "savvy_observe", scope, f"dry-run observe: scope={scope}; no capture in core",
+            id_token, session,
+        )
     if name == "savvy_plan":
         intent = args.get("intent")
         if not isinstance(intent, str):
@@ -486,10 +530,16 @@ def _dispatch_call(request: dict, id_token: str,
         return _ok(id_token, f"dry-run replay: {workflow_id} (0 steps executed)")
     if name == "savvy_screenshot":
         scope = str_arg("scope", "screen")
-        return _ok(id_token, f"dry-run screenshot: scope={scope}; no capture in core")
+        return _read_tool_reply(
+            "savvy_screenshot", scope, f"dry-run screenshot: scope={scope}; no capture in core",
+            id_token, session,
+        )
     if name == "savvy_read_screen":
         scope = str_arg("scope", "screen")
-        return _ok(id_token, f"dry-run read_screen: scope={scope}; no capture in core")
+        return _read_tool_reply(
+            "savvy_read_screen", scope, f"dry-run read_screen: scope={scope}; no capture in core",
+            id_token, session,
+        )
     if name == "savvy_click":
         target = args.get("target")
         if not isinstance(target, str) or not target.strip():

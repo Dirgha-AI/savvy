@@ -22,6 +22,7 @@ All successful output is JSON on stdout. Errors print a JSON object
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import signal
@@ -155,7 +156,8 @@ def _read_discovery(path: Path) -> str | None:
     return url
 
 
-def _resolve_client(args: argparse.Namespace, adapter_kind: str | None = None):
+def _resolve_client(args: argparse.Namespace, adapter_kind: str | None = None,
+                    *, live_capture: bool = False):
     state_dir = _state_dir(args)
     token_file = _token_file(args, state_dir)
     timeout = float(getattr(args, "timeout", 10.0) or 10.0)
@@ -185,6 +187,7 @@ def _resolve_client(args: argparse.Namespace, adapter_kind: str | None = None):
             state_dir,
             recover_on_start=False,
             adapter_kind=adapter_kind or "dry-run",
+            live_capture=live_capture,
         )
     ), state_dir
 
@@ -333,10 +336,26 @@ def _cmd_events(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _live_capture_requested(args: argparse.Namespace) -> bool:
+    return (
+        bool(getattr(args, "live", False))
+        or os.environ.get("SAVVY_MODE", "").strip().lower() == "live"
+        or os.environ.get("SAVVY_LIVE", "").strip() == "1"
+    )
+
+
 def _cmd_screenshots(args: argparse.Namespace) -> int:
-    client, _ = _resolve_client(args)
+    live = _live_capture_requested(args) if args.capture else False
+    client, _ = _resolve_client(args, live_capture=live)
     if args.capture:
         result = client.capture_screenshot(args.task_id, name=args.name)
+        if getattr(args, "include_base64", False):
+            artifact = result.get("artifact_path") or result.get("path")
+            if isinstance(artifact, str) and artifact and Path(artifact).is_file():
+                result = dict(result)
+                result["data_base64"] = base64.b64encode(
+                    Path(artifact).read_bytes()
+                ).decode("ascii")
     else:
         result = client.screenshots(args.task_id)
     print(json.dumps(result, indent=2, sort_keys=True))
@@ -520,6 +539,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--task-id", default=None)
     p.add_argument("--capture", action="store_true",
                    help="capture a screenshot through the configured adapter")
+    p.add_argument("--live", action="store_true",
+                   help="enable live OS screen capture for this invocation")
+    p.add_argument("--include-base64", action="store_true",
+                   help="embed PNG bytes as data_base64 in the JSON reply (receipt stays hash-only)")
     p.add_argument("--name", default="screenshot")
 
     p = add("action", _cmd_action, "submit one gated action to a running task",
