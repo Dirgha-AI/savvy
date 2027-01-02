@@ -89,7 +89,7 @@ class TestApprovalClient(unittest.TestCase):
         record = client.request(spec, action)
         self.assertEqual(record["id"], "apr_1")
         call = self.calls()[0]
-        self.assertTrue(call.startswith("approvals request --kind=tool_action --tool=gui.click"))
+        self.assertTrue(call.startswith("approvals request --kind=tool_action --tool=savvy --action=gui.click"))
         self.assertIn("--target=Save", call)
         self.assertIn("--workspace=wsp_test", call)
 
@@ -115,6 +115,25 @@ class TestApprovalClient(unittest.TestCase):
         with self.assertRaises(ApprovalClientError) as caught:
             client.show("apr_1")
         self.assertEqual(caught.exception.code, "not_found")
+
+    def test_non_object_payload_fails_closed(self) -> None:
+        script = Path(self.tmp.name) / "dirgha"
+        script.write_text("#!/usr/bin/env python3\nprint('[]')\n", encoding="utf-8")
+        script.chmod(script.stat().st_mode | stat.S_IEXEC)
+        client = DirghaApprovalClient(str(script))
+        with self.assertRaises(ApprovalClientError) as caught:
+            client.list()
+        self.assertEqual(caught.exception.code, "approval_client_bad_output")
+
+    def test_nested_schema_violation_fails_closed(self):
+        broken = {**RECORD, "action": {"tool": "gui.click", "action": "click", "target": "Save"}}
+        self.responses["list"] = {"ok": True, "approvals": [broken]}
+        fake_dirgha(self.tmp.name, self.responses, self.log)
+        client = DirghaApprovalClient(self.binary)
+        with self.assertRaises(ApprovalClientError) as caught:
+            client.list()
+        self.assertEqual(caught.exception.code, "approval_record_invalid")
+        self.assertIn("inputDigest", str(caught.exception))
 
     def test_authority_is_none_without_a_binary(self) -> None:
         self.assertIsNone(approval_authority(env={"PATH": "/nonexistent", "DIRGHA_BIN": ""}))

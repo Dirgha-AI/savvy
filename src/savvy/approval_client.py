@@ -19,9 +19,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Sequence
 
 from .gate import Action
@@ -66,24 +68,84 @@ def find_dirgha_binary(env: dict[str, str] | None = None) -> str | None:
     explicit = environ.get("DIRGHA_BIN", "").strip()
     if explicit:
         return explicit if os.path.isfile(explicit) and os.access(explicit, os.X_OK) else None
-    return shutil.which("dirgha", path=environ.get("PATH"))
+    path = environ.get("PATH")
+    if path is None:
+        path = os.environ.get("PATH")
+    if not path:
+        return None
+    return shutil.which("dirgha", path=path)
+
+
+_SCHEMA: dict[str, Any] | None = None
+
+
+class _RefUnsupported(RuntimeError):
+    pass
+
+
+def approval_record_schema() -> dict[str, Any]:
+    """The vendored dirgha.approval-record/v1 schema (read once)."""
+    global _SCHEMA
+    if _SCHEMA is None:
+        path = Path(__file__).with_name("approval-record.schema.json")
+        _SCHEMA = json.loads(path.read_text(encoding="utf-8"))
+    return _SCHEMA
+
+
+def _type_ok(value: object, kind: str) -> bool:
+    if kind == "object":
+        return isinstance(value, dict)
+    if kind == "array":
+        return isinstance(value, list)
+    if kind == "string":
+        return isinstance(value, str)
+    if kind == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if kind == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if kind == "boolean":
+        return isinstance(value, bool)
+    if kind == "null":
+        return value is None
+    return True
+
+
+def _matches(value: object, schema: dict[str, Any], path: str) -> list[str]:
+    """Enforce the JSON-schema subset the approval-record contract uses."""
+    if not isinstance(schema, dict):
+        return []
+    problems: list[str] = []
+    if "const" in schema and value != schema["const"]:
+        problems.append(f"{path}: must be {schema['const']!r}")
+    if "enum" in schema and value not in schema["enum"]:
+        problems.append(f"{path}: must be one of {schema['enum']}")
+    if "type" in schema:
+        kinds = schema["type"] if isinstance(schema["type"], list) else [schema["type"]]
+        if not any(_type_ok(value, kind) for kind in kinds):
+            problems.append(f"{path}: must be {kinds}")
+            return problems
+    if "pattern" in schema and isinstance(value, str) and not re.search(schema["pattern"], value):
+        problems.append(f"{path}: does not match {schema['pattern']}")
+    if "oneOf" in schema:
+        matches = sum(1 for option in schema["oneOf"] if not _matches(value, option, path))
+        if matches != 1:
+            problems.append(f"{path}: must match exactly one variant (matched {matches})")
+    if isinstance(value, dict):
+        for field in schema.get("required", []):
+            if field not in value:
+                problems.append(f"{path}.{field} is required")
+        for field, sub in (schema.get("properties") or {}).items():
+            if field in value:
+                problems.extend(_matches(value[field], sub, f"{path}.{field}"))
+    if isinstance(value, list) and "items" in schema:
+        for index, item in enumerate(value):
+            problems.extend(_matches(item, schema["items"], f"{path}[{index}]"))
+    return problems
 
 
 def _is_record(value: object) -> list[str]:
-    """Minimal dirgha.approval-record/v1 check (the schema file is authoritative)."""
-    problems: list[str] = []
-    if not isinstance(value, dict):
-        return ["record must be an object"]
-    for field in ("schema", "id", "workspaceId", "kind", "requester", "action", "resource",
-                  "riskLevel", "stepUp", "ttlSeconds", "createdAt", "expiresAt", "status",
-                  "decision", "cancelled", "auditRef", "receiptRef"):
-        if field not in value:
-            problems.append(f"{field} is required")
-    if value.get("schema") != "dirgha.approval/v1":
-        problems.append("schema must be dirgha.approval/v1")
-    if value.get("status") not in ("pending", "approved", "denied", "expired", "cancelled"):
-        problems.append("status is invalid")
-    return problems
+    """Validate a record against the vendored dirgha.approval-record/v1 schema."""
+    return _matches(value, approval_record_schema(), "approval")
 
 
 class DirghaApprovalClient:
@@ -110,6 +172,9 @@ class DirghaApprovalClient:
         except ValueError as exc:
             raise ApprovalClientError(f"dirgha approvals returned non-JSON output: {exc}",
                                       "approval_client_bad_output") from exc
+        if not isinstance(payload, dict):
+            raise ApprovalClientError("dirgha approvals returned a non-object JSON payload",
+                                      "approval_client_bad_output")
         if proc.returncode != 0 or not payload.get("ok"):
             error = payload.get("error") or {}
             raise ApprovalClientError(error.get("message") or f"dirgha approvals exited {proc.returncode}",
@@ -138,7 +203,7 @@ class DirghaApprovalClient:
         return self._checked(self._run(["show", approval_id]).get("approval"))
 
     def request(self, spec: RequestSpec, action: Action) -> dict[str, Any]:
-        args = ["request", f"--kind={spec.kind}", f"--tool={action.kind}",
+        args = ["request", f"--kind={spec.kind}", "--tool=savvy",
                 f"--action={getattr(action, 'kind', 'action')}", f"--target={spec.target}",
                 f"--summary={spec.summary}", f"--workspace={spec.workspace_id}",
                 f"--requester={spec.requester_id}", f"--risk={spec.risk_level}",
