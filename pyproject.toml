@@ -46,6 +46,7 @@ dev = ["pytest"]
 
 [project.scripts]
 savvy = "savvy.cli:main"
+savvy-mcp = "savvy.mcp_server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -670,5 +670,10 @@ def serve_stdio(stdin=None, stdout=None, session: McpSession | None = None) -> N
             out.flush()
 
 
-if __name__ == "__main__":
+def main() -> None:
+    """Entry point for the ``savvy-mcp`` console script: MCP over stdio."""
     serve_stdio()
+
+
+if __name__ == "__main__":
+    main()

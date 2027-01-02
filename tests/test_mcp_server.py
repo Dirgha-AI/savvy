@@ -421,6 +421,11 @@ class CliTests(unittest.TestCase):
         served.assert_called_once_with()
         self.assertEqual(code, 0)
 
+    def test_mcp_console_entry_point_serves_stdio(self):
+        with mock.patch("savvy.mcp_server.serve_stdio") as served:
+            mcp_server.main()
+        served.assert_called_once_with()
+
     def test_help_lists_mcp(self):
         for flag in ("-h", "--help", "help"):
             with self.subTest(flag=flag):
