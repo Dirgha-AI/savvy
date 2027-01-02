@@ -49,3 +49,84 @@ class TestExportEnvelope(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAuditEnvelopeCli(unittest.TestCase):
+    def _log(self) -> str:
+        import json
+        import tempfile
+        from savvy.receipts import ReceiptLog
+
+        handle = tempfile.NamedTemporaryFile(suffix=".jsonl", delete=False)
+        handle.close()
+        log = ReceiptLog(handle.name)
+        log.append("action", {"note": "Authorization: " + "Bearer " + "b" * 26})
+        log.append("action", {"note": "second"})
+        return handle.name
+
+    def _run(self, argv: list[str]) -> tuple[int, str, str]:
+        import contextlib
+        import io
+        from savvy.audit_cli import main
+
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_jsonl_envelope_redacts_the_payload(self) -> None:
+        import json
+        path = self._log()
+        code, out, _ = self._run(["export", "--receipts", path, "--format", "jsonl", "--envelope",
+                                  "--generated-at", "2027-01-02T00:00:00Z"])
+        self.assertEqual(code, 0)
+        env = json.loads(out)
+        self.assertEqual(env["schema"], "dirgha.export-envelope/v1")
+        self.assertEqual(env["format"], "siem-jsonl")
+        self.assertIs(env["redacted"], True)
+        self.assertNotIn("b" * 26, out)
+        self.assertIn("[REDACTED]", out)
+
+    def test_cef_envelope_redacts_before_escaping(self) -> None:
+        import json
+        path = self._log()
+        code, out, _ = self._run(["export", "--receipts", path, "--format", "cef", "--envelope",
+                                  "--generated-at", "2027-01-02T00:00:00Z"])
+        self.assertEqual(code, 0)
+        env = json.loads(out)
+        self.assertEqual(env["format"], "siem-cef")
+        self.assertNotIn("b" * 26, out)
+        self.assertIn("[REDACTED]", out)
+
+    def test_bundle_envelope_stays_unredacted_and_verifies(self) -> None:
+        import json
+        from savvy.export_envelope import validate_envelope
+        path = self._log()
+        code, out, _ = self._run(["export", "--receipts", path, "--format", "bundle", "--envelope",
+                                  "--generated-at", "2027-01-02T00:00:00Z"])
+        self.assertEqual(code, 0)
+        env = json.loads(out)
+        self.assertEqual(env["format"], "audit-bundle")
+        self.assertIs(env["redacted"], False)
+        self.assertEqual(validate_envelope(env), [])
+        self.assertEqual(env["payload"]["count"], 2)
+        from savvy.audit_export import verify_bundle
+        ok, message = verify_bundle(env["payload"])
+        self.assertTrue(ok, message)
+
+    def test_out_with_envelope_is_rejected_before_writing(self) -> None:
+        import os
+        import tempfile
+        path = self._log()
+        target = os.path.join(tempfile.mkdtemp(), "out.json")
+        code, _, err = self._run(["export", "--receipts", path, "--format", "jsonl", "--envelope", "--out", target])
+        self.assertEqual(code, 2)
+        self.assertIn("audit_format_invalid", err)
+        self.assertFalse(os.path.exists(target))
+
+    def test_bad_generated_at_returns_a_clean_error(self) -> None:
+        path = self._log()
+        code, _, err = self._run(["export", "--receipts", path, "--format", "jsonl", "--envelope",
+                                  "--generated-at", "not-a-date"])
+        self.assertEqual(code, 2)
+        self.assertIn("audit_envelope_invalid", err)
