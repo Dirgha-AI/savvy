@@ -42,4 +42,4 @@ jobs:
       - name: Independent review verdict (exact head, non-author, fails closed)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node "$RUNNER_TEMP/auto-merge-guard.mjs" --mode review --pr "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --trusted-reviewers none
+        run: node "$RUNNER_TEMP/auto-merge-guard.mjs" --mode review --pr "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --trusted-reviewers salikshah
