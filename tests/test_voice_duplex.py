@@ -148,6 +148,42 @@ class ShellTests(unittest.TestCase):
         second = shell.pump()
         self.assertEqual((second["barge_ins"], len(stop.calls)), (1, 1))
 
+    def test_repeated_pumps_each_get_their_own_event_budget(self):
+        shell, transport, _ = self.shell([{"type": "partial", "text": "a"},
+                                          {"type": "partial", "text": "b"},
+                                          {"type": "partial", "text": "c"}],
+                                         max_events=3)
+        self.assertEqual(shell.pump()["status"], "ok")
+        transport.script.extend([{"type": "partial", "text": "d"},
+                                 {"type": "partial", "text": "e"},
+                                 {"type": "partial", "text": "f"}])
+        second = shell.pump()
+        self.assertEqual(second["status"], "ok")
+        self.assertEqual(second["events"], 6)
+
+    def test_repeated_pumps_each_get_their_own_audio_budget(self):
+        chunk = b"a" * (2 * 1024 * 1024 + 512 * 1024)
+        shell, transport, _ = self.shell([{"type": "audio", "data": chunk}],
+                                         speak=Recorder(), interpret=lambda text: None)
+        self.assertEqual(shell.pump()["status"], "ok")
+        transport.script.append({"type": "audio", "data": chunk})
+        second = shell.pump()
+        self.assertEqual(second["status"], "ok")
+        self.assertEqual(second["audio_bytes"], 2 * len(chunk))
+
+    def test_response_done_clears_playback_state_without_barge(self):
+        stop = Recorder()
+        shell, _, _ = self.shell([
+            {"type": "audio", "data": b"abc", "turn": "r1"},
+            {"type": "response_done", "turn": "r1"},
+            {"type": "speech_started"},
+            {"type": "partial", "text": "stop"},
+        ], speak=Recorder(), stop_speaking=stop, interpret=lambda text: None)
+        result = shell.pump()
+        self.assertEqual(result["barge_ins"], 0)
+        self.assertEqual(stop.calls, [])
+        self.assertFalse(shell._speaking)
+
     def test_raising_interpreter_fails_closed_with_receipt(self):
         def boom(_text):
             raise ValueError("bad plan")

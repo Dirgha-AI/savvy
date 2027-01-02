@@ -5,7 +5,8 @@ bearer auth) for OpenAI Realtime and local OpenAI-Realtime servers such as
 Hugging Face ``speech-to-speech`` (``ws://127.0.0.1:8765/v1/realtime``, id ``hf-s2s``).
 ``send_audio`` sends PCM16 at ``input_sample_rate`` (24 kHz OpenAI, 16 kHz local
 default); ``events`` yields ``partial``, ``final``, ``audio`` (tagged with
-``turn=response_id``), ``speech_started`` and ``audio_stop`` (cancelled responses).
+``turn=response_id``), ``speech_started``, ``response_done`` (completed
+responses) and ``audio_stop`` (cancelled responses).
 Pass ``stop_speaking=session.cancel`` to ``DuplexShell`` so barge-in cancels the
 active response and drops further audio from cancelled responses. Idle timeouts
 end ``events()`` cleanly without closing the socket so ``pump()`` can repeat.
@@ -21,6 +22,7 @@ import os
 import socket
 import ssl
 import struct
+import threading
 import urllib.parse
 from collections.abc import Iterator
 from typing import Any, Callable
@@ -57,6 +59,8 @@ class _WebSocketClient:
         self.ssl_context = ssl_context
         self.sock: socket.socket | None = None
         self._buf = bytearray()
+        self._fragments: list[bytes] | None = None
+        self._send_lock = threading.Lock()
 
     def connect(self) -> None:
         if self.sock is not None:
@@ -109,16 +113,6 @@ class _WebSocketClient:
             raise EOFError("peer closed")
         self._buf.extend(chunk)
 
-    def _read_exact(self, n: int) -> bytes:
-        while len(self._buf) < n:
-            try:
-                self._read_more()
-            except EOFError:
-                raise
-        out = bytes(self._buf[:n])
-        del self._buf[:n]
-        return out
-
     def _read_until(self, marker: bytes) -> bytes:
         while True:
             idx = self._buf.find(marker)
@@ -130,36 +124,56 @@ class _WebSocketClient:
             self._read_more()
 
     def _send(self, data: bytes) -> None:
-        if self.sock is None:
-            raise VoiceBackendError("websocket is not connected")
-        try:
-            self.sock.sendall(data)
-        except OSError as exc:
-            raise VoiceBackendError("websocket send failed") from exc
+        with self._send_lock:
+            if self.sock is None:
+                raise VoiceBackendError("websocket is not connected")
+            try:
+                self.sock.sendall(data)
+            except OSError as exc:
+                raise VoiceBackendError("websocket send failed") from exc
 
     def send_text(self, text: str) -> None:
         self._send(encode_frame(text, OPCODE_TEXT))
 
     def _frame(self) -> tuple[bool, int, bytes]:
-        try:
-            head = self._read_exact(2)
-            fin = bool(head[0] & 0x80)
-            opcode = head[0] & 0x0F
-            length = head[1] & 0x7F
-            masked = bool(head[1] & 0x80)
-            if length == 126:
-                length = struct.unpack("!H", self._read_exact(2))[0]
-            elif length == 127:
-                length = struct.unpack("!Q", self._read_exact(8))[0]
-            if length > MAX_FRAME_BYTES:
-                raise VoiceBackendError("websocket frame exceeds size limit")
-            key = self._read_exact(4) if masked else b""
-            payload = self._read_exact(length)
-        except EOFError:
-            return False, OPCODE_CLOSE, b""
-        if masked:
-            payload = bytes(b ^ key[i % 4] for i, b in enumerate(payload))
-        return fin, opcode, payload
+        """Parse one complete frame; buffered bytes stay intact until it is whole."""
+        while True:
+            buf = self._buf
+            if len(buf) >= 2:
+                b0, b1 = buf[0], buf[1]
+                length = b1 & 0x7F
+                masked = bool(b1 & 0x80)
+                offset = 2
+                if length == 126:
+                    if len(buf) >= 4:
+                        length = struct.unpack("!H", buf[2:4])[0]
+                        offset = 4
+                    else:
+                        length = None
+                elif length == 127:
+                    if len(buf) >= 10:
+                        length = struct.unpack("!Q", buf[2:10])[0]
+                        offset = 10
+                    else:
+                        length = None
+                if length is not None:
+                    if length > MAX_FRAME_BYTES:
+                        raise VoiceBackendError("websocket frame exceeds size limit")
+                    key_len = 4 if masked else 0
+                    total = offset + key_len + length
+                    if len(buf) >= total:
+                        fin = bool(b0 & 0x80)
+                        opcode = b0 & 0x0F
+                        key = bytes(buf[offset:offset + key_len])
+                        payload = bytes(buf[offset + key_len:total])
+                        del buf[:total]
+                        if masked:
+                            payload = bytes(b ^ key[i % 4] for i, b in enumerate(payload))
+                        return fin, opcode, payload
+            try:
+                self._read_more()
+            except EOFError:
+                return False, OPCODE_CLOSE, b""
 
     def set_timeout(self, seconds: float) -> None:
         if self.sock is not None:
@@ -167,7 +181,6 @@ class _WebSocketClient:
 
     def recv_message(self) -> str | None:
         """Next complete text/binary message, ``None`` on close, or TimeoutError on idle."""
-        chunks: list[bytes] = []
         while True:
             try:
                 fin, opcode, payload = self._frame()
@@ -181,30 +194,36 @@ class _WebSocketClient:
             if opcode == OPCODE_PONG:
                 continue
             if opcode == OPCODE_CLOSE:
+                self._fragments = None
                 return None
             if opcode in (OPCODE_TEXT, OPCODE_BINARY):
-                chunks = [payload]
-            elif opcode == OPCODE_CONT and chunks:
-                chunks.append(payload)
+                self._fragments = [payload]
+            elif opcode == OPCODE_CONT and self._fragments:
+                self._fragments.append(payload)
             else:
                 raise VoiceBackendError("invalid websocket frame sequence")
-            if sum(len(c) for c in chunks) > MAX_FRAME_BYTES:
+            if sum(len(c) for c in self._fragments) > MAX_FRAME_BYTES:
+                self._fragments = None
                 raise VoiceBackendError("websocket message exceeds size limit")
             if fin:
-                return b"".join(chunks).decode("utf-8", "replace")
+                data = b"".join(self._fragments)
+                self._fragments = None
+                return data.decode("utf-8", "replace")
 
     def close(self) -> None:
-        sock, self.sock = self.sock, None
-        if sock is None:
-            return
-        try:
-            sock.sendall(encode_frame(b"", OPCODE_CLOSE))
-        except OSError:
-            pass
-        try:
-            sock.close()
-        except OSError:
-            pass
+        with self._send_lock:
+            sock, self.sock = self.sock, None
+            if sock is None:
+                return
+            self._fragments = None
+            try:
+                sock.sendall(encode_frame(b"", OPCODE_CLOSE))
+            except OSError:
+                pass
+            try:
+                sock.close()
+            except OSError:
+                pass
 
 
 class RealtimeWebSocketSession:
@@ -235,6 +254,7 @@ class RealtimeWebSocketSession:
         self._transcripts: dict[str, str] = {}
         self._active_response = ""
         self._cancelled: set[str] = set()
+        self._send_lock = threading.RLock()
 
     def _session_update(self) -> dict:
         audio_in: dict[str, Any] = {
@@ -255,35 +275,37 @@ class RealtimeWebSocketSession:
         return {"type": "session.update", "session": session}
 
     def _ensure_connected(self) -> None:
-        if self._closed:
-            raise VoiceBackendError("realtime session is closed")
-        if self._ws is not None:
-            return
-        if self._ws_factory is not None:
-            ws = self._ws_factory()
-        else:
-            ws = _WebSocketClient(
-                self.url, headers=self._headers, timeout=self.connect_timeout_s,
-                ssl_context=self._ssl_context)
-        try:
-            ws.connect()
-            ws.send_text(json.dumps(self._session_update()))
-        except VoiceBackendError:
-            ws.close()
-            raise
-        except Exception as exc:
-            ws.close()
-            raise VoiceBackendError(f"realtime websocket setup failed ({type(exc).__name__})") from exc
-        self._ws = ws
+        with self._send_lock:
+            if self._closed:
+                raise VoiceBackendError("realtime session is closed")
+            if self._ws is not None:
+                return
+            if self._ws_factory is not None:
+                ws = self._ws_factory()
+            else:
+                ws = _WebSocketClient(
+                    self.url, headers=self._headers, timeout=self.connect_timeout_s,
+                    ssl_context=self._ssl_context)
+            try:
+                ws.connect()
+                ws.send_text(json.dumps(self._session_update()))
+            except VoiceBackendError:
+                ws.close()
+                raise
+            except Exception as exc:
+                ws.close()
+                raise VoiceBackendError(f"realtime websocket setup failed ({type(exc).__name__})") from exc
+            self._ws = ws
 
     def _send_event(self, payload: dict) -> None:
-        self._ensure_connected()
-        try:
-            self._ws.send_text(json.dumps(payload))
-        except VoiceBackendError:
-            raise
-        except Exception as exc:
-            raise VoiceBackendError("realtime websocket send failed") from exc
+        with self._send_lock:
+            self._ensure_connected()
+            try:
+                self._ws.send_text(json.dumps(payload))
+            except VoiceBackendError:
+                raise
+            except Exception as exc:
+                raise VoiceBackendError("realtime websocket send failed") from exc
 
     def send_audio(self, frame: bytes) -> None:
         if not isinstance(frame, (bytes, bytearray)):
@@ -383,15 +405,18 @@ class RealtimeWebSocketSession:
                 if rid in self._cancelled or status == "cancelled":
                     self._cancelled.discard(rid)
                     yield {"type": "audio_stop", "turn": rid}
+                else:
+                    yield {"type": "response_done", "turn": rid, "status": status or "completed"}
             elif kind == "error":
                 yield {"type": "error"}
                 return
 
     def close(self) -> None:
-        self._closed = True
-        ws, self._ws = self._ws, None
-        if ws is not None:
-            ws.close()
+        with self._send_lock:
+            self._closed = True
+            ws, self._ws = self._ws, None
+            if ws is not None:
+                ws.close()
 
 
 def open_realtime_websocket(provider: RealtimeProvider | str | None = None, *,
