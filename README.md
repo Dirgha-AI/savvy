@@ -37,7 +37,7 @@ Perception produces a structured view of the screen. The planner proposes one st
 ```bash
 savvy doctor                      # check voices, executors and permissions
 savvy parse "open settings"       # turn an intent into a plan without acting
-savvy demo receipt                # offline demo of the receipt path
+savvy demo                        # offline demo: gate, receipts, replay
 savvy mcp                         # MCP server over stdio (dry-run default)
 ```
 

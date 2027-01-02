@@ -128,10 +128,12 @@ class DemoTests(unittest.TestCase):
 
     def test_unknown_command_and_help(self):
         out = io.StringIO()
-        with contextlib.redirect_stdout(out):
+        err = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             self.assertEqual(cli.main(["bogus"]), 2)
             self.assertEqual(cli.main(["--help"]), 0)
         self.assertIn("doctor", out.getvalue())
+        self.assertIn("unknown command: bogus", err.getvalue())
 
 
 if __name__ == "__main__":
