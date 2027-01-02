@@ -226,6 +226,14 @@ def main(argv: list[str] | None = None) -> int:
         from .grounding_eval import main as grounding_eval_main
 
         return grounding_eval_main(args[1:])
+    if args[0] == "conformance":
+        from .conformance import main as conformance_main
+
+        return conformance_main(args[1:])
+    if args[0] == "benchmark":
+        from .benchmark import main as benchmark_main
+
+        return benchmark_main(args[1:])
     if args[0] == "workflow":
         from .workflow_cli import main as workflow_main
 
@@ -272,8 +280,10 @@ def main(argv: list[str] | None = None) -> int:
         print("       savvy evaluate-pair --pair-id ID --base ANSWER --twin ANSWER [--json]")
         print("       savvy grounding-eval --dataset FILE [--threshold 0.55] [--json]")
         print("       savvy workflow validate|plan FILE [--json]")
+        print("       savvy conformance TASK_DIR [TASK_DIR ...]")
+        print("       savvy benchmark PACK [--baseline FILE] [--report FILE] [--receipts FILE]")
         return 0
-    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, voice, schedule, webhook, audit, clipboard, pool, record, osworld, run, models, parse, instabox, totp, preflight, live-gate, live-browser, live-ci, desktop-seat, evaluate-pair, grounding-eval)")
+    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, voice, schedule, webhook, audit, clipboard, pool, record, osworld, run, models, parse, instabox, totp, preflight, live-gate, live-browser, live-ci, desktop-seat, evaluate-pair, grounding-eval, conformance, benchmark)")
     return 2
 
 

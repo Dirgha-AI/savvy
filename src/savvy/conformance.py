@@ -231,6 +231,9 @@ def check(path, timeout_s: float = 300) -> TaskResult:
 def main(argv=None) -> int:
     """CLI: check one or more task dirs; exit code = nonconformant + error tasks."""
     args = list(sys.argv[1:] if argv is None else argv)
+    if args and args[0] in ("-h", "--help"):
+        print("usage: savvy conformance TASK_DIR [TASK_DIR ...]")
+        return 0
     if not args:
         print("usage: python -m savvy.conformance TASK_DIR [TASK_DIR ...]", file=sys.stderr)
         return 2
