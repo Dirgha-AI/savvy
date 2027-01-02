@@ -20,7 +20,7 @@ It is a library and an MCP server, not an app. Two cores implement the same cont
 - **Gates every step.** The policy check fails closed, and pointer targets are verified before the click or keystroke is dispatched.
 - **Keeps stopping cheap.** Emergency stop sits outside the approval wait, so stopping never queues behind a decision.
 - **Records each run.** A hash-chained receipt per run, and a replay compiled from the verified run.
-- **Serves six tools over MCP:** `savvy_observe`, `savvy_plan`, `savvy_act`, `savvy_decide`, `savvy_stop`, `savvy_replay`.
+- **Serves twelve tools over MCP.** Read and capture: `savvy_observe`, `savvy_read_screen`, `savvy_screenshot`, `savvy_plan`, `savvy_decide`, `savvy_replay`. Policy and approval: `savvy_policy_check`, `savvy_approval`, `savvy_stop` (always allowed). Gated execution: `savvy_click`, `savvy_type`, `savvy_act`; mutating calls need an action-hash-bound approval.
 - **Offloads heavy processing to InstaBox.** `savvy instabox` creates, runs commands on, pauses and deletes InstaBox cloud machines behind the same gate: dry-run by default, approval for writes, hash-only receipts. See [`docs/instabox.md`](docs/instabox.md).
 
 ## How it works
@@ -38,7 +38,66 @@ Perception produces a structured view of the screen. The planner proposes one st
 savvy doctor                      # check voices, executors and permissions
 savvy parse "open settings"       # turn an intent into a plan without acting
 savvy demo receipt                # offline demo of the receipt path
-savvy mcp                         # dry-run MCP server over stdio
+savvy mcp                         # MCP server over stdio (dry-run default)
+```
+
+## 60-second quickstart & live capture (`SAVVY_MODE=live`)
+
+```bash
+pip install dirgha-savvy          # Python 3.11+, stdlib-only core
+savvy doctor                      # checks voices, executors and permissions
+```
+
+One-command MCP over stdio, with no checkout needed:
+
+```bash
+uvx --from dirgha-savvy savvy mcp
+savvy-mcp                         # same server as a bare command
+```
+
+`SAVVY_MODE=dry-run` is the default: zero OS I/O and deterministic descriptors. `SAVVY_MODE=live` opts the Python server into real observation:
+
+- **Capture.** `savvy_screenshot` captures a lossless native PNG and returns it as an MCP `image` block (capped at 4 MiB by `SAVVY_MCP_MAX_INLINE_IMAGE_BYTES`).
+- **Screen read.** `savvy_read_screen` and `savvy_observe` read live AT-SPI/AX/UIA accessibility and OS screen capture, plus local `tesseract` OCR when installed.
+- **Signed receipts.** Every live call appends an Ed25519-signed `ReceiptLogV1` record (hashes and metadata only, never raw pixels) under `SAVVY_MCP_STATE_DIR` (default `~/.savvy/mcp-live`).
+- **Fail closed.** If no capture backend works, or a non-`screen` scope is requested, the call returns an MCP error with `capture_unavailable`; it never falls back to a dry-run stub.
+
+The gate stays in the server; a host prompt can only add to it. Host adapters: [`integrations/opencode/`](integrations/opencode/README.md) and [`integrations/hermes/`](integrations/hermes/README.md). Full tool list, live-mode details and host configs: [`docs/mcp-tools.md`](docs/mcp-tools.md).
+
+### Host config
+
+```json title="claude_desktop_config.json, or Cursor's ~/.cursor/mcp.json"
+{"mcpServers": {"savvy": {"command": "uvx", "args": ["--from", "dirgha-savvy", "savvy", "mcp"]}}}
+```
+
+```json title=".vscode/mcp.json"
+{"servers": {"savvy": {"type": "stdio", "command": "uvx", "args": ["--from", "dirgha-savvy", "savvy", "mcp"]}}}
+```
+
+Any other stdio host takes the same command and arguments.
+
+### Voice CLI
+
+```bash
+savvy voice doctor                # local STT/TTS readiness and install hints
+savvy voice selftest              # offline duplex + spoken-confirmation proof
+savvy voice transcribe in.wav     # batch transcription from a local STT adapter
+```
+
+Local voice runtimes (TinyASR, whisper.cpp, sherpa-onnx, faster-whisper) are optional; the core needs none of them. The interactive mic-to-speaker session is not wired yet.
+
+### TwinSight regression gate
+
+`savvy-twinsight` is the counterfactual UI evaluation package in [`packages/savvy-twinsight/`](packages/savvy-twinsight/README.md); its CI gate runs 37 synthetic checks and 28 live replay checks, plus a negative fixture that must exit 1. Score a pair with `savvy evaluate-pair`; details below.
+
+From source, with the Rust core:
+
+```bash
+git clone https://github.com/Dirgha-AI/savvy.git
+cd savvy
+pip install -e .
+cargo build --release --manifest-path rust/Cargo.toml
+./rust/target/release/savvy doctor
 ```
 
 ## Counterfactual evaluation (`savvy-twinsight`)
@@ -53,43 +112,6 @@ savvy evaluate-pair --dataset packages/savvy-twinsight/datasets/twinsight-v0.3 \
 
 The `twinsight` CLI is preserved (`twinsight gate`, `twinsight certify`, `twinsight verify-manifest`). See [`packages/savvy-twinsight/README.md`](packages/savvy-twinsight/README.md).
 
-## Install
-
-```bash
-pip install dirgha-savvy
-savvy doctor
-```
-
-### MCP server
-
-`uvx` runs the published package without a checkout:
-
-```bash
-uvx --from dirgha-savvy savvy mcp
-```
-
-`savvy-mcp` is the same server as a bare command (for hosts that take no subcommand). The gate stays in the server; a host prompt can only add to it. Point a host at the command:
-
-```json title="claude_desktop_config.json, or Cursor's ~/.cursor/mcp.json"
-{"mcpServers": {"savvy": {"command": "uvx", "args": ["--from", "dirgha-savvy", "savvy", "mcp"]}}}
-```
-
-```json title=".vscode/mcp.json"
-{"servers": {"savvy": {"type": "stdio", "command": "uvx", "args": ["--from", "dirgha-savvy", "savvy", "mcp"]}}}
-```
-
-Any other stdio host takes the same command and arguments; OpenCode and Hermes adapters are described in [`docs/mcp-tools.md`](docs/mcp-tools.md).
-
-From source, with the Rust core:
-
-```bash
-git clone https://github.com/Dirgha-AI/savvy.git
-cd savvy
-pip install -e .
-cargo build --release --manifest-path rust/Cargo.toml
-./rust/target/release/savvy doctor
-```
-
 ## Inside Dirgha
 
 Dirgha ships the module disabled. Enabling it is a command, not a config file edit discovered later:
@@ -99,11 +121,11 @@ dirgha savvy status
 dirgha savvy enable
 ```
 
-The gate classifies each of the six tools as read or execute, and the execute side needs approval. The flag is written atomically, and the default on a fresh install is off.
+The gate classifies all twelve tools as read, control or execute; only `savvy_click`, `savvy_type` and `savvy_act` need an action-hash-bound approval, and `savvy_stop` is always allowed. The flag is written atomically, and the default on a fresh install is off.
 
 ## Status and roadmap
 
-- **Developer alpha. Dry-run is the default.** Choose a live mode and wire an executor to enable clicks, typing or dispatch.
+- **Developer alpha. Dry-run is the default.** `SAVVY_MODE=live` enables real capture, screen reads and signed receipts; clicks, typing and dispatch still need an injected executor.
 - **Unfamiliar interfaces fail closed.** Element recognition on unfamiliar interfaces is being broadened; the gate refuses the step rather than guessing a target.
 - **The replay is a record.** A changed screen produces a different run, and the replay reports where it diverged.
 - **Local voice backends are optional.** Accuracy varies by language and microphone, and voice is not required.

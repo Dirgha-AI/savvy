@@ -35,7 +35,7 @@ pip install -e .
 The distribution is named `dirgha-savvy`; the import package and console script are both
 `savvy`. Optional extras: `dirgha-savvy[voice-local]`, `dirgha-savvy[voice-sherpa]`,
 `dirgha-savvy[voice-mic]`, `dirgha-savvy[voice-phonon]`, `dirgha-savvy[realtime]`,
-`dirgha-savvy[ui]`.
+`dirgha-savvy[ui]`, `dirgha-savvy[receipts-ed25519]`.
 
 To build the Rust CLI:
 
@@ -91,10 +91,22 @@ Running `python -m savvy.cli` with no subcommand prints the short environment su
 The Python CLI also serves MCP over stdio:
 
 ```bash
-savvy mcp
+savvy mcp        # or the bare `savvy-mcp` console script
 ```
 
-It exposes the same six dry-run tools and JSON-RPC replies as the Rust server.
+It exposes all twelve tools — read/capture (`savvy_observe`, `savvy_read_screen`,
+`savvy_screenshot`, `savvy_plan`, `savvy_decide`, `savvy_replay`), policy/approval
+(`savvy_policy_check`, `savvy_approval`, `savvy_stop`), and gated execution
+(`savvy_click`, `savvy_type`, `savvy_act`) — with the same JSON-RPC replies as the
+Rust server.
+
+`SAVVY_MODE` defaults to `dry-run`: no tool captures a screen or injects input. With
+`SAVVY_MODE=live`, `savvy_screenshot` captures a real PNG (returned as an MCP `image`
+block) and `savvy_read_screen` / `savvy_observe` read live AT-SPI/AX/UIA accessibility
+plus OS screen capture; both append Ed25519-signed `ReceiptLogV1` receipts and fail
+closed with `capture_unavailable` when no capture backend works. See
+[mcp-tools.md](mcp-tools.md) and the host adapters under `integrations/opencode/` and
+`integrations/hermes/`.
 
 Parse a command line or a native VLM reply without acting:
 
@@ -118,6 +130,18 @@ savvy run --instruction "Search for the quarterly report" \
 targets, appends a hash-chained receipt and keeps a bounded history; it never
 dispatches (pass `--base-url` to point it at a served OpenAI-compatible model).
 Exit code is 0 only when the run ends `done`.
+
+Voice readiness, an offline selftest and batch transcription:
+
+```bash
+savvy voice doctor [--json]
+savvy voice selftest [--json]
+savvy voice transcribe path/to/16k-mono.wav --stt auto
+```
+
+Local voice runtimes (TinyASR, whisper.cpp, sherpa-onnx, faster-whisper) are optional
+plugs; `selftest` needs no microphone, model or network. The interactive
+mic-to-speaker session is not wired yet. See [voice.md](voice.md).
 
 ## 4. Rust CLI
 
@@ -168,8 +192,10 @@ echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' | savvy mcp
 {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","capabilities":{"tools":{}},"serverInfo":{"name":"savvy","version":"..."}}}
 ```
 
-`savvy mcp` is a dry-run server: `tools/list` returns six tools and every `tools/call`
-executes nothing. See [architecture.md](architecture.md#mcp) for the tool list.
+Both cores' `savvy mcp` is a dry-run server: `tools/list` returns twelve tools and
+every `tools/call` executes nothing. (Live PNG capture and screen reads are wired in
+the Python `savvy mcp` / `savvy-mcp` server behind `SAVVY_MODE=live`.) See
+[mcp-tools.md](mcp-tools.md) for the tool list.
 
 ## 5. Library snippets
 
@@ -410,10 +436,10 @@ receipts and caveats, are in [benchmarks.md](benchmarks.md).
 
 | Area | Today | Plug or pending |
 |---|---|---|
-| Python core | Config, gate, grammar, session, receipts, privacy, memory, macros, skills, planner loop, actuator, verifier, MCP client | - |
+| Python core | Config, gate, grammar, session, receipts, privacy, memory, macros, skills, planner loop, actuator, verifier, MCP server/client, live PNG capture and screen read (`SAVVY_MODE=live`) | - |
 | Rust core | `doctor`, `parse`, `bench`, `replay`, `mcp`, `demo parse\|gate\|receipt\|replay` | - |
 | Drivers | UIA (Windows), AX (macOS), AT-SPI (Linux), browser DOM/CDP/extension, WDA (iOS), Android ADB, Windows screen capture | Real device executors are injected |
-| Voice | Registry, lazy local backends, TinyASR streaming STT, sherpa-onnx STT, voice loop with barge-in, duplex shell with spoken confirmation and WebSocket Realtime transport, realtime provider records, Windows mic capture, dictation sinks, code-dictation formatting/editing with a first-partial latency budget; `savvy voice doctor|selftest|transcribe` CLI | Interactive `savvy voice` mic-to-speaker session and wake-word shell wiring are pending |
+| Voice | Registry, lazy local backends, TinyASR streaming STT, sherpa-onnx STT, voice loop with barge-in, duplex shell with spoken confirmation and WebSocket Realtime transport, realtime provider records, Windows mic capture, dictation sinks, code-dictation formatting/editing with a first-partial latency budget; `savvy voice doctor|selftest|transcribe` CLI | Interactive `savvy voice` mic-to-speaker session and wake-word wiring are pending; local runtimes and microphone are optional |
 | UI / overlay | Render-only `shell/overlay.html`; stdlib loopback HUD `savvy.overlay` with approval prompt, highlight and receipted decisions (`docs/overlay.md`) | Native always-on-top window and OS-level capture exclusion pending |
 | Decider | `RulesDecider` offline; calibration and remote plug in-tree | Trained decider runtime, ONNX export pending |
 | Planner / grounder | Line planner loop and stdlib SSE transport; prompt and SFT helpers | Any `Transport`; model weights are external |
