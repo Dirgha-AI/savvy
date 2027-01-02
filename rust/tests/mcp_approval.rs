@@ -130,11 +130,12 @@ fn flag_grants_nothing() {
 }
 
 #[test]
-fn non_object_action_is_a_click() {
+fn non_object_action_is_invalid_params() {
     let mut session = session();
     let raw = reply(&mut session, "savvy_act", "\"action\":null");
-    assert!(raw.contains("kind=click"), "{raw}");
-    assert!(raw.contains("approval required"), "{raw}");
+    assert!(raw.contains("\"code\":-32602"), "{raw}");
+    assert!(raw.contains("action must be an object"), "{raw}");
+    assert!(!raw.contains("approval required"), "{raw}");
 }
 
 #[test]
