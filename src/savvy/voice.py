@@ -39,12 +39,16 @@ COSYVOICE = BackendInfo("QwenAudio/CosyVoice", "tts", "Apache-2.0", True, "multi
 FASTER_WHISPER = BackendInfo("SYSTRAN/faster-whisper", "stt", "MIT", True, "CTranslate2 streaming STT")
 WHISPER_CPP = BackendInfo("ggml-org/whisper.cpp", "stt", "MIT", True, "C/C++ on-device STT")
 SHERPA_ONNX = BackendInfo("k2-fsa/sherpa-onnx", "stt", "Apache-2.0", True, "offline STT+TTS+VAD")
+TINYASR = BackendInfo(
+    "TelegramMessenger/TinyASR", "stt", "Apache-2.0", True,
+    "INT4 Zipformer on-device ASR (75 languages, ~30-38 MiB packs) with native streaming, VAD and end-of-turn",
+)
 OPENWAKEWORD = BackendInfo("dscripka/openWakeWord", "wake", "Apache-2.0", True, "local wake-word detection")
 
 DEFAULT_TTS = PHONON_31M_EN
 REGISTRY: dict[str, BackendInfo] = {
     b.backend_id: b
-    for b in (PHONON_31M_EN, PHONON_40M_NC, PIPER, COSYVOICE, FASTER_WHISPER, WHISPER_CPP, SHERPA_ONNX, OPENWAKEWORD)
+    for b in (PHONON_31M_EN, PHONON_40M_NC, PIPER, COSYVOICE, FASTER_WHISPER, WHISPER_CPP, SHERPA_ONNX, TINYASR, OPENWAKEWORD)
 }
 
 
