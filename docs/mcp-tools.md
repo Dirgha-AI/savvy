@@ -80,3 +80,21 @@ to opt into real observation:
   returns a dry-run stub — it returns an MCP tool error (`isError: true`) with
   `{"code":"capture_unavailable", ...}` and emits a signed `*_failed` receipt.
   `SAVVY_MODE=disabled` or an unknown value also fails closed.
+
+## Gated live actuation (`SAVVY_MODE=live`)
+
+With `SAVVY_MODE=live`, an approved `savvy_click`, `savvy_type`, or `savvy_act`
+(only after `classify(action)` allows it and the single-use ticket bound to the
+`action_hash` is consumed) drives a real OS input adapter via
+`savvy.os_input.create_os_adapter` (`xdotool`/`ydotool` on Linux, UI
+Automation/CGEvent on Windows/macOS). Pointer targets resolve from numeric
+`x`/`y` args, an `x,y` / `(x, y)` target string, or the live a11y tree's
+matching element center (`resolved_via: "a11y"`). Unsupported kinds,
+unresolvable targets, and unavailable backends fail closed (`isError: true`,
+`code` in `executor_unavailable` / `target_not_found` / `action_unsupported` /
+`actuation_failed`). Every attempt appends an Ed25519-signed `ReceiptLogV1`
+record (`mcp.act` or `mcp.act_failed`) with `action_hash`, `approval_id`,
+`action_kind`, backend, `point`, and `post_capture_sha256` when a post-action
+capture succeeds; typed text is represented only by `text_len` and
+`text_sha256`, never raw. Dry-run remains the byte-identical default when
+`SAVVY_MODE` is unset or `dry-run`.
