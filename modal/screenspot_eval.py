@@ -69,10 +69,12 @@ def _find_bbox(row: dict):
     return None
 
 
-def _inside(point, bbox, mode: str, width: int = 0, height: int = 0) -> bool:
+def _inside(point, bbox, mode: str, width: int = 0, height: int = 0,
+            normalized: bool = True) -> bool:
     px, py = point
     x, y, a, b = bbox[:4]
-    if max(abs(x), abs(y), abs(a), abs(b)) <= 1.0 and width and height:
+    # Default remains backward-compatible; Pro always supplies pixels, even <1.
+    if normalized and min(x, y, a, b) >= 0 and max(abs(x), abs(y), abs(a), abs(b)) <= 1.0 and width and height:
         x, a = x * width, a * width
         y, b = y * height, b * height
     if mode == "xywh":
@@ -210,15 +212,16 @@ def _score(model_id: str, samples: list[dict], max_pixels: int, gpu_name: str, k
         strict_pt = pts[0] if pts else None
         ok_xywh = ok_xyxy = None
         if strict_pt and bbox:
-            ok_xywh = _inside(strict_pt, bbox, "xywh", img.width, img.height)
-            ok_xyxy = _inside(strict_pt, bbox, "xyxy", img.width, img.height)
+            ok_xywh = _inside(strict_pt, bbox, "xywh", img.width, img.height, normalized=not kind.endswith("-pro"))
+            ok_xyxy = _inside(strict_pt, bbox, "xyxy", img.width, img.height, normalized=not kind.endswith("-pro"))
             correct_xywh += int(ok_xywh)
             correct_xyxy += int(ok_xyxy)
-        lenient_ok = any(_inside(p, bbox, box_mode, img.width, img.height) for p in pts) if bbox else False
+        lenient_ok = any(_inside(p, bbox, box_mode, img.width, img.height, normalized=not kind.endswith("-pro")) for p in pts) if bbox else False
         rows.append({"i": i, "instruction": instr, "bbox": bbox, "point": strict_pt,
+                     "image_size_px": [img.width, img.height],
                      "lenient_ok": lenient_ok, "group": sample.get("group", "?"),
                      "ok_xywh": ok_xywh, "ok_xyxy": ok_xyxy,
-                     "raw": raw[:200] if prompt_mode == "generic" else raw[:600]})
+                     "raw": raw})
         if (i + 1) % 50 == 0:
             print(f"{i + 1}/{len(samples)} correct_xywh={correct_xywh} parse_fail={parse_fail}", flush=True)
 
@@ -240,13 +243,34 @@ def _score(model_id: str, samples: list[dict], max_pixels: int, gpu_name: str, k
         "gpu_hours_wall": round(gpu_hours, 4), "max_pixels": max_pixels,
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "prompt_mode": prompt_mode,
+        # Row-level files are offline-rescoring inputs, not aggregate-only receipts.
+        "bbox_mode": box_mode, "bbox_normalized": not kind.endswith("-pro"),
+        "image_size_policy": "original-rgb-pixels",
+        "expected_samples": n,
+        "offline_protocol": (
+            "qwen3-native"
+            if prompt_mode == "native" and "qwen3" in model_id.lower()
+            else "generic" if prompt_mode == "generic"
+            else "native-unspecified"
+        ),
     }
     if adapter:  # absent on the no-adapter path, which stays byte-identical
         receipt["adapter"] = adapter
     name = _result_name(model_id, kind, n, max_pixels, adapter, prompt_mode)
     receipt["result_file"] = name
     with open(f"/results/{name}", "w", encoding="utf-8") as fh:
-        json.dump({"receipt": receipt, "rows": rows}, fh, indent=1)
+        json.dump({
+            "schema": (
+                "savvy.screenspot-pro-predictions/v1" if kind.endswith("-pro")
+                else "savvy.screenspot-predictions/v1"
+            ),
+            "protocol": receipt["offline_protocol"],
+            "bbox_mode": box_mode,
+            "bbox_normalized": not kind.endswith("-pro"),
+            "expected_samples": n,
+            "receipt": receipt,
+            "rows": rows,
+        }, fh, indent=1)
     results.commit()
     print(json.dumps(receipt, indent=2), flush=True)
     return receipt
