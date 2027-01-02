@@ -1,0 +1,5 @@
+# Savvy adapter for Hermes — append to ~/.hermes/config.yaml
+mcp_servers:
+  savvy:
+    command: savvy
+    args: ["mcp"]

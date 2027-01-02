@@ -1,0 +1,15 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "savvy": {
+      "type": "local",
+      "command": ["savvy", "mcp"],
+      "timeout": 120000
+    }
+  },
+  "permission": {
+    "savvy_savvy_click": "ask",
+    "savvy_savvy_type": "ask",
+    "savvy_savvy_act": "ask"
+  }
+}
