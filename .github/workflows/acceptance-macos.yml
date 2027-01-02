@@ -43,6 +43,8 @@ on:
       - 'tests/fixtures/a11y_observer_acceptance.py'
       - 'src/savvy/live_gate.py'
       - 'tests/test_live_gate.py'
+      - 'scripts/live_preflight.py'
+      - 'tests/test_live_preflight.py'
       - '.github/workflows/acceptance-macos.yml'
 
 permissions:
@@ -75,6 +77,8 @@ jobs:
           python3 scripts/live_desktop_tests.py --out "$RUNNER_TEMP/gate-out/live-tests"
       # No actions/setup-python here on purpose: the runner's system python3
       # is enough for the smoke script and the embedded verifier.
+      - name: Preflight (fail if a required binary or display is missing)
+        run: python3 scripts/live_preflight.py --platform macos
       - name: Live acceptance gate (AX perception + real input, receipted)
         env:
           PYTHONPATH: src
