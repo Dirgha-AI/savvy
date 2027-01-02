@@ -99,6 +99,40 @@ class BundleTests(unittest.TestCase):
                 self.assertTrue(any("no live gate check" in e for e in entry["errors"]),
                                 entry["errors"])
 
+    def test_all_skip_report_fails_closed_never_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_all_platforms(
+                Path(tmp) / "collected",
+                checks=[("preflight", "skip"), ("perceive_screen", "skip"),
+                        ("receipts", "pass")])
+            bundle = live_ci.verify_directory(root)
+            self.assertFalse(bundle["passed"])
+            self.assertEqual(bundle["status"], "fail")
+            for entry in bundle["platforms"]:
+                self.assertEqual(entry["status"], "fail")
+                self.assertEqual(entry["counts"], {"pass": 1, "fail": 0, "skip": 2})
+                self.assertTrue(any("no live gate check passed" in e
+                                    for e in entry["errors"]), entry["errors"])
+
+    def test_zero_test_report_fails_closed_never_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "collected"
+            for platform in ("linux", "macos", "windows"):
+                directory = root / f"live-ci-{platform}"
+                directory.mkdir(parents=True)
+                report = {"platform": platform, "passed": True, "receipts": "",
+                          "checks": []}
+                (directory / "report.json").write_text(json.dumps(report) + "\n",
+                                                       encoding="utf-8")
+            bundle = live_ci.verify_directory(root)
+            self.assertFalse(bundle["passed"])
+            self.assertEqual(bundle["status"], "fail")
+            for entry in bundle["platforms"]:
+                self.assertEqual(entry["status"], "fail")
+                self.assertEqual(entry["checks"], [])
+                self.assertTrue(any("no checks" in e for e in entry["errors"]),
+                                entry["errors"])
+
     def test_failed_platform_bundle_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = write_all_platforms(Path(tmp) / "collected")
@@ -229,6 +263,17 @@ class CliTests(unittest.TestCase):
             self.assertEqual((code, json.loads(out)["passed"]), (1, False))
             self.assertEqual(run_cli(["report", "--dir", str(root),
                                       "--run-url", "http://x"])[0], 2)
+
+    def test_aggregate_missing_one_platform_exits_non_zero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            partial = write_all_platforms(Path(tmp) / "partial",
+                                          platforms=("linux", "macos"))
+            code, out = run_cli(["report", "--dir", str(partial), "--json"])
+            self.assertEqual(code, 1)
+            bundle = json.loads(out)
+            self.assertFalse(bundle["passed"])
+            self.assertEqual(bundle["missing"], ["windows"])
+            self.assertEqual(by_platform(bundle)["windows"]["status"], "fail")
 
     def test_bad_arguments_fail_closed_and_cli_registration(self):
         with tempfile.TemporaryDirectory() as tmp:
