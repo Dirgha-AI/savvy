@@ -131,10 +131,20 @@ class ToolCallTests(unittest.TestCase):
         self.assertIn("approval required", r)
         self.assertIn("caller-supplied approved flag grants nothing", r)
 
-    def test_act_non_object_action_uses_defaults(self):
-        # Rust: a non-object action yields empty members -> kind "click".
-        r = dispatch(call("savvy_act", '"action":null'), "7")
-        self.assertIn("dry-run act: kind=click", r)
+    def test_act_non_object_action_is_invalid_argument(self):
+        for arguments, message in (
+            ('"action":null', "action must be an object"),
+            ('"action":"rm -rf /tmp/xyz"', "action must be an object"),
+            ('"action":{}', "action kind must be a non-empty string"),
+            ('"action":{"kind":5}', "action kind must be a non-empty string"),
+            ('"action":{"kind":"click","target":7}', "action target must be a string"),
+        ):
+            with self.subTest(arguments=arguments):
+                r = dispatch(call("savvy_act", arguments), "7")
+                self.assertIn('"code":-32602', r)
+                self.assertIn(message, r)
+                self.assertNotIn("dry-run act", r)
+                self.assertNotIn("approval required", r)
 
     def test_decide_includes_rules_judgment(self):
         r = dispatch(
@@ -605,6 +615,46 @@ class AdapterSurfaceTests(unittest.TestCase):
     def test_policy_check_requires_action(self):
         r = dispatch(call("savvy_policy_check", ""), "1")
         self.assertIn("action required", r)
+
+    def test_policy_check_rejects_malformed_action_instead_of_allow(self):
+        # A string action used to coerce to an empty click and return Allow
+        # with the hash of that empty click, not of the caller's command.
+        for arguments in ('"action":"rm -rf /tmp/xyz"', '"action":{}',
+                          '"action":{"text":"rm -rf /tmp/xyz"}'):
+            with self.subTest(arguments=arguments):
+                r = dispatch(call("savvy_policy_check", arguments), "1")
+                self.assertIn('"code":-32602', r)
+                self.assertNotIn('"decision":"Allow"', r)
+                self.assertNotIn("action_hash", r)
+
+    def test_tools_list_declares_action_kind_required(self):
+        tools = {tool["name"]: tool for tool in json.loads(
+            handle_request('{"jsonrpc":"2.0","id":1,"method":"tools/list"}')
+        )["result"]["tools"]}
+        for name in ("savvy_act", "savvy_approval", "savvy_policy_check"):
+            schema = tools[name]["inputSchema"]["properties"]["action"]
+            self.assertEqual(schema.get("required"), ["kind"], name)
+            self.assertEqual(schema["properties"]["kind"]["type"], "string", name)
+
+    def test_notifications_get_no_reply_line(self):
+        r = handle_request('{"jsonrpc":"2.0","method":"notifications/initialized"}')
+        self.assertIsNone(r)
+        r = handle_request('{"jsonrpc":"2.0","method":"notifications/cancelled","params":{}}')
+        self.assertIsNone(r)
+
+    def test_notification_does_not_silence_requests(self):
+        out = io.StringIO()
+        serve_stdio(
+            io.BytesIO(
+                b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n'
+                b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n'
+            ),
+            out,
+            mcp_server.McpSession(),
+        )
+        lines = out.getvalue().splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertIn('"id":1', lines[0])
 
 
 if __name__ == "__main__":
