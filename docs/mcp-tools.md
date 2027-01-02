@@ -75,8 +75,21 @@ to opt into real observation:
   screen capture (plus local `tesseract` OCR when installed), emits an
   Ed25519-signed receipt (`mcp.read_screen` / `mcp.observe`), and returns the
   structured observation JSON.
-- **Fail-closed guarantees:** in `SAVVY_MODE=live`, if no display/capture
-  backend works or a non-`screen` scope is requested, the server **never**
+- **`scope="browser"` (live Chromium CDP):** set `SAVVY_CDP_URL` to an
+  already-running DevTools endpoint such as `http://127.0.0.1:9222`. Endpoints
+  must be loopback by default (`SAVVY_CDP_ALLOW_REMOTE=1` allows a remote
+  host; URLs with credentials are rejected). `savvy_screenshot(scope="browser")`
+  captures a real PNG via `Page.captureScreenshot`, writes it under
+  `<SAVVY_MCP_STATE_DIR>/artifacts/`, appends a signed `mcp.capture` receipt
+  (`page_url_sha256`, `page_title`, hashes — no pixels or secrets) and returns
+  text metadata plus an MCP `image` block. `savvy_read_screen` and
+  `savvy_observe` with `scope="browser"` return live title, URL, and an
+  interactive DOM/accessibility summary (links, buttons, inputs with bounding
+  boxes) plus a signed `mcp.read_screen` / `mcp.observe` receipt (counts and
+  hashes only). An unset, closed, or non-loopback endpoint fails closed with
+  `capture_unavailable` and a signed `*_failed` receipt.
+- **Fail-closed guarantees:** in `SAVVY_MODE=live`, if no display/capture/CDP
+  backend works or an unsupported scope is requested, the server **never**
   returns a dry-run stub — it returns an MCP tool error (`isError: true`) with
   `{"code":"capture_unavailable", ...}` and emits a signed `*_failed` receipt.
   `SAVVY_MODE=disabled` or an unknown value also fails closed.
