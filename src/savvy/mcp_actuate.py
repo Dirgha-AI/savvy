@@ -1,12 +1,8 @@
 """Gated live OS actuation for the Python stdio MCP server (``SAVVY_MODE=live``).
-
-Kinds follow the gate's canonical write spellings: ``click``/``tap``,
-``double`` (aliases ``double_click``), ``right_click``, ``type``, ``key``/
-``press`` (alias ``hotkey``), ``scroll``. Bare ``move`` is gate-classified READ
-and ``double_click``/``hotkey`` fail closed at the gate, so MCP callers reach
-live actuation only through ``click``, ``tap``, ``double``, ``right_click``,
-``type``, ``key``/``press`` and ``scroll``.
-
+Supported kinds are exactly the gate's canonical write verbs: ``click``, ``tap``,
+``double``, ``right_click``, ``type``, ``key``, ``press`` and ``scroll``. Bare
+``move`` is gate-classified READ; unknown kinds such as ``double_click`` and
+``hotkey`` fail closed at the gate, so neither reaches actuation.
 Reached only after ``classify(action)`` allowed the action and a single-use
 approval ticket bound to the canonical action hash was consumed. Fail-closed:
 an unusable backend, an unresolvable target or an unsupported kind returns an
@@ -15,12 +11,10 @@ MCP tool error (``isError=True``) and appends an Ed25519-signed
 typed text never enters a receipt (only ``text_len`` and ``text_sha256``).
 """
 from __future__ import annotations
-
 import hashlib
 import math
 import os
 from typing import Any, Mapping
-
 from . import os_input
 from .a11y_live import LiveA11y, platform_name
 from .gate import Action
@@ -28,9 +22,8 @@ from .mcp_live import (
     MODE_ENV, LiveCaptureError, LiveToolReply, _append_signed_receipt, _compact,
     capture_live_png_bytes, default_state_dir, resolve_mcp_mode,
 )
-
-POINTER_KINDS = ("click", "tap", "double", "double_click", "right_click", "move")
-KEY_KINDS = ("key", "press", "hotkey")
+POINTER_KINDS = ("click", "tap", "double", "right_click")
+KEY_KINDS = ("key", "press")
 SUPPORTED_KINDS = POINTER_KINDS + ("type",) + KEY_KINDS + ("scroll",)
 A11Y_TIMEOUT_S = 5.0
 POST_CAPTURE_TIMEOUT_S = 5.0
@@ -39,7 +32,6 @@ _BUTTONS = ("left", "middle", "right")
 
 class _ActuationError(RuntimeError):
     """Typed fail-closed refusal raised before any input is injected."""
-
     def __init__(self, message: str, *, code: str) -> None:
         super().__init__(message)
         self.code = code
@@ -175,12 +167,10 @@ def execute_live_action(label: str, action: Action, args: Mapping[str, Any],
     """Drive a real OS input adapter for one gate-approved, ticket-bound action."""
     root = default_state_dir(state_dir, env=env)
     kind = action.kind
-
     def fail(code: str, error: str, extra: Mapping[str, Any] | None = None) -> LiveToolReply:
         return _fail(root, label=label, approval_id=approval_id,
                      action_hash=action_hash, action_kind=kind,
                      code=code, error=error, extra=extra)
-
     if kind not in SUPPORTED_KINDS:
         return fail("action_unsupported", f"live actuation does not support kind {kind!r}")
     platform = platform_name()
@@ -198,14 +188,12 @@ def execute_live_action(label: str, action: Action, args: Mapping[str, Any],
         if kind in POINTER_KINDS or (kind == "type" and action.target.strip()):
             px, py, resolved_via = resolve_point(action, args, env)
             point = (px, py)
-        if kind == "move":
-            adapter.move(point[0], point[1])
-        elif kind in POINTER_KINDS:
-            if kind in ("double", "double_click"):
+        if kind in POINTER_KINDS:
+            if kind == "double":
                 adapter.click(point[0], point[1], button="left")
                 adapter.click(point[0], point[1], button="left")
             else:
-                button = args.get("button") if kind in ("click", "tap") else None
+                button = args.get("button") if kind == "click" else None
                 if kind == "right_click":
                     button = "right"
                 elif button not in _BUTTONS:
