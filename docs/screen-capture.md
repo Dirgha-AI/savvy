@@ -154,3 +154,14 @@ platform; no display needed). Named-display, virtual-desktop, negative-origin
 and stale-topology cases do not claim live Windows validation on another OS.
 No real screenshot runs on this host, and the separate platform acceptance
 gates remain the live OS evidence.
+
+## Task screenshot capture (`savvy task screenshots --capture`)
+
+`savvy task screenshots --capture` remains dry-run by default and fails closed
+with `screenshot_unsupported`. Pass `--live` (or set `SAVVY_MODE=live` /
+`SAVVY_LIVE=1`) to capture a real native PNG into `<state-dir>/artifacts/`,
+record its SHA-256 and size in the task's hash-chained receipt log, and return
+`artifact_path`, `artifact_sha256`, `artifact_size`, and `receipt_hash`.
+Embedding hosts (such as Dirgha Desktop's `app_server/savvy.py`) can read real
+PNG bytes from `artifact_path` or pass `--include-base64` to receive inline
+`data_base64` in the JSON reply while keeping the receipt log hash-only.

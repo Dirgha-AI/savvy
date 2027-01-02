@@ -403,6 +403,7 @@ class ActuatorTaskAdapter:
         approval_authority: ApprovalAuthority | None = None,
         approvals: Callable[[str], tuple[Action, Approval] | None] | None = None,
         journal: JournaledDispatch | None = None,
+        live_capture: bool = False,
     ) -> None:
         if not isinstance(actuator, Actuator):
             raise TypeError("actuator must be an Actuator")
@@ -412,6 +413,7 @@ class ActuatorTaskAdapter:
         self.approval_authority = approval_authority
         self.approvals = approvals
         self.journal = journal
+        self.live_capture = bool(live_capture)
 
     def execute(self, action: Action, context: "TaskContext", *,
                 approved: bool = False,
@@ -659,23 +661,35 @@ class ActuatorTaskAdapter:
         return result
 
     def capture(self, context: "TaskContext") -> bytes:
-        raise ScreenshotUnsupported(
-            "screenshot_unsupported: ActuatorTaskAdapter cannot capture the screen; "
-            "inject an adapter with capture()"
-        )
+        if not self.live_capture:
+            raise ScreenshotUnsupported(
+                "screenshot_unsupported: ActuatorTaskAdapter cannot capture the screen; "
+                "pass --live or set SAVVY_MODE=live, or inject an adapter with capture()"
+            )
+        from .mcp_live import LiveCaptureError, capture_live_png_bytes
+
+        try:
+            png_bytes, _meta = capture_live_png_bytes()
+        except LiveCaptureError as exc:
+            raise ScreenshotUnsupported(f"capture_unavailable: {exc}") from None
+        return png_bytes
 
 
-def build_task_adapter(kind: str, receipts: ReceiptLog) -> ActuatorTaskAdapter:
+def build_task_adapter(kind: str, receipts: ReceiptLog, *,
+                       live_capture: bool = False) -> ActuatorTaskAdapter:
     """Build the named task adapter: ``dry-run`` (default) or live ``actuator``.
 
     ``actuator`` selects the live ladder. Core injects no ``DeviceExecutor``,
     so approved writes fail closed with ``executor_unavailable`` instead of
     silently planning; an embedding product injects an executor itself.
+    ``live_capture=True`` opts into real OS PNG capture via ``savvy.drivers.screen``.
     """
     if kind not in ("dry-run", "actuator"):
         raise ValueError(f"unknown task adapter {kind!r}")
     mode = ActuationMode.DRY_RUN if kind == "dry-run" else ActuationMode.DRIVE
-    return ActuatorTaskAdapter(Actuator(receipts, mode=mode), receipts=receipts)
+    return ActuatorTaskAdapter(
+        Actuator(receipts, mode=mode), receipts=receipts, live_capture=live_capture
+    )
 
 
 @dataclass
@@ -823,6 +837,7 @@ class TaskService:
         recover_on_start: bool = True,
         max_events_per_task: int = DEFAULT_MAX_EVENTS_PER_TASK,
         max_terminal_tasks: int = DEFAULT_MAX_TERMINAL_TASKS,
+        live_capture: bool = False,
     ) -> None:
         self.state_dir = Path(state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
@@ -853,7 +868,9 @@ class TaskService:
         self.receipts = receipts if receipts is not None else ReceiptLog(self.receipts_path)
         self.artifacts = ArtifactStore(self.artifacts_dir)
         if adapter is None:
-            adapter = build_task_adapter(adapter_kind, self.receipts)
+            adapter = build_task_adapter(
+                adapter_kind, self.receipts, live_capture=live_capture
+            )
         elif isinstance(adapter, ActuatorTaskAdapter) and adapter.receipts is None:
             # The service owns the receipt chain; an injected actuator adapter
             # must write its per-action receipt into the same chain.
