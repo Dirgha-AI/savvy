@@ -22,17 +22,18 @@ process. Configure with `SAVVY_WHISPER_CPP_BIN` and `SAVVY_WHISPER_CPP_MODEL`
 `voice_duplex.DuplexShell` drives any `voice_realtime.DuplexSession`:
 
 - `feed(frame)` sends a bounded audio frame; `say(text)` sends a text turn.
-- `pump()` consumes the session's event iterator (bounded by `max_events`).
-  `partial` transcripts are collected (bounded by `max_partials`) and start a
-  barge-in when they begin with a barge word (`stop`, `cancel`) while audio is
-  playing; `audio` events are played through an injected `speak` callable
-  (counted as planned when absent); `final` transcripts pass through an
-  injected `interpret` callable into a gate-classified `Action` — `BLOCK` stops,
+- `pump()` consumes the session's event iterator (bounded by `max_events` per
+  call, so repeated pumps keep working on a long-lived session). `partial`
+  transcripts are collected (bounded by `max_partials`) and start a barge-in
+  when they begin with a barge word (`stop`, `cancel`) while audio is playing;
+  `audio` events are played through an injected `speak` callable (counted as
+  planned when absent); `final` transcripts pass through an injected
+  `interpret` callable into a gate-classified `Action` — `BLOCK` stops,
   `CONFIRM` needs an approval, no dispatcher plans — and `error` stops.
 - `barge_in()` calls the injected `stop_speaking` hook, counts the interruption
   and drops the remaining audio events of the interrupted turn (`dropped_audio`)
   until the next `final` transcript; playback state persists across `pump()`
-  calls.
+  calls and ends on a completed `response_done` (or `audio_stop`) event.
 - `run_duplex(provider, transport_factory, env=...)` opens the session through
   `voice_realtime.open_session` (refusing an unready cloud provider before the
   factory is called), pumps it and always closes it.

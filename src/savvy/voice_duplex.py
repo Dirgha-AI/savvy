@@ -3,7 +3,8 @@
 ``DuplexShell`` drives any :class:`savvy.voice_realtime.DuplexSession`:
 
 * ``feed(frame)`` sends a bounded audio frame; ``say(text)`` sends text.
-* ``pump()`` consumes the session's event iterator (bounded by ``max_events``):
+* ``pump()`` consumes the session's event iterator (bounded by ``max_events``
+  per call, so repeated pumps keep working on a long-lived session):
   ``partial`` and ``final`` transcripts trigger barge-in on a whole-word barge
   phrase while audio is playing; ``audio`` events are played through an
   injected ``speak`` callable (counted as planned when absent) and audio that
@@ -150,9 +151,12 @@ class DuplexShell:
     def pump(self) -> dict:
         """Consume the session's events until it closes or a bound/block trips."""
         status = "ok"
+        seen = 0
+        pumped_audio = 0
         for event in self.session.events():
+            seen += 1
             self.events += 1
-            if self.events > self.max_events:
+            if seen > self.max_events:
                 status = "budget_exceeded"
                 break
             if not isinstance(event, Mapping):
@@ -199,7 +203,7 @@ class DuplexShell:
                 if not isinstance(data, (bytes, bytearray)):
                     status = "error"
                     break
-                if self.audio_bytes + len(data) > MAX_AUDIO_BYTES:
+                if pumped_audio + len(data) > MAX_AUDIO_BYTES:
                     status = "budget_exceeded"
                     break
                 if (self._interrupted and self._interrupted_turn is not None
@@ -208,11 +212,13 @@ class DuplexShell:
                     self._receipt("audio_dropped", nbytes=len(data))
                     continue
                 self.audio_bytes += len(data)
+                pumped_audio += len(data)
                 self._speaking = True
                 if self.speak is not None:
                     self.speak(bytes(data))
                 self._receipt("audio_out", nbytes=len(data))
             elif kind in _TURN_ACK_EVENTS:
+                self._speaking = False
                 self._interrupted = False
                 self._interrupted_turn = None
                 self._receipt("turn_ack")

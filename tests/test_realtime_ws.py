@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from savvy.browser_cdp import OPCODE_TEXT, accept_key, decode_frame, encode_frame  # noqa: E402
+from savvy.browser_cdp import OPCODE_CONT, OPCODE_TEXT, accept_key, decode_frame, encode_frame  # noqa: E402
 from savvy.gate import Action  # noqa: E402
 from savvy.voice_backends import VoiceBackendError  # noqa: E402
 from savvy.voice_duplex import DuplexShell, run_duplex  # noqa: E402
@@ -151,6 +151,57 @@ class FakeWS:
 
     def close(self):
         self.closed = True
+
+
+class RawWsServer:
+    """Loopback WebSocket server that lets a test write arbitrary frame bytes."""
+
+    def __init__(self):
+        self.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.listener.bind(("127.0.0.1", 0))
+        self.listener.listen(1)
+        self.url = f"ws://127.0.0.1:{self.listener.getsockname()[1]}/v1/realtime"
+        self.conn = None
+        self.accepted = threading.Event()
+        self.thread = threading.Thread(target=self._accept, daemon=True)
+        self.thread.start()
+
+    def _accept(self):
+        try:
+            conn, _ = self.listener.accept()
+            self.conn = conn
+            conn.settimeout(5.0)
+            head = b""
+            while b"\r\n\r\n" not in head:
+                chunk = conn.recv(4096)
+                if not chunk:
+                    return
+                head += chunk
+            key = ""
+            for line in head.decode("latin-1").split("\r\n"):
+                if line.lower().startswith("sec-websocket-key:"):
+                    key = line.split(":", 1)[1].strip()
+            conn.sendall((f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+                          f"Connection: Upgrade\r\nSec-WebSocket-Accept: {accept_key(key)}\r\n\r\n").encode())
+            self.accepted.set()
+        except OSError:
+            pass
+
+    def send(self, data):
+        self.conn.sendall(data)
+
+    def close(self):
+        if self.conn is not None:
+            try:
+                self.conn.close()
+            except OSError:
+                pass
+        try:
+            self.listener.close()
+        except OSError:
+            pass
+        self.thread.join(timeout=2.0)
 
 
 class RealtimeTransportTests(unittest.TestCase):
@@ -322,6 +373,93 @@ class RealtimeTransportTests(unittest.TestCase):
         out = run_duplex("hf-s2s", lambda _p: fake)
         self.assertEqual(out["status"], "ok")
         self.assertTrue(fake.closed)
+
+    def test_idle_timeout_mid_frame_keeps_the_stream_in_sync(self):
+        server = RawWsServer()
+        self.addCleanup(server.close)
+        session = open_realtime_websocket("hf-s2s", url=server.url, idle_timeout_s=0.3)
+        self.addCleanup(session.close)
+        session.send_audio(b"x")
+        self.assertTrue(server.accepted.wait(2.0))
+        frame = encode_frame(json.dumps({
+            "type": "conversation.item.input_audio_transcription.completed",
+            "item_id": "u1", "transcript": "after timeout"}), OPCODE_TEXT, mask=False)
+        server.send(frame[:5])
+        self.assertEqual(list(session.events()), [])
+        server.send(frame[5:])
+        self.assertEqual(list(session.events()), [{"type": "final", "text": "after timeout"}])
+
+    def test_idle_timeout_between_fragments_keeps_the_message(self):
+        server = RawWsServer()
+        self.addCleanup(server.close)
+        session = open_realtime_websocket("hf-s2s", url=server.url, idle_timeout_s=0.3)
+        self.addCleanup(session.close)
+        session.send_audio(b"x")
+        self.assertTrue(server.accepted.wait(2.0))
+        payload = json.dumps({
+            "type": "conversation.item.input_audio_transcription.completed",
+            "item_id": "u1", "transcript": "fragments survive"}).encode()
+        server.send(encode_frame(payload[:10], OPCODE_TEXT, fin=False, mask=False))
+        self.assertEqual(list(session.events()), [])
+        server.send(encode_frame(payload[10:], OPCODE_CONT, fin=True, mask=False))
+        self.assertEqual(list(session.events()), [{"type": "final", "text": "fragments survive"}])
+
+    def test_concurrent_first_sends_open_a_single_connection(self):
+        created = []
+
+        class SlowWS(FakeWS):
+            def connect(self):
+                created.append(self)
+                time.sleep(0.05)
+
+        session = RealtimeWebSocketSession("ws://127.0.0.1:9/v1/realtime",
+                                           ws_factory=lambda: SlowWS([]))
+        self.addCleanup(session.close)
+        barrier = threading.Barrier(8)
+        errors = []
+
+        def worker():
+            try:
+                barrier.wait()
+                session.send_audio(b"x")
+            except Exception as exc:  # noqa: BLE001
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(errors, [])
+        self.assertEqual(len(created), 1)
+        self.assertEqual([m["type"] for m in created[0].sent],
+                         ["session.update"] + ["input_audio_buffer.append"] * 8)
+
+    def test_completed_response_done_is_emitted_and_clears_playback(self):
+        events = [
+            {"type": "response.created", "response": {"id": "r1"}},
+            {"type": "response.output_audio.delta", "response_id": "r1",
+             "delta": base64.b64encode(b"abc").decode()},
+            {"type": "response.done", "response": {"id": "r1", "status": "completed"}},
+            {"type": "input_audio_buffer.speech_started"},
+            {"type": "partial", "text": "stop"},
+        ]
+        ws = FakeWS(events)
+        session = RealtimeWebSocketSession("ws://127.0.0.1:9/v1/realtime", ws_factory=lambda: ws)
+        self.addCleanup(session.close)
+        got = list(session.events())
+        self.assertEqual(got[0], {"type": "audio", "data": b"abc", "turn": "r1"})
+        self.assertEqual(got[1], {"type": "response_done", "turn": "r1", "status": "completed"})
+
+        played = Recorder()
+        stop = Recorder()
+        shell = DuplexShell(
+            RealtimeWebSocketSession("ws://127.0.0.1:9/v1/realtime", ws_factory=lambda: FakeWS(events)),
+            speak=played, stop_speaking=stop, interpret=lambda _t: None)
+        result = shell.pump()
+        self.assertEqual(result["barge_ins"], 0, result)
+        self.assertEqual(stop.calls, [])
+        self.assertFalse(shell._speaking)
 
 
 if __name__ == "__main__":
