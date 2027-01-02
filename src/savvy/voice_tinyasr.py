@@ -263,6 +263,7 @@ class TinyAsrSTT:
         self.context = context
         self._api = api
         self._model = None
+        self._open_sessions: set[int] = set()
         self._lock = threading.RLock()
 
     def _ensure_loaded(self):
@@ -276,6 +277,37 @@ class TinyAsrSTT:
                     raise VoiceBackendError(f"tinyasr {label} file not found: {path!r}; {MODEL_HINT}")
             self._model = self._api.load_model(self.model_path, self.vad_path, self.threads)
             return self._model
+
+    def _open_session(self) -> int:
+        model = self._ensure_loaded()
+        session = self._api.session_new(model, self.language)
+        self._open_sessions.add(session)
+        return session
+
+    def _free_session(self, session: int) -> None:
+        self._open_sessions.discard(session)
+        self._api.session_free(session)
+
+    def close(self) -> None:
+        """Free the loaded model and its worker threads; idempotent.
+
+        Any live ``TinyAsrStream`` must be finished or closed first: freeing the
+        model under an open native session would leave the handle dangling.
+        """
+        with self._lock:
+            if self._open_sessions:
+                raise VoiceBackendError(
+                    f"cannot close tinyasr model while {len(self._open_sessions)} "
+                    "stream session(s) are open; finish or close the stream first")
+            model, self._model = self._model, None
+            if model is not None and self._api is not None:
+                self._api.free_model(model)
+
+    def __enter__(self) -> "TinyAsrSTT":
+        return self
+
+    def __exit__(self, *exc_info: Any) -> None:
+        self.close()
 
     @property
     def languages(self) -> list[str]:
@@ -338,8 +370,7 @@ class TinyAsrStream:
         if self._closed:
             raise ValueError("tinyasr stream is closed")
         if self._session is None:
-            model = self.stt._ensure_loaded()
-            self._session = self.stt._api.session_new(model, self.stt.language)
+            self._session = self.stt._open_session()
             if self.stt.context:
                 self.stt._api.session_set_context(self._session, self.stt.context)
 
@@ -395,14 +426,14 @@ class TinyAsrStream:
             try:
                 return self._process(self.stt._api.session_finish(self._session), finishing=True)
             finally:
-                self.stt._api.session_free(self._session)
+                self.stt._free_session(self._session)
                 self._session = None
                 self._closed = True
 
     def close(self) -> None:
         with self.stt._lock:
             if self._session is not None:
-                self.stt._api.session_free(self._session)
+                self.stt._free_session(self._session)
                 self._session = None
             self._closed = True
 
