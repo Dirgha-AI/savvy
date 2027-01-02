@@ -617,11 +617,17 @@ class NativeLoop:
     def _observation_from_event(self, event) -> Observation:
         width = int(event.width or getattr(self.observer, "width", 0) or 1280)
         height = int(event.height or getattr(self.observer, "height", 0) or 800)
+        image = getattr(event, "image", None)
+        form = getattr(event, "capture_form", "text")
+        digest = (hashlib.sha256(image).hexdigest()
+                  if form == "model-form" and image else event.digest)
         return Observation(
             frame=event.frame, width=width, height=height,
             changed=list(event.changed_regions),
             elements=list(event.elements or ()), error=event.error,
-            seq=event.seq, frame_sha256=event.digest,
+            seq=event.seq, frame_sha256=digest,
+            image=image, capture_form=form,
+            image_size=getattr(event, "image_size", None),
             captured_at_ms=int(event.timestamp * 1000))
 
     def _overlay_verdict(self, verdict: str, action=None) -> None:
@@ -669,10 +675,13 @@ class NativeLoop:
                 step_index, label, action_hash=action_hash(action), risk=risk.value,
                 verdict="REQUIRE_APPROVAL", timeout_s=self.confirm_timeout_s)
             resolved = wait(pending.approval_id, timeout_s=self.confirm_timeout_s,
-                            poll_s=self.confirm_poll_s)
+                            poll_s=self.confirm_poll_s, interrupt=self._abort)
         except Exception:
             self._overlay_verdict("REQUIRE_APPROVAL", label)
             return "proceed", "", ""
+        if resolved is None and self._abort.is_set():
+            self._overlay_verdict("DENY", label)
+            return "interrupted", "interrupted during approval wait", ""
         if resolved is not None and resolved.granted:
             self._overlay_verdict("ALLOW", label)
             return "granted", resolved.reason, resolved.receipt_hash
@@ -854,7 +863,8 @@ class NativeLoop:
                         reason = f"observer error: {type(exc).__name__}"
                         emit_error(step_index, "observe_failed", reason)
                         break
-                frame = obs.frame
+                frame = (obs.image if obs.capture_form == "model-form" and obs.image
+                         is not None else obs.frame)
                 frame_sha = obs.frame_sha256 or (
                     hashlib.sha256(frame).hexdigest() if frame else "")
                 self.precondition_checker.note_observation(frame_sha)
@@ -1149,6 +1159,18 @@ class NativeLoop:
                 if self.overlay is not None:
                     gate_outcome, gate_note, gate_receipt = self._overlay_gate(
                         step_index, native, action, approved=approved_flag, secrets=secrets)
+                    if gate_outcome == "interrupted":
+                        emit({"type": "interrupt", "step": step_index,
+                              "reason": gate_note})
+                        record = StepRecord(
+                            index=step_index, thought=thought, action=native,
+                            action_raw=action_raw, status="cancelled",
+                            reason=gate_note, observation_sha256=frame_sha,
+                            frame=frame, elapsed_ms=elapsed_since(step_started))
+                        history.append(record)
+                        emit_action(record)
+                        status, reason = "cancelled", gate_note
+                        break
                     if gate_outcome == "deny":
                         emit({"type": "approval_decision", "step": step_index,
                               "granted": False, "reason": gate_note,

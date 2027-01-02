@@ -152,10 +152,36 @@ def load_stt(model_size: str, out=print, prefer: str = "auto"):
     """Build the lightest STT available, eagerly, so a missing model is exit 4.
 
     ``prefer="auto"`` tries sherpa-onnx first (no torch dependency, faster on
-    CPU) and falls back to faster-whisper with the reason printed. ``"sherpa"``
-    or ``"faster-whisper"`` forces one path. Returns None after printing why
-    no STT could be loaded.
+    CPU) and falls back to faster-whisper with the reason printed. ``"sherpa"``,
+    ``"faster-whisper"`` or ``"whisper-cpp"`` forces one path. Returns None
+    after printing why no STT could be loaded.
     """
+    if prefer == "tinyasr":
+        from savvy.voice_tinyasr import TinyAsrSTT
+
+        try:
+            stt = TinyAsrSTT()
+            stt._ensure_loaded()  # noqa: SLF001 - eager check, exit 4 if missing
+            out(f"stt: tinyasr ({stt.model_path})")
+            return stt
+        except Exception as exc:  # missing library, missing model
+            out(f"no tinyasr STT: {exc}")
+            return None
+    if prefer == "whisper-cpp":
+        from savvy.voice_whisper_cpp import WhisperCppSTT
+
+        try:
+            stt = WhisperCppSTT()
+            stt._binary()  # noqa: SLF001 - eager check, exit 4 if missing
+            if not stt.model.is_file():
+                raise VoiceBackendError(
+                    f"whisper.cpp model {stt.model} not found; set "
+                    "SAVVY_WHISPER_CPP_MODEL")
+            out("stt: whisper.cpp")
+            return stt
+        except Exception as exc:  # missing binary, missing model
+            out(f"no whisper.cpp STT: {exc}")
+            return None
     if prefer in ("auto", "sherpa"):
         try:
             sherpa = SherpaSTT()
@@ -262,15 +288,31 @@ def make_tts(out_path: str | Path, piper_voice: str | None = None, out=print):
 
 
 def play(path: str | None, out=print) -> None:
-    """Play a WAV through winsound when it exists and is a WAV."""
+    """Play a WAV: winsound on Windows, else paplay/aplay/afplay when present."""
     if not path or not Path(path).exists() or Path(path).suffix.lower() != ".wav":
         return
     try:
         import winsound
 
         winsound.PlaySound(str(path), winsound.SND_FILENAME)
+        return
+    except ImportError:
+        pass
     except Exception as exc:  # no output device must not fail the demo
         out(f"playback skipped: {exc}")
+        return
+    for player, extra in (("paplay", []), ("aplay", ["-q"]), ("afplay", [])):
+        binary = shutil.which(player)
+        if binary is None:
+            continue
+        try:
+            subprocess.run([binary, *extra, str(path)], check=False,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=30)
+        except Exception as exc:  # no output device must not fail the demo
+            out(f"playback skipped: {exc}")
+        return
+    out("playback skipped: no audio output on this OS (install paplay or aplay)")
 
 
 # -- the pipeline ----------------------------------------------------------
@@ -369,10 +411,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", default="tiny", help="faster-whisper size (tiny|base)")
     parser.add_argument(
         "--stt",
-        choices=("auto", "sherpa", "faster-whisper"),
+        choices=("auto", "sherpa", "faster-whisper", "whisper-cpp", "tinyasr"),
         default="auto",
-        help="STT backend: auto tries sherpa-onnx then faster-whisper (default)",
+        help="STT backend: auto tries sherpa-onnx then faster-whisper (default); "
+             "whisper-cpp uses the whisper.cpp CLI; tinyasr uses TinyASR C API",
     )
+    parser.add_argument("--out-dir", default=".",
+                        help="directory for demo.wav, tts_out.wav and receipts.jsonl")
     parser.add_argument("--piper-voice", default=None, help="path to a piper .onnx voice")
     args = parser.parse_args(argv)
     return run_demo(
@@ -380,6 +425,7 @@ def main(argv: list[str] | None = None) -> int:
         model_size=args.model,
         stt_prefer=args.stt,
         piper_voice=args.piper_voice,
+        out_dir=args.out_dir,
     )
 
 

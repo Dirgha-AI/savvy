@@ -4,6 +4,7 @@ No PowerShell is ever spawned: capture_raw takes an injectable runner, and
 FakeRunner answers with Base64 of hand-built BGRA bytes.
 """
 import base64
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -13,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from savvy.drivers.screen_win import (  # noqa: E402
     CaptureError, ScreenCapture, _PS_SCRIPT, bgra_to_gray, capture_changed,
-    capture_raw,
+    capture_raw, capture_raw_detailed,
 )
 from savvy.perception import Rect  # noqa: E402
 
@@ -37,11 +38,13 @@ class FakeRunner:
     """
 
     def __init__(self, pixel=lambda x, y: (0, 0, 0, 255), returncode=0,
-                 stdout=None, stderr=""):
+                 stdout=None, stderr="", source=None, actual_id=None):
         self.pixel = pixel
         self.returncode = returncode
         self.stdout = stdout
         self.stderr = stderr
+        self.source = source
+        self.actual_id = actual_id
         self.calls = []
 
     def __call__(self, script, env):
@@ -51,7 +54,16 @@ class FakeRunner:
         else:
             width = int(env["SAVVY_CAP_W"])
             height = int(env["SAVVY_CAP_H"])
-            out = base64.b64encode(_bgra(width, height, self.pixel)).decode("ascii")
+            payload = base64.b64encode(
+                _bgra(width, height, self.pixel)).decode("ascii")
+            source = self.source or (0, 0, width, height)
+            selected = env["SAVVY_CAP_DISPLAY"]
+            actual_id = self.actual_id or (
+                "virtual" if selected == "virtual" else
+                "display-primary" if selected == "primary" else selected)
+            header = {"display_id": actual_id, "x": source[0], "y": source[1],
+                      "width": source[2], "height": source[3]}
+            out = "SAVVY-CAPTURE-V1 " + json.dumps(header) + "\n" + payload
         return SimpleNamespace(returncode=self.returncode, stdout=out,
                                stderr=self.stderr)
 
@@ -93,6 +105,64 @@ class CaptureRawTests(unittest.TestCase):
         self.assertIs(script, _PS_SCRIPT)
         self.assertEqual(env["SAVVY_CAP_W"], "7")
         self.assertEqual(env["SAVVY_CAP_H"], "5")
+        self.assertEqual(env["SAVVY_CAP_DISPLAY"], "primary")
+        self.assertIn("SAVVY_CAP_W", script)
+        self.assertIn("SystemInformation]::VirtualScreen", script)
+        self.assertIn("DeviceName -ieq $display", script)
+
+    def test_legacy_valid_bare_base64_still_captures(self):
+        bgra = _bgra(2, 1, lambda _x, _y: (30, 20, 10, 255))
+        raw = "\n" + base64.b64encode(bgra).decode("ascii") + "\n"
+        runner = FakeRunner(stdout=raw)
+        self.assertEqual(capture_raw(2, 1, runner=runner), bytes((20, 20)))
+        self.assertEqual(runner.calls[0][1]["SAVVY_CAP_DISPLAY"], "primary")
+
+    def test_virtual_capture_returns_actual_geometry(self):
+        runner = FakeRunner(source=(-1920, 100, 3840, 1080))
+        captured = capture_raw_detailed(4, 2, runner=runner, display_id="VIRTUAL")
+        self.assertEqual(len(captured.frame), 8)
+        self.assertEqual(captured.display_id, "virtual")
+        self.assertEqual(captured.source, Rect(-1920, 100, 3840, 1080))
+        self.assertEqual(runner.calls[0][1]["SAVVY_CAP_DISPLAY"], "virtual")
+
+    def test_named_display_is_an_environment_only_selection(self):
+        display_id = '\\\\.\\DISPLAY2; throw "not executed"'
+        runner = FakeRunner(source=(-1280, 0, 1280, 1024))
+        captured = capture_raw_detailed(2, 2, runner=runner, display_id=display_id)
+        self.assertEqual(captured.display_id, display_id)
+        _script, env = runner.calls[0]
+        self.assertEqual(env["SAVVY_CAP_DISPLAY"], display_id)
+        self.assertNotIn("not executed", _PS_SCRIPT)
+
+    def test_invalid_display_id_fails_before_running(self):
+        runner = FakeRunner()
+        for display_id in ("", " \t", "bad\x00id", 2):
+            with self.subTest(display_id=display_id):
+                with self.assertRaises(CaptureError):
+                    capture_raw(2, 2, runner=runner, display_id=display_id)
+        self.assertEqual(runner.calls, [])
+
+    def test_detailed_capture_requires_valid_geometry(self):
+        raw = base64.b64encode(b"\x00" * 16).decode("ascii")
+        with self.assertRaises(CaptureError):
+            capture_raw_detailed(2, 2, runner=FakeRunner(stdout=raw))
+        for header in ('{"display_id": "x", "x": 0}', '"wrong"'):
+            with self.subTest(header=header):
+                stdout = "SAVVY-CAPTURE-V1 " + header + "\n" + raw
+                with self.assertRaises(CaptureError):
+                    capture_raw_detailed(2, 2, runner=FakeRunner(stdout=stdout))
+        wrong_display = json.dumps({
+            "display_id": "display-primary", "x": 0, "y": 0,
+            "width": 2, "height": 2,
+        })
+        with self.assertRaises(CaptureError):
+            capture_raw_detailed(2, 2, display_id="display-secondary",
+                                 runner=FakeRunner(
+                                     stdout="SAVVY-CAPTURE-V1 " + wrong_display + "\n" + raw))
+        with self.assertRaises(CaptureError):
+            capture_raw_detailed(2, 2, display_id="primary",
+                                 runner=FakeRunner(actual_id="virtual"))
+
 
     def test_nonzero_exit_raises(self):
         runner = FakeRunner(returncode=1, stderr="boom")
@@ -185,6 +255,17 @@ class ScreenCaptureTests(unittest.TestCase):
         cap._capture_fn = lambda w, h: b"\xff" * 16
         self.assertEqual(cap.changed_regions(), [])  # changed, but excluded
         self.assertEqual(cap.last_frame, b"\xff" * 16)
+
+    def test_stateful_capture_forwards_display_selection(self):
+        seen = []
+
+        def selected(width, height, *, display_id):
+            seen.append(display_id)
+            return b"\x00" * (width * height)
+
+        cap = ScreenCapture(2, 2, capture_fn=selected, display_id="right")
+        self.assertEqual(cap.frame(), b"\x00" * 4)
+        self.assertEqual(seen, ["right"])
 
 
 if __name__ == "__main__":

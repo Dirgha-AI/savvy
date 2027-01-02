@@ -32,6 +32,17 @@
       ],
       "expect_statuses": ["executed", "executed", "executed"],
       "expect_paths": ["/window/size", "/wda/dragfromandto", "/screenshot", "/wda/apps/launch"]
+    },
+    {
+      "id": "app_launch_home_back",
+      "description": "Launch an app, press home, and exercise best-effort back.",
+      "steps": [
+        {"kind": "launch", "text": "com.example.demo"},
+        {"kind": "home"},
+        {"kind": "back"}
+      ],
+      "expect_statuses": ["executed", "executed", "executed"],
+      "expect_paths": ["/wda/apps/launch", "/wda/pressButton", "/window/size", "/wda/dragfromandto"]
     }
   ]
 }

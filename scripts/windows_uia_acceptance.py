@@ -18,8 +18,10 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT / "src") not in sys.path:
-    sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "tests" / "fixtures"))
+from a11y_observer_acceptance import verify_observer  # noqa: E402
+from savvy.a11y_live import LiveA11y  # noqa: E402
 
 from savvy.drivers.uia import dump_text, find, parse_dump  # noqa: E402
 
@@ -154,6 +156,13 @@ def main(argv: list[str] | None = None) -> int:
         window = find(elements, WINDOW_TITLE, role="Window")
         print(f"step 3/5: PASS observation: {len(elements)} elements; "
               f"window={window['bounds'] if window else None}")
+
+        try:
+            live = LiveA11y(platform="windows", env={"SAVVY_LIVE": "1"},
+                            max_depth=args.depth, timeout=args.timeout)
+            print(json.dumps(verify_observer(live, EXPECTED), sort_keys=True))
+        except Exception as exc:
+            return fail(f"LiveA11y -> Observer: {exc}")
 
         if not args.no_click:
             print("step 4/5: clicking 'Press Me' through Savvy SendInput")

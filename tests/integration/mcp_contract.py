@@ -32,10 +32,20 @@ EXPECTED_TOOLS = {
     "savvy_decide",
     "savvy_stop",
     "savvy_replay",
+    "savvy_approval",
+    "savvy_screenshot",
+    "savvy_read_screen",
+    "savvy_click",
+    "savvy_type",
+    "savvy_policy_check",
 }
 
 # The five tools that must document an object inputSchema (savvy_stop may be bare).
-SCHEMA_TOOLS = ("savvy_observe", "savvy_plan", "savvy_act", "savvy_decide", "savvy_replay")
+SCHEMA_TOOLS = (
+    "savvy_observe", "savvy_plan", "savvy_act", "savvy_decide", "savvy_replay",
+    "savvy_screenshot", "savvy_read_screen", "savvy_click", "savvy_type",
+    "savvy_policy_check",
+)
 
 # Minimal arguments that satisfy each tool's required fields.
 TOOL_ARGS = {
@@ -45,6 +55,12 @@ TOOL_ARGS = {
     "savvy_decide": {"question": "should I open the browser?"},
     "savvy_stop": {},
     "savvy_replay": {"workflow_id": "wf-contract-test"},
+    "savvy_screenshot": {},
+    "savvy_read_screen": {},
+    "savvy_click": {"target": "OK"},
+    "savvy_type": {"text": "hello"},
+    "savvy_approval": {"verb": "status", "approval_id": "ap-none"},
+    "savvy_policy_check": {"action": {"kind": "click", "target": "OK"}},
 }
 
 INITIALIZE = {
@@ -159,7 +175,7 @@ class McpContractTest(unittest.TestCase):
     def test_tools_list_contract(self):
         response = self.request_ok({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         tools = response["result"]["tools"]
-        self.assertEqual(len(tools), 6, [tool.get("name") for tool in tools])
+        self.assertEqual(len(tools), 12, [tool.get("name") for tool in tools])
         self.assertEqual({tool["name"] for tool in tools}, EXPECTED_TOOLS)
         by_name = {tool["name"]: tool for tool in tools}
         for name, tool in by_name.items():
@@ -184,7 +200,11 @@ class McpContractTest(unittest.TestCase):
                 self.assertTrue(content, f"tools/call {name} returned no content")
                 self.assertEqual(content[0].get("type"), "text")
                 text = content[0].get("text", "")
-                self.assertIn("dry-run", text.lower(), f"{name} executed something: {text!r}")
+                self.assertTrue(text.strip(), f"{name} returned empty text")
+                # policy_check answers with the gate verdict and approval verbs
+                # with ticket state; neither executes an action.
+                if name not in ("savvy_approval", "savvy_policy_check"):
+                    self.assertIn("dry-run", text.lower(), f"{name} executed something: {text!r}")
         self.server.assert_alive()
 
     def test_unknown_method_errors_or_noops_and_stays_alive(self):

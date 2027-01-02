@@ -15,6 +15,7 @@ savvy live-gate --live --out /tmp/savvy-live-gate  # run; writes report.json + r
 |---|---|
 | `preflight` | OS permission preflight; screen-capture blockers are advisory. |
 | `perceive_atspi` | Linux: GTK fixture controls visible in the live AT-SPI tree. |
+| `perceive_screen` | Live full-screen gray capture via the platform driver (see `docs/screen-capture.md`); on Linux runs once the fixture is on screen. |
 | `input_click` / `input_type` | Linux: real `xdotool`/`ydotool` click and typing read back as `Button clicked` / `Entry: <text>`. |
 | `fixture_cleanup` | Linux: the fixture process is terminated. |
 | `windows_uia` / `windows_browser` | Windows: UIA + SendInput + readback, and Chrome CDP + `DomDriver`. |

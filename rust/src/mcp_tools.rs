@@ -365,6 +365,9 @@ pub fn handle_request_with(
         }
         None => return Some(rpc_error(&id, -32600, "Invalid Request: missing method")),
     };
+    if method.starts_with("notifications/") {
+        return None;
+    }
     Some(match method {
         "initialize" => initialize_response(&id),
         "tools/list" => tools_list_response(&id),
@@ -420,12 +423,10 @@ fn dispatch_call(
             Some(intent) => ok(id, &format!("dry-run plan for: {intent}")),
             None => err(id, "intent required"),
         },
-        "savvy_act" => {
-            if member(args, "action").is_none() {
-                return err(id, "action required");
-            }
-            ok(id, &act_reply(args, session, now))
-        }
+        "savvy_act" => match act_reply(args, session, now) {
+            Ok(reply) => ok(id, &reply),
+            Err(message) => err(id, &message),
+        },
         "savvy_decide" => match str_member(args, "question") {
             Some(question) => {
                 let decider = RulesDecider::default();
@@ -450,22 +451,83 @@ fn dispatch_call(
             Ok(payload) => ok(id, &payload),
             Err(message) => err(id, &message),
         },
+        "savvy_screenshot" => {
+            let scope = str_member(args, "scope").unwrap_or("screen");
+            ok(id, &format!("dry-run screenshot: scope={scope}; no capture in core"))
+        }
+        "savvy_read_screen" => {
+            let scope = str_member(args, "scope").unwrap_or("screen");
+            ok(id, &format!("dry-run read_screen: scope={scope}; no capture in core"))
+        }
+        "savvy_click" => match str_member(args, "target") {
+            Some(target) if !target.trim().is_empty() => {
+                let action = Action {
+                    kind: "click".to_string(),
+                    text: str_member(args, "text").unwrap_or("").to_string(),
+                    target: target.to_string(),
+                };
+                ok(id, &action_reply("click", &action, args, session, now))
+            }
+            _ => err(id, "target required"),
+        },
+        "savvy_type" => match str_member(args, "text") {
+            Some(text) => {
+                let action = Action {
+                    kind: "type".to_string(),
+                    text: text.to_string(),
+                    target: str_member(args, "target").unwrap_or("").to_string(),
+                };
+                ok(id, &action_reply("type", &action, args, session, now))
+            }
+            None => err(id, "text required"),
+        },
+        "savvy_policy_check" => {
+            if member(args, "action").is_none() {
+                return err(id, "action required");
+            }
+            let action = match read_action(args) {
+                Ok(action) => action,
+                Err(message) => return err(id, &message),
+            };
+            let (risk, decision, reason) = classify(&action);
+            let digest = crate::approval::action_hash(&action.kind, &action.text, &action.target);
+            let payload = format!(
+                "{{\"action_hash\":\"{}\",\"decision\":\"{decision:?}\",\"mutating\":{},\"reason\":\"{}\",\"risk\":\"{risk:?}\"}}",
+                escape(&digest),
+                mcp_session::mutating(risk, decision),
+                escape(&reason),
+            );
+            ok(id, &payload)
+        }
         other => err(id, &format!("unknown tool {other}")),
     }
 }
 
-/// Read a tool `action` argument the way the Python core does: a non-object
-/// action yields empty members, so `kind` defaults to `click`.
-fn read_action(args: &[(String, Json)]) -> Action {
+/// Read a tool `action` argument, fail-closed on malformed input.
+///
+/// `action` must be an object with a non-empty string `kind`; absent `text`
+/// and `target` default to empty, but a wrong type is an error, not an empty
+/// click whose hash and gate verdict say nothing about the caller's command.
+fn read_action(args: &[(String, Json)]) -> Result<Action, String> {
     let members: &[(String, Json)] = match member(args, "action") {
         Some(Json::Object(obj)) => obj.as_slice(),
-        _ => &[],
+        _ => return Err("action must be an object".to_string()),
     };
-    Action {
-        kind: str_member(members, "kind").unwrap_or("click").to_string(),
-        text: str_member(members, "text").unwrap_or("").to_string(),
-        target: str_member(members, "target").unwrap_or("").to_string(),
-    }
+    let kind = match str_member(members, "kind") {
+        Some(kind) if !kind.trim().is_empty() => kind.trim().to_string(),
+        _ => return Err("action kind must be a non-empty string".to_string()),
+    };
+    let text = match member(members, "text") {
+        Some(Json::String(text)) => text.clone(),
+        Some(Json::Null) | None => String::new(),
+        Some(_) => return Err("action text must be a string".to_string()),
+    };
+    let target = match member(members, "target") {
+        Some(Json::String(target)) => target.clone(),
+        Some(Json::Null) | None => String::new(),
+        Some(_) => return Err("action target must be a string".to_string()),
+    };
+    Ok(Action { kind, text, target })
 }
 
 /// Reply suffix a mutating `savvy_act` appends: the ticket id and hash a
@@ -489,11 +551,29 @@ fn approval_suffix(ticket: &mcp_session::ApprovalTicket, ttl_s: f64) -> String {
 /// a note. `wait_ms` is accepted but cannot block here: the core has a single
 /// stream and no out-of-band decision channel, so a wait is a "no decision"
 /// and therefore a refusal to execute - fail closed.
-fn act_reply(args: &[(String, Json)], session: &mut ApprovalSession, now: f64) -> String {
-    let action = read_action(args);
-    let (risk, decision, reason) = classify(&action);
+fn act_reply(
+    args: &[(String, Json)],
+    session: &mut ApprovalSession,
+    now: f64,
+) -> Result<String, String> {
+    if member(args, "action").is_none() {
+        return Err("action required".to_string());
+    }
+    let action = read_action(args)?;
+    Ok(action_reply("act", &action, args, session, now))
+}
+
+/// Reply text for one mutating-capable action tool (`act`, `click`, `type`).
+fn action_reply(
+    label: &str,
+    action: &Action,
+    args: &[(String, Json)],
+    session: &mut ApprovalSession,
+    now: f64,
+) -> String {
+    let (risk, decision, reason) = classify(action);
     let mut msg = format!(
-        "dry-run act: kind={} risk={risk:?} decision={decision:?} ({reason})",
+        "dry-run {label}: kind={} risk={risk:?} decision={decision:?} ({reason})",
         action.kind
     );
     let flagged = bool_member(args, "approved") == Some(true);
@@ -506,7 +586,7 @@ fn act_reply(args: &[(String, Json)], session: &mut ApprovalSession, now: f64) -
     if let Some(approval_id) = str_member(args, "approval_id") {
         if !approval_id.is_empty() {
             let expected = str_member(args, "action_hash").unwrap_or("");
-            let outcome = session.consume(approval_id, expected, Some(&action), now);
+            let outcome = session.consume(approval_id, expected, Some(action), now);
             let hash = outcome
                 .ticket
                 .as_ref()
@@ -529,7 +609,7 @@ fn act_reply(args: &[(String, Json)], session: &mut ApprovalSession, now: f64) -
             return msg;
         }
     }
-    let requested = session.request(&action, now);
+    let requested = session.request(action, now);
     let Some(ticket) = requested.ticket else {
         msg.push_str(&format!("; approval refused: {}; not executed", requested.reason));
         return msg;
@@ -559,7 +639,8 @@ fn approval_reply(
             if member(args, "action").is_none() {
                 return Err("action required".into());
             }
-            let outcome = session.request(&read_action(args), now);
+            let action = read_action(args)?;
+            let outcome = session.request(&action, now);
             Ok(mcp_session::ticket_payload_json(&outcome, session.ttl_s()))
         }
         "decide" => {
@@ -582,7 +663,7 @@ fn approval_reply(
     }
 }
 
-const TOOLS_JSON: &str = r#"[{"name":"savvy_observe","description":"Latest screen state summary (dry-run core)","inputSchema":{"type":"object","properties":{"scope":{"type":"string","enum":["screen","browser","phone","terminal"]}}}},{"name":"savvy_plan","description":"Plan commands for an intent (streamed lines)","inputSchema":{"type":"object","required":["intent"],"properties":{"intent":{"type":"string"},"provider":{"type":"string"}}}},{"name":"savvy_act","description":"Execute one command after gate approval (dry-run default)","inputSchema":{"type":"object","required":["action"],"properties":{"action":{"type":"object"},"approved":{"type":"boolean"}}}},{"name":"savvy_decide","description":"Bounded judgment via decider plug","inputSchema":{"type":"object","required":["question"],"properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"}}}}},{"name":"savvy_stop","description":"Stop current task","inputSchema":{"type":"object","properties":{}}},{"name":"savvy_replay","description":"Replay a compiled workflow deterministically","inputSchema":{"type":"object","required":["workflow_id"],"properties":{"workflow_id":{"type":"string"}}}}},{"name":"savvy_approval","description":"Approval-over-MCP: request, decide, inspect (action-hash bound)","inputSchema":{"type":"object","required":["verb"],"properties":{"verb":{"type":"string","enum":["request","decide","status","events"]},"action":{"type":"object"},"approval_id":{"type":"string"},"action_hash":{"type":"string"},"decision":{"type":"string","enum":["approve","deny"]}}}}]"#;
+const TOOLS_JSON: &str = r#"[{"name":"savvy_observe","description":"Latest screen state summary (dry-run core)","inputSchema":{"type":"object","properties":{"scope":{"type":"string","enum":["screen","browser","phone","terminal"]}}}},{"name":"savvy_plan","description":"Plan commands for an intent (streamed lines)","inputSchema":{"type":"object","required":["intent"],"properties":{"intent":{"type":"string"},"provider":{"type":"string"}}}},{"name":"savvy_act","description":"Execute one command after gate approval (dry-run default)","inputSchema":{"type":"object","required":["action"],"properties":{"action":{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","minLength":1},"text":{"type":"string"},"target":{"type":"string"}}},"approved":{"type":"boolean"}}}},{"name":"savvy_decide","description":"Bounded judgment via decider plug","inputSchema":{"type":"object","required":["question"],"properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"}}}}},{"name":"savvy_stop","description":"Stop current task","inputSchema":{"type":"object","properties":{}}},{"name":"savvy_replay","description":"Replay a compiled workflow deterministically","inputSchema":{"type":"object","required":["workflow_id"],"properties":{"workflow_id":{"type":"string"}}}},{"name":"savvy_approval","description":"Approval-over-MCP: request, decide, inspect (action-hash bound)","inputSchema":{"type":"object","required":["verb"],"properties":{"verb":{"type":"string","enum":["request","decide","status","events"]},"action":{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","minLength":1},"text":{"type":"string"},"target":{"type":"string"}}},"approval_id":{"type":"string"},"action_hash":{"type":"string"},"decision":{"type":"string","enum":["approve","deny"]}}}},{"name":"savvy_screenshot","description":"Capture the screen (dry-run core; descriptor only, no capture)","inputSchema":{"type":"object","properties":{"scope":{"type":"string","enum":["screen","browser","phone","terminal"]},"target":{"type":"string"}}}},{"name":"savvy_read_screen","description":"Read the current screen state summary (dry-run core)","inputSchema":{"type":"object","properties":{"scope":{"type":"string","enum":["screen","browser","phone","terminal"]}}}},{"name":"savvy_click","description":"Click a target after gate approval (dry-run default)","inputSchema":{"type":"object","required":["target"],"properties":{"target":{"type":"string"},"text":{"type":"string"},"approval_id":{"type":"string"},"action_hash":{"type":"string"},"approved":{"type":"boolean"},"wait_ms":{"type":"integer"}}}},{"name":"savvy_type","description":"Type text after gate approval (dry-run default)","inputSchema":{"type":"object","required":["text"],"properties":{"text":{"type":"string"},"target":{"type":"string"},"approval_id":{"type":"string"},"action_hash":{"type":"string"},"approved":{"type":"boolean"},"wait_ms":{"type":"integer"}}}},{"name":"savvy_policy_check","description":"Classify one action against the policy gate without executing it","inputSchema":{"type":"object","required":["action"],"properties":{"action":{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","minLength":1},"text":{"type":"string"},"target":{"type":"string"}}}}}}]"#;
 
 fn initialize_response(id: &str) -> String {
     format!(

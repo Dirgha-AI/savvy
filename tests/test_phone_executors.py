@@ -2,7 +2,7 @@
 
 No real adb process and no socket: FakeAdbDevice scripts the AdbRunner protocol
 and FakeWdaTransport scripts the WDA HttpTransport protocol from XML/PNG/JSON
-fixtures under tests/fixtures/phone/. The 5 Android + 3 iOS fixture tasks run
+fixtures under tests/fixtures/phone/. The 5 Android + 4 iOS fixture tasks run
 through the executors and must produce schema-valid, hash-only receipt chains
 that verify, detect tampering, and stay dispatch-free in the default dry-run.
 """
@@ -89,6 +89,8 @@ class FakeWdaTransport:
         if method == "GET" and path == f"/session/{sid}/window/size":
             return {"value": {"width": 390, "height": 844}}
         if method == "POST" and path.startswith(f"/session/{sid}/wda/"):
+            return {"value": None}
+        if method == "POST" and path == f"/session/{sid}/actions":
             return {"value": None}
         raise AssertionError(f"unexpected WDA request {method} {path}")
 
@@ -200,7 +202,7 @@ class FixtureTaskTests(unittest.TestCase):
                     self.assertEqual(set(item), {"kind", "sha256", "bytes"})
             assert_tamper_detected(self, log.path, tmp)
 
-    def test_ios_three_fixture_tasks_produce_valid_receipts(self):
+    def test_ios_four_fixture_tasks_produce_valid_receipts(self):
         with tempfile.TemporaryDirectory() as tmp:
             transport = FakeWdaTransport()
             log = ReceiptLog(Path(tmp) / "ios.jsonl")
@@ -220,10 +222,10 @@ class FixtureTaskTests(unittest.TestCase):
                 total += len(outcomes)
                 for outcome in outcomes:
                     artifacts.extend(outcome.artifacts)
-            self.assertEqual(total, 6)
+            self.assertEqual(total, sum(len(task["steps"]) for task in IOS_FIXTURE["tasks"]))
             self.assertEqual(IOS_FIXTURE["platform"], "ios")
             records = assert_chain_valid(self, log.path, total)
-            self.assertGreaterEqual(len(records), 3)
+            self.assertGreaterEqual(len(records), 4)
             kinds = {artifact.kind for artifact in artifacts}
             self.assertEqual(kinds, {"page_source", "screenshot"})
             for artifact in artifacts:
@@ -233,7 +235,7 @@ class FixtureTaskTests(unittest.TestCase):
                 else:
                     self.assertEqual(Path(artifact.path).read_text(encoding="utf-8"), IOS_XML)
             chain_text = log.path.read_text(encoding="utf-8")
-            for forbidden in ("weather", "com.apple.Preferences", "AppiumAUT"):
+            for forbidden in ("weather", "com.apple.Preferences", "com.example.demo", "AppiumAUT"):
                 self.assertNotIn(forbidden, chain_text)
             for record in records:
                 for item in record["payload"]["artifacts"]:
@@ -386,6 +388,91 @@ class SemanticTargetTests(unittest.TestCase):
                       if path.endswith("/wda/apps/launch")]
             self.assertEqual(launch, [{"bundleId": "com.apple.Preferences"}])
 
+    def test_android_fixture_launch_home_back(self):
+        task = next(task for task in ANDROID_FIXTURE["tasks"]
+                    if task["id"] == "android-launch-home")
+        back = next(task for task in ANDROID_FIXTURE["tasks"]
+                    if task["id"] == "android-swipe-back")
+        with tempfile.TemporaryDirectory() as tmp:
+            device = FakeAdbDevice()
+            executor = AndroidPhoneExecutor(
+                device, receipts=Path(tmp) / "r.jsonl", mode=ActuationMode.DRIVE)
+            outcomes = [executor.act(make_action(step))
+                        for item in (task, back) for step in item["steps"]
+                        if step["kind"] in ("launch", "keyevent")]
+            self.assertEqual([outcome.status for outcome in outcomes],
+                             ["executed", "executed", "executed"])
+            self.assertEqual(device.calls, [
+                ["adb", "shell", "monkey -p com.example.notes "
+                 "-c android.intent.category.LAUNCHER 1"],
+                ["adb", "shell", "input keyevent 3"],
+                ["adb", "shell", "input keyevent 4"],
+            ])
+            commands = [
+                "monkey -p com.example.notes -c android.intent.category.LAUNCHER 1",
+                "input keyevent 3", "input keyevent 4",
+            ]
+            self.assertEqual([outcome.command for outcome in outcomes], commands)
+            records = assert_chain_valid(self, Path(tmp) / "r.jsonl", 3)
+            self.assertEqual([record["payload"]["command_sha256"] for record in records],
+                             [hashlib.sha256(command.encode("utf-8")).hexdigest()
+                              for command in commands])
+
+    def test_ios_fixture_launch_home_back(self):
+        task = next(task for task in IOS_FIXTURE["tasks"]
+                    if task["id"] == "app_launch_home_back")
+        with tempfile.TemporaryDirectory() as tmp:
+            transport = FakeWdaTransport()
+            executor = WdaPhoneExecutor(
+                transport, receipts=Path(tmp) / "r.jsonl", mode=ActuationMode.DRIVE)
+            outcomes = [executor.act(make_action(step)) for step in task["steps"]]
+            self.assertEqual([outcome.status for outcome in outcomes],
+                             task["expect_statuses"])
+            calls = {}
+            for step, outcome in zip(task["steps"], outcomes):
+                calls[step["kind"]] = outcome.command
+            self.assertEqual(calls, {
+                "launch": "wda POST /session/fixture-session/wda/apps/launch",
+                "home": "wda POST /session/fixture-session/wda/pressButton",
+                "back": "wda POST /session/fixture-session/wda/dragfromandto",
+            })
+            self.assertIn({"name": "home"},
+                          [body for method, path, body in transport.requests
+                           if path.endswith("/wda/pressButton")])
+            self.assertIn({"fromX": 1, "fromY": 422, "toX": 195, "toY": 422,
+                           "duration": 0.3},
+                          [body for method, path, body in transport.requests
+                           if path.endswith("/wda/dragfromandto")])
+            self.assertEqual(outcomes[-1].result["semantics"], "best_effort")
+            records = assert_chain_valid(self, Path(tmp) / "r.jsonl", 3)
+            self.assertEqual([record["payload"]["command_sha256"] for record in records],
+                             [hashlib.sha256(command.encode("utf-8")).hexdigest()
+                              for command in calls.values()])
+
+    def test_ios_launch_home_back_dry_run_dispatches_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            transport = FakeWdaTransport()
+            executor = WdaPhoneExecutor(transport, receipts=Path(tmp) / "r.jsonl")
+            task = next(task for task in IOS_FIXTURE["tasks"]
+                        if task["id"] == "app_launch_home_back")
+            outcomes = [executor.act(make_action(step)) for step in task["steps"]]
+            self.assertEqual([outcome.status for outcome in outcomes], ["dry_run"] * 3)
+            self.assertEqual(transport.requests, [])
+            assert_chain_valid(self, Path(tmp) / "r.jsonl", 3)
+
+    def test_ios_home_back_reject_unexpected_payload_before_dispatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            transport = FakeWdaTransport()
+            executor = WdaPhoneExecutor(
+                transport, receipts=Path(tmp) / "r.jsonl", mode=ActuationMode.DRIVE)
+            for action in (Action("home", text="unexpected"),
+                           Action("back", target="500,500")):
+                outcome = executor.act(action)
+                self.assertEqual((outcome.status, outcome.reason_code),
+                                 ("blocked", "invalid_target"))
+            self.assertEqual(transport.requests, [])
+            assert_chain_valid(self, Path(tmp) / "r.jsonl", 2)
+
     def test_missing_ref_and_missing_name_are_honest_errors(self):
         with tempfile.TemporaryDirectory() as tmp:
             device = FakeAdbDevice()
@@ -398,6 +485,84 @@ class SemanticTargetTests(unittest.TestCase):
             self.assertEqual((name_outcome.status, name_outcome.reason_code),
                              ("error", "target_not_found"))
             assert_chain_valid(self, Path(tmp) / "r.jsonl", 2)
+
+
+class LongPressGestureTests(unittest.TestCase):
+    def test_android_long_press_coords_dispatches_zero_distance_swipe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            device = FakeAdbDevice()
+            executor = AndroidPhoneExecutor(
+                device, receipts=Path(tmp) / "r.jsonl", mode=ActuationMode.DRIVE)
+            outcome = executor.act(Action("long_press", target="500,500"))
+            self.assertEqual(outcome.status, "executed")
+            self.assertEqual([" ".join(c) for c in device.calls],
+                             ["adb shell input swipe 540 1200 540 1200 600"])
+            self.assertEqual(outcome.command,
+                             "input swipe 540 1200 540 1200 600")
+            records = assert_chain_valid(self, Path(tmp) / "r.jsonl", 1)
+            self.assertEqual(records[0]["payload"]["kind"], "long_press")
+
+    def test_android_long_press_semantic_name_dumps_then_holds_center(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            device = FakeAdbDevice()
+            executor = AndroidPhoneExecutor(
+                device, receipts=Path(tmp) / "r.jsonl", mode=ActuationMode.DRIVE)
+            outcome = executor.act(Action("long_press", target="Save"))
+            self.assertEqual(outcome.status, "executed")
+            self.assertEqual([" ".join(c) for c in device.calls], [
+                "adb shell uiautomator dump /sdcard/window_dump.xml",
+                "adb exec-out cat /sdcard/window_dump.xml",
+                "adb shell input swipe 975 2260 975 2260 600",
+            ])
+            self.assertEqual(len(outcome.artifacts), 1)
+
+    def test_ios_long_press_coords_posts_w3c_touch_hold(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            transport = FakeWdaTransport()
+            executor = WdaPhoneExecutor(
+                transport, receipts=Path(tmp) / "r.jsonl", mode=ActuationMode.DRIVE)
+            outcome = executor.act(Action("long_press", target="500,500"))
+            self.assertEqual(outcome.status, "executed")
+            holds = [body for method, path, body in transport.requests
+                     if method == "POST" and path.endswith("/actions")]
+            self.assertEqual(len(holds), 1)
+            actions = holds[0]["actions"][0]["actions"]
+            self.assertEqual(actions[0], {"type": "pointerMove", "duration": 0,
+                                          "x": 195, "y": 422})
+            self.assertEqual(actions[1], {"type": "pointerDown", "button": 0})
+            self.assertEqual(actions[2], {"type": "pause", "duration": 600})
+            self.assertEqual(actions[3], {"type": "pointerUp", "button": 0})
+
+    def test_ios_long_press_semantic_ref_uses_logical_points(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            transport = FakeWdaTransport()
+            executor = WdaPhoneExecutor(
+                transport, receipts=Path(tmp) / "r.jsonl", mode=ActuationMode.DRIVE)
+            observed = executor.act(Action("observe"))
+            self.assertEqual(observed.status, "executed")
+            outcome = executor.act(Action("long_press", target="#2"))
+            self.assertEqual(outcome.status, "executed")
+            holds = [body for method, path, body in transport.requests
+                     if method == "POST" and path.endswith("/actions")]
+            move = holds[-1]["actions"][0]["actions"][0]
+            self.assertEqual((move["x"], move["y"]), (195, 142))
+
+    def test_long_press_dry_run_default_dispatches_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            device = FakeAdbDevice()
+            executor = AndroidPhoneExecutor(device, receipts=Path(tmp) / "r.jsonl")
+            outcome = executor.act(Action("long_press", target="500,500"))
+            self.assertEqual(outcome.status, "dry_run")
+            self.assertEqual(device.calls, [])
+
+    def test_long_press_needs_a_target(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            device = FakeAdbDevice()
+            executor = AndroidPhoneExecutor(
+                device, receipts=Path(tmp) / "r.jsonl", mode=ActuationMode.DRIVE)
+            outcome = executor.act(Action("long_press"))
+            self.assertEqual(outcome.status, "blocked")
+            self.assertEqual(device.calls, [])
 
 
 class GateTests(unittest.TestCase):
@@ -438,6 +603,18 @@ class GateTests(unittest.TestCase):
             self.assertEqual(allowed.status, "executed")
             self.assertEqual(device.calls[-1], ["adb", "shell", "input tap 975 2260"])
             assert_chain_valid(self, Path(tmp) / "r.jsonl", 3)
+
+    def test_denied_dict_and_unknown_approval_fail_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for handle in ({"granted": False, "status": "denied"},
+                           {"granted": "yes"}, object()):
+                device = FakeAdbDevice()
+                executor = AndroidPhoneExecutor(
+                    device, receipts=Path(tmp) / "r.jsonl", mode=ActuationMode.DRIVE)
+                action = Action("tap", text="delete account", target="Save")
+                outcome = executor.act(action, approval=handle)
+                self.assertEqual(outcome.status, "needs_approval", repr(handle))
+                self.assertEqual(device.calls, [])
 
     def test_unknown_kind_and_invalid_targets_are_blocked_without_dispatch(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -472,6 +472,7 @@ class OverlayHud:
         *,
         timeout_s: float | None = None,
         poll_s: float = 0.02,
+        interrupt: threading.Event | None = None,
     ) -> ApprovalDecision | None:
         """Block until an approval is answered or its window elapses.
 
@@ -479,7 +480,9 @@ class OverlayHud:
         grant) and appends the same ``overlay.approval`` receipt a human answer
         would. Decisions already recorded before the wait are ignored, so a
         reused approval id cannot return an earlier grant. Returns ``None``
-        only for an unknown approval id.
+        for an unknown approval id, and for an interrupt (``interrupt`` set
+        while waiting): an interrupt exits the wait without consuming the
+        pending approval and without granting it.
         """
         pending = self.store.get(approval_id)
         if pending is None:
@@ -496,6 +499,8 @@ class OverlayHud:
             decision = self._decision_for(approval_id, prior_ids)
             if decision is not None:
                 return decision
+            if interrupt is not None and interrupt.is_set():
+                return None
             now = float(self._now())
             wait_left = None
             if limit is not None:

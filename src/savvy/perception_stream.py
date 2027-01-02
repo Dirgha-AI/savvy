@@ -38,6 +38,9 @@ class FrameEvent:
     height: int = 0
     elements: tuple = ()
     error: str | None = None
+    image: bytes | None = field(default=None, repr=False)
+    capture_form: str = "text"
+    image_size: tuple[int, int] | None = None
 
     def to_receipt_dict(self) -> dict:
         return {
@@ -143,7 +146,11 @@ class LoopbackFrameSource:
                 seq=self._seq, timestamp=float(self._clock()), frame=frame,
                 changed_regions=changed, digest=digest, width=width, height=height,
                 elements=tuple(getattr(obs, "elements", ()) or ()),
-                error=getattr(obs, "error", None))
+                error=getattr(obs, "error", None),
+                image=(getattr(obs, "image", None)
+                       if getattr(obs, "capture_form", "text") == "model-form" else None),
+                capture_form=getattr(obs, "capture_form", "text"),
+                image_size=getattr(obs, "image_size", None))
             self._baseline = frame
             self._latest = event
             self._frames.append(event)

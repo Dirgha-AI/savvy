@@ -1,6 +1,7 @@
 """Live OS display/window probe tests: SAVVY_LIVE gate, parsers, injected backends."""
 from __future__ import annotations
 
+import contextlib
 import json
 import sys
 import unittest
@@ -164,19 +165,31 @@ class WindowProbeTests(unittest.TestCase):
         self.assertEqual(parse_apple_windows("short\trow"), [])
 
 
+@contextlib.contextmanager
+def _linux_probe(runner_patch):
+    """Pin the live probe to the Linux (xrandr/wmctrl) path on every OS.
+
+    The default probe follows the host platform: on macOS it calls
+    osascript/CoreGraphics and on Windows PowerShell, so a test that injects
+    the xrandr runner must also pin the platform to stay deterministic.
+    """
+    with mock.patch("savvy.live_probe.platform_name", lambda name=None: "linux"),             runner_patch:
+        yield
+
+
 class LiveDefaultsTests(unittest.TestCase):
     def test_detect_topology_uses_live_probe_only_when_enabled(self):
         with self.assertRaises(TopologyError):
             detect_topology(env={})
-        with mock.patch("savvy.live_probe.run_command",
-                        lambda argv: FakeProc(XRANDR)):
+        with _linux_probe(mock.patch("savvy.live_probe.run_command",
+                                     lambda argv: FakeProc(XRANDR))):
             topology = detect_topology(env=LIVE)
         self.assertEqual(topology.primary.display_id, "HDMI-1")
         self.assertEqual(len(topology.displays), 2)
 
     def test_live_display_probe_failure_fails_closed(self):
-        with mock.patch("savvy.live_probe.run_command",
-                        side_effect=FileNotFoundError("xrandr")):
+        with _linux_probe(mock.patch("savvy.live_probe.run_command",
+                                     side_effect=FileNotFoundError("xrandr"))):
             with self.assertRaises(TopologyError):
                 detect_topology(env=LIVE)
 
@@ -186,8 +199,8 @@ class LiveDefaultsTests(unittest.TestCase):
               "primary": True}])})
         with self.assertRaises(WindowError):
             WindowManager(topology, env={})
-        with mock.patch("savvy.live_probe.run_command",
-                        lambda argv: FakeProc(WMCTRL)):
+        with _linux_probe(mock.patch("savvy.live_probe.run_command",
+                                     lambda argv: FakeProc(WMCTRL))):
             manager = WindowManager(topology, env=LIVE)
             windows = manager.list_windows()
         self.assertEqual([w.window_id for w in windows], ["0x03a00003", "0x03a00001"])

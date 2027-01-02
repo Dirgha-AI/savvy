@@ -940,6 +940,17 @@ class ExecutorTests(unittest.TestCase):
         self.assertEqual(approved.status, "dry_run")
         self.assertEqual(self.server.requests, [])
 
+    def test_denied_dict_and_unknown_approval_fail_closed(self):
+        executor = self.make()
+        for handle in ({"granted": False, "status": "denied"},
+                       {"granted": "yes"}, object()):
+            outcome = executor.act(click_step("button", "Delete Item Alpha"),
+                                   approval=handle)
+            self.assertEqual(outcome.status, "needs_approval", repr(handle))
+        granted = executor.act(click_step("button", "Delete Item Alpha"),
+                               approval={"granted": True, "status": "granted"})
+        self.assertEqual(granted.status, "dry_run")
+
     def test_live_gate_block_approval_and_mode_fail_closed(self):
         executor = self.make(mode=ActuationMode.DRIVE)
         blocked = executor.act(type_step("textbox", "Email", "my password is hunter2"))
@@ -1136,6 +1147,88 @@ class A11yHelperTests(unittest.TestCase):
             self.assertTrue(first.path.startswith(str(Path(tmp))))
             doc = store.save_json("a11y", "snap", {"elements": []})
             self.assertTrue(doc.path.endswith(".json"))
+
+
+class FrameSwitchTests(unittest.TestCase):
+    """Selector-free frame switching: switch scope into an iframe by index or back."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.receipts = ReceiptLog(self.root / "receipts.jsonl")
+
+    def make(self, mode=ActuationMode.DRY_RUN, transport=None):
+        self.transport = transport if transport is not None else FrameFakeTransport()
+        return BrowserExecutor(
+            transport=self.transport,
+            artifacts=ArtifactStore(self.root / "artifacts"),
+            receipts=self.receipts,
+            mode=mode,
+        )
+
+    def test_frame_dry_run_plans_without_dispatch(self):
+        executor = self.make()
+        outcome = executor.act({"kind": "frame", "index": 0})
+        self.assertEqual(outcome.status, "dry_run")
+        self.assertEqual(self.transport.calls, [])
+        self.assertEqual(executor.planned[-1], ("frame", {"index": 0}))
+
+    def test_frame_switches_scope_and_acts_inside_it(self):
+        executor = self.make(mode=ActuationMode.DRIVE)
+        switched = executor.act({"kind": "frame", "index": 0})
+        self.assertEqual(switched.status, "executed")
+        self.assertEqual(self.transport.calls[0],
+                         ("frame", {"index": 0}))
+        clicked = executor.act(click_step("button", "Continue"))
+        self.assertEqual(clicked.status, "executed")
+        self.assertEqual(self.transport.calls[-1][0], "click")
+        back = executor.act({"kind": "frame", "top": True})
+        self.assertEqual(back.status, "executed")
+        self.assertEqual(self.transport.calls[-1], ("frame", {"top": True}))
+
+    def test_frame_cross_origin_error_is_a_typed_outcome(self):
+        transport = FrameFakeTransport(error="cross-origin iframe")
+        executor = self.make(mode=ActuationMode.DRIVE, transport=transport)
+        outcome = executor.act({"kind": "frame", "index": 0})
+        self.assertEqual(outcome.status, "error")
+        self.assertIn("cross-origin iframe", outcome.reason)
+
+    def test_frame_step_validation(self):
+        executor = self.make()
+        for step in ({"kind": "frame"}, {"kind": "frame", "index": -1},
+                     {"kind": "frame", "index": True}, {"kind": "frame", "index": "0"}):
+            outcome = executor.act(step)
+            self.assertEqual(outcome.status, "blocked", step)
+            self.assertIn("index", outcome.reason)
+
+    def test_frame_switch_is_not_an_approval_gated_action(self):
+        executor = self.make(mode=ActuationMode.DRIVE)
+        outcome = executor.act({"kind": "frame", "index": 0})
+        self.assertEqual(outcome.status, "executed")
+
+
+class FrameFakeTransport:
+    """Minimal transport: frame switching plus one button inside the frame."""
+
+    def __init__(self, error=None):
+        self.calls = []
+        self.error = error
+
+    def call(self, method, params):
+        self.calls.append((method, dict(params)))
+        if method == "a11y_snapshot":
+            return {"elements": [{"role": "button", "name": "Continue"}]}
+        if method == "frame":
+            if self.error is not None:
+                raise RuntimeError(self.error)
+            if params.get("top"):
+                return {"ok": True, "top": True}
+            return {"ok": True, "frame": {"index": params.get("index"),
+                                          "name": "pay", "src": "https://pay.test/frame"}}
+        if method == "click":
+            return {"ok": True, "ref": params.get("ref", 1)}
+        raise AssertionError(f"unexpected call {method} {params}")
 
 
 if __name__ == "__main__":

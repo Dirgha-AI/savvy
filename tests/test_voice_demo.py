@@ -294,10 +294,58 @@ class LoadSttTests(unittest.TestCase):
         with mock.patch.object(demo, "run_demo", fake_run_demo):
             self.assertEqual(demo.main(["--selftest"]), 0)
             self.assertEqual(captured["stt_prefer"], "auto")
+            self.assertEqual(captured["out_dir"], ".")
             self.assertEqual(demo.main(["--stt", "sherpa"]), 0)
             self.assertEqual(captured["stt_prefer"], "sherpa")
+            self.assertEqual(demo.main(["--stt", "whisper-cpp",
+                                        "--out-dir", str(self.tmp)]), 0)
+            self.assertEqual(captured["stt_prefer"], "whisper-cpp")
+            self.assertEqual(captured["out_dir"], str(self.tmp))
         with self.assertRaises(SystemExit):
             demo.main(["--stt", "bogus"])
+
+    def test_forced_whisper_cpp_reports_missing_runtime(self):
+        model_path = self.tmp / "missing.bin"
+
+        class Missing:
+            def __init__(self):
+                self.model = model_path
+
+            def _binary(self):
+                raise RuntimeError("whisper.cpp binary 'whisper-cli' not found")
+
+        lines = []
+        with mock.patch("savvy.voice_whisper_cpp.WhisperCppSTT", Missing):
+            stt = demo.load_stt("tiny", out=lines.append, prefer="whisper-cpp")
+        self.assertIsNone(stt)
+        self.assertTrue(any("no whisper.cpp STT" in line for line in lines))
+
+    def test_forced_whisper_cpp_returns_loaded_adapter(self):
+        model_path = self.tmp / "model.bin"
+        model_path.write_bytes(b"model")
+
+        class Loaded:
+            def __init__(self):
+                self.model = model_path
+
+            def _binary(self):
+                return "/usr/bin/whisper-cli"
+
+        lines = []
+        with mock.patch("savvy.voice_whisper_cpp.WhisperCppSTT", Loaded):
+            stt = demo.load_stt("tiny", out=lines.append, prefer="whisper-cpp")
+        self.assertIsInstance(stt, Loaded)
+        self.assertTrue(any("stt: whisper.cpp" in line for line in lines))
+
+    def test_play_without_a_player_names_the_missing_output(self):
+        if sys.platform == "win32":
+            self.skipTest("winsound path is Windows-specific")
+        wav = self.tmp / "tone.wav"
+        wav.write_bytes(b"RIFF....WAVE")
+        lines = []
+        with mock.patch.object(demo.shutil, "which", return_value=None):
+            demo.play(str(wav), out=lines.append)
+        self.assertTrue(any("playback skipped" in line for line in lines))
 
     def test_run_demo_calls_load_stt_with_prefer(self):
         capture = FakeCapture([b"\x00\x00" * (BYTES_PER_SECOND // 2)])

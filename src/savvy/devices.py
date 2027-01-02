@@ -49,6 +49,9 @@ class PhoneAction:
         if self.name == "swipe":
             return (f"input swipe {s(self.rx, width)} {s(self.ry, height)} "
                     f"{s(self.rx2, width)} {s(self.ry2, height)} {self.duration_ms}")
+        if self.name == "long_press":
+            return (f"input swipe {s(self.rx, width)} {s(self.ry, height)} "
+                    f"{s(self.rx, width)} {s(self.ry, height)} {self.duration_ms}")
         if self.name == "type":
             return "input text '" + self.text.replace("'", "'\\''") + "'"
         if self.name == "launch":
