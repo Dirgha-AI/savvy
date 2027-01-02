@@ -60,6 +60,26 @@ pip install dirgha-savvy
 savvy doctor
 ```
 
+### MCP server
+
+`uvx` runs the published package without a checkout:
+
+```bash
+uvx --from dirgha-savvy savvy mcp
+```
+
+`savvy-mcp` is the same server as a bare command (for hosts that take no subcommand). The gate stays in the server; a host prompt can only add to it. Point a host at the command:
+
+```json title="claude_desktop_config.json, or Cursor's ~/.cursor/mcp.json"
+{"mcpServers": {"savvy": {"command": "uvx", "args": ["--from", "dirgha-savvy", "savvy", "mcp"]}}}
+```
+
+```json title=".vscode/mcp.json"
+{"servers": {"savvy": {"type": "stdio", "command": "uvx", "args": ["--from", "dirgha-savvy", "savvy", "mcp"]}}}
+```
+
+Any other stdio host takes the same command and arguments; OpenCode and Hermes adapters are described in [`docs/mcp-tools.md`](docs/mcp-tools.md).
+
 From source, with the Rust core:
 
 ```bash
