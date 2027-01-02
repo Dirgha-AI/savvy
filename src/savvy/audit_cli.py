@@ -12,6 +12,8 @@ from .audit_export import (
     siem_cef, siem_jsonl, signer_from_seed, verify_bundle, verify_records, write_bundle,
 )
 
+from .export_envelope import wrap_export
+
 from .telemetry import (
     DEFAULT_TIMEOUT_S, TelemetryError, export_otlp, otlp_json,
 )
@@ -73,6 +75,14 @@ def _cmd_export(args) -> int:
             payload = {"ok": True, "written": str(args.out), "count": len(records)}
     else:
         raise AuditExportError(f"unknown export format {fmt!r}", "audit_format_invalid")
+    if args.envelope:
+        if args.out:
+            raise AuditExportError("--envelope writes the envelope to stdout; omit --out",
+                                   "audit_format_invalid")
+        envelope_format = {"bundle": "audit-bundle", "jsonl": "siem-jsonl", "cef": "siem-cef"}[fmt]
+        payload = wrap_export(payload, format=envelope_format,
+                              exported_at=args.generated_at,
+                              redacted=fmt != "bundle")
     if isinstance(payload, str):
         sys.stdout.write(payload)
     else:
@@ -125,6 +135,8 @@ def main(argv: list[str] | None = None) -> int:
                      help="environment variable holding the 32-byte hex signing seed")
     exp.add_argument("--generated-at", default=None,
                      help="fixed ISO-8601 timestamp (for reproducible output)")
+    exp.add_argument("--envelope", action="store_true",
+                     help="wrap the export in a dirgha.export-envelope/v1 envelope on stdout")
     exp.set_defaults(func=_cmd_export)
     ver = sub.add_parser("verify", help="verify an audit bundle offline")
     ver.add_argument("bundle")
