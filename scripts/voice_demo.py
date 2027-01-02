@@ -156,6 +156,17 @@ def load_stt(model_size: str, out=print, prefer: str = "auto"):
     ``"faster-whisper"`` or ``"whisper-cpp"`` forces one path. Returns None
     after printing why no STT could be loaded.
     """
+    if prefer == "tinyasr":
+        from savvy.voice_tinyasr import TinyAsrSTT
+
+        try:
+            stt = TinyAsrSTT()
+            stt._ensure_loaded()  # noqa: SLF001 - eager check, exit 4 if missing
+            out(f"stt: tinyasr ({stt.model_path})")
+            return stt
+        except Exception as exc:  # missing library, missing model
+            out(f"no tinyasr STT: {exc}")
+            return None
     if prefer == "whisper-cpp":
         from savvy.voice_whisper_cpp import WhisperCppSTT
 
@@ -400,10 +411,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", default="tiny", help="faster-whisper size (tiny|base)")
     parser.add_argument(
         "--stt",
-        choices=("auto", "sherpa", "faster-whisper", "whisper-cpp"),
+        choices=("auto", "sherpa", "faster-whisper", "whisper-cpp", "tinyasr"),
         default="auto",
         help="STT backend: auto tries sherpa-onnx then faster-whisper (default); "
-             "whisper-cpp uses the whisper.cpp CLI",
+             "whisper-cpp uses the whisper.cpp CLI; tinyasr uses TinyASR C API",
     )
     parser.add_argument("--out-dir", default=".",
                         help="directory for demo.wav, tts_out.wav and receipts.jsonl")
