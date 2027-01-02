@@ -12,6 +12,8 @@ from .audit_export import (
     siem_cef, siem_jsonl, signer_from_seed, verify_bundle, verify_records, write_bundle,
 )
 
+from .export_envelope import redact_value, wrap_export
+
 from .telemetry import (
     DEFAULT_TIMEOUT_S, TelemetryError, export_otlp, otlp_json,
 )
@@ -40,6 +42,11 @@ def _write(path: str, text: str) -> None:
         raise AuditExportError(f"cannot write {path}: {exc}", "audit_write_failed") from exc
 
 
+def _redacted(records: list[dict], args) -> list[dict]:
+    """Redact receipt payloads before a SIEM format renders them (escaping happens after)."""
+    return [{**rec, "payload": redact_value(rec["payload"])} for rec in records]
+
+
 def _cmd_export(args) -> int:
     records = load_records(args.receipts)
     ok, message = verify_records(records)
@@ -47,6 +54,9 @@ def _cmd_export(args) -> int:
         raise AuditExportError(f"receipt chain does not verify: {message}",
                                "audit_chain_invalid")
     fmt = args.format
+    if args.envelope and args.out:
+        raise AuditExportError("--envelope writes the envelope to stdout; omit --out",
+                               "audit_format_invalid")
     if fmt == "bundle":
         seed = _seed(args.key_env)
         signer = signer_from_seed(seed) if seed is not None else None
@@ -62,17 +72,26 @@ def _cmd_export(args) -> int:
         else:
             payload = bundle
     elif fmt == "jsonl":
-        payload = siem_jsonl(records, timestamp=args.generated_at)
+        payload = siem_jsonl(_redacted(records, args) if args.envelope else records,
+                             timestamp=args.generated_at)
         if args.out:
             _write(args.out, payload)
             payload = {"ok": True, "written": str(args.out), "count": len(records)}
     elif fmt == "cef":
-        payload = siem_cef(records)
+        payload = siem_cef(_redacted(records, args) if args.envelope else records)
         if args.out:
             _write(args.out, payload)
             payload = {"ok": True, "written": str(args.out), "count": len(records)}
     else:
         raise AuditExportError(f"unknown export format {fmt!r}", "audit_format_invalid")
+    if args.envelope:
+        envelope_format = {"bundle": "audit-bundle", "jsonl": "siem-jsonl", "cef": "siem-cef"}[fmt]
+        try:
+            payload = wrap_export(payload, format=envelope_format,
+                                  exported_at=args.generated_at,
+                                  redacted=fmt != "bundle")
+        except ValueError as exc:
+            raise AuditExportError(str(exc), "audit_envelope_invalid") from exc
     if isinstance(payload, str):
         sys.stdout.write(payload)
     else:
@@ -125,6 +144,8 @@ def main(argv: list[str] | None = None) -> int:
                      help="environment variable holding the 32-byte hex signing seed")
     exp.add_argument("--generated-at", default=None,
                      help="fixed ISO-8601 timestamp (for reproducible output)")
+    exp.add_argument("--envelope", action="store_true",
+                     help="wrap the export in a dirgha.export-envelope/v1 envelope on stdout")
     exp.set_defaults(func=_cmd_export)
     ver = sub.add_parser("verify", help="verify an audit bundle offline")
     ver.add_argument("bundle")

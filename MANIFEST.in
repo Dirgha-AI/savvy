@@ -1,3 +1,4 @@
 include LICENSE NOTICE README.md CHANGELOG.md CONTRIBUTING.md SECURITY.md ROADMAP.md
 recursive-include docs *.md
 recursive-include schema *.json
+recursive-include src/savvy *.json

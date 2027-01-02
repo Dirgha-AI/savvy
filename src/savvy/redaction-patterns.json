@@ -1,0 +1,22 @@
+{
+  "schema": "dirgha.redaction-patterns/v1",
+  "description": "Shared redaction rules for public exports (dirgha session-export and savvy audit export). Owned by Dirgha-AI/dirgha; vendored copies are checked by Dirgha-AI/.github scripts/contracts.mjs.",
+  "redacted": "[REDACTED]",
+  "patterns": [
+    { "source": "-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----", "flags": "g" },
+    { "source": "\\bsk-[A-Za-z0-9_-]{16,}\\b", "flags": "g" },
+    { "source": "\\bgh[pousr]_[A-Za-z0-9]{20,}\\b", "flags": "g" },
+    { "source": "\\bgithub_pat_[A-Za-z0-9_]{20,}\\b", "flags": "g" },
+    { "source": "\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b", "flags": "g" },
+    { "source": "\\bxox[baprs]-[A-Za-z0-9-]{10,}\\b", "flags": "g" },
+    { "source": "\\bAIza[0-9A-Za-z_-]{30,}\\b", "flags": "g" },
+    { "source": "\\bnpm_[A-Za-z0-9]{36}\\b", "flags": "g" },
+    { "source": "\\bhf_[A-Za-z0-9]{30,}\\b", "flags": "g" },
+    { "source": "\\beyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\b", "flags": "g" },
+    { "source": "\\b(Bearer\\s+)[A-Za-z0-9._~+/-]{12,}=*", "flags": "gi" },
+    { "source": "\\b(Basic\\s+)[A-Za-z0-9+/=]{16,}", "flags": "gi" },
+    { "source": "((?:api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|secret|password|passwd|authorization)\\s*[:=]\\s*[\"']?)[^\\s\"',;]{8,}", "flags": "gi" }
+  ],
+  "opaqueToken": { "pattern": "[A-Za-z0-9+/_=-]{32,}", "flags": "g", "minLength": 32, "minEntropy": 3.5 },
+  "secretKeys": "^(?:api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|secret|password|passwd|authorization|auth|cookie|set-cookie|private[_-]?key|session[_-]?token|bearer)$"
+}
