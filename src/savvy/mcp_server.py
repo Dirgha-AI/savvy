@@ -25,6 +25,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from . import mcp_actuate
 from . import mcp_approval
 from . import mcp_live
 from .approval import action_hash as canonical_action_hash
@@ -345,9 +346,13 @@ def _json_text(payload: dict) -> str:
     return json.dumps(payload, sort_keys=True, separators=(",", ":"))
 
 
-def _act_reply(args: dict, session: McpSession) -> str:
-    """Reply for ``savvy_act``: dry-run description plus approval handling."""
-    return _action_reply("act", _read_action(args), args, session)
+def _action_result(id_token: str, label: str, action: Action, args: dict,
+                   session: McpSession) -> str:
+    """Wrap an action reply: dry-run text or a live MCP result (fail-closed)."""
+    reply = _action_reply(label, action, args, session)
+    if isinstance(reply, mcp_live.LiveToolReply):
+        return _ok_content(id_token, reply.content, is_error=reply.is_error)
+    return _ok(id_token, reply)
 
 
 def _action_arg_error(args: dict) -> str | None:
@@ -362,7 +367,7 @@ def _action_arg_error(args: dict) -> str | None:
 
 
 def _action_reply(label: str, action: Action, args: dict,
-                  session: McpSession) -> str:
+                  session: McpSession) -> str | mcp_live.LiveToolReply:
     """Reply for one mutating-capable action tool (``act``, ``click``, ``type``).
 
     Read-only and blocked actions keep the plain dry-run line. A mutating
@@ -386,11 +391,9 @@ def _action_reply(label: str, action: Action, args: dict,
         expected = expected if isinstance(expected, str) else ""
         outcome = store.consume(approval_id, expected, action)
         if outcome.ok and not outcome.replay:
-            return msg + (
-                f"; approval accepted: id={approval_id} "
-                f"action_hash={outcome.ticket.action_hash} (dry-run executed once; "
-                f"no live actuation in this core)"
-            )
+            return mcp_actuate.approved_action_reply(
+                label, action, args, session=session, approval_id=approval_id,
+                action_hash=outcome.ticket.action_hash, dry_run_msg=msg)
         if outcome.ok and outcome.replay:
             return msg + (
                 f"; approval replay: id={approval_id} "
@@ -412,11 +415,10 @@ def _action_reply(label: str, action: Action, args: dict,
         if ticket.status == mcp_approval.STATUS_APPROVED:
             executed = store.consume(ticket.approval_id, ticket.action_hash, action)
             if executed.ok:
-                return msg + (
-                    f"; approval accepted: id={ticket.approval_id} "
-                    f"action_hash={ticket.action_hash} (dry-run executed once; "
-                    f"no live actuation in this core)"
-                )
+                return mcp_actuate.approved_action_reply(
+                    label, action, args, session=session,
+                    approval_id=ticket.approval_id, action_hash=ticket.action_hash,
+                    dry_run_msg=msg)
         if ticket.status == mcp_approval.STATUS_DENIED:
             return msg + f"; approval denied: id={ticket.approval_id}; not executed"
         if ticket.status == mcp_approval.STATUS_EXPIRED:
@@ -506,7 +508,7 @@ def _dispatch_call(request: dict, id_token: str,
         error = _action_arg_error(args)
         if error is not None:
             return _err(id_token, error)
-        return _ok(id_token, _act_reply(args, session))
+        return _action_result(id_token, "act", _read_action(args), args, session)
     if name == "savvy_approval":
         return _approval_reply(args, session, id_token)
     if name == "savvy_decide":
@@ -545,13 +547,13 @@ def _dispatch_call(request: dict, id_token: str,
         if not isinstance(target, str) or not target.strip():
             return _err(id_token, "target required")
         action = Action(kind="click", text=str_arg("text"), target=target)
-        return _ok(id_token, _action_reply("click", action, args, session))
+        return _action_result(id_token, "click", action, args, session)
     if name == "savvy_type":
         text = args.get("text")
         if not isinstance(text, str):
             return _err(id_token, "text required")
         action = Action(kind="type", text=text, target=str_arg("target"))
-        return _ok(id_token, _action_reply("type", action, args, session))
+        return _action_result(id_token, "type", action, args, session)
     if name == "savvy_policy_check":
         error = _action_arg_error(args)
         if error is not None:
