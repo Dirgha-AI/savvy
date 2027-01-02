@@ -7,9 +7,39 @@ lazily and a missing runtime raises a typed error naming what to install.
 
 | Backend | Adapter | Runtime | Notes |
 |---|---|---|---|
+| TinyASR | `voice_tinyasr.TinyAsrSTT`, `voice_tinyasr.TinyAsrStream` | `libtinyasr` shared library + INT4 language pack + Silero VAD | Apache-2.0 on-device streaming STT; set `SAVVY_TINYASR_LIB`, `SAVVY_TINYASR_MODEL`, `SAVVY_TINYASR_VAD` |
 | faster-whisper | `voice_backends.FasterWhisperSTT`, `voice_local.FasterWhisperSTT` | `pip install dirgha-savvy[voice-local]` | CTranslate2, weights downloaded on first use |
 | sherpa-onnx | `voice_sherpa.SherpaSTT` | `pip install sherpa-onnx` | whisper tiny.en int8; model dir via `SAVVY_SHERPA_MODEL` |
 | whisper.cpp | `voice_whisper_cpp.WhisperCppSTT` | `whisper-cli` binary + GGML model | argv-only CLI (`-m`, `-f`, `-nt`, `-otxt`, `-of`), no shell |
+
+TinyASR ships no PyPI wheel: build `dkaraush/tinyasr` as a shared library
+(`cargo rustc --release --features c-api --lib -- --crate-type cdylib`, then
+copy `target/release/deps/libtinyasr-*.so`) and gunzip an INT4 pack plus
+`silero_vad.onnx` from `huggingface.co/TelegramMessenger/TinyASR`. `TinyAsrStream`
+emits `partial` / `final` / `eou` events shaped for `DuplexShell`, and `final`
+is only ever emitted from committed words (never revising partials) so spoken
+confirmations cannot approve unstable text. Call `TinyAsrSTT.close()` when done.
+
+## `savvy voice` CLI
+
+```
+savvy voice doctor [--json]        voice backend readiness and install hints
+savvy voice selftest [--json]      offline duplex + spoken-confirmation proof
+savvy voice transcribe WAV [--stt auto|tinyasr|whisper-cpp|sherpa|faster-whisper] [--json]
+```
+
+- `doctor` reports each STT backend (`tinyasr`, `whisper-cpp`, `faster-whisper`,
+  `sherpa-onnx`), a local TTS runtime and the ready realtime providers, with the
+  exact environment variables or packages still missing. `--strict` exits 1 when
+  no STT backend is ready.
+- `selftest` needs no microphone, model or network: it drives the real
+  `DuplexShell`, `SpokenApprover` and receipt chain over a scripted session and
+  proves spoken `no` / `yes` / hesitation, `BLOCK` never prompting and barge-in
+  dropping the interrupted turn's audio.
+- `transcribe` runs one 16 kHz mono PCM16 WAV through a local STT adapter; with
+  `--stt auto` it picks the first ready backend (TinyASR, whisper.cpp,
+  sherpa-onnx, faster-whisper). It is the quickest check that a TinyASR build
+  and its models load after setting `SAVVY_TINYASR_LIB` / `_MODEL` / `_VAD`.
 
 `WhisperCppSTT` refuses anything but a 16 kHz mono 16-bit PCM WAV, fails closed
 on a missing binary, missing model, non-zero exit, timeout, missing transcript

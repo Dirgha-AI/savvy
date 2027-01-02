@@ -201,6 +201,22 @@ def run_doctor(*, fix: bool = False, env: dict[str, str] | None = None,
         checks.append(_check("voice-local", WARN, f"optional packages not installed: {', '.join(missing)}",
                              'install with: pip install "dirgha-savvy[voice-local]" / sherpa-onnx'))
 
+    # TinyASR on-device STT (optional; env paths only, no Python package)
+    tinyasr_env = ("SAVVY_TINYASR_LIB", "SAVVY_TINYASR_MODEL", "SAVVY_TINYASR_VAD")
+    tinyasr = {name: (e.get(name) or "").strip() for name in tinyasr_env}
+    if all(tinyasr.values()) and all(Path(value).is_file() for value in tinyasr.values()):
+        checks.append(_check("voice-tinyasr", PASS,
+                             f"library and models present ({Path(tinyasr['SAVVY_TINYASR_MODEL']).name})"))
+    elif any(tinyasr.values()):
+        absent = [name for name, value in tinyasr.items() if not value or not Path(value).is_file()]
+        checks.append(_check("voice-tinyasr", WARN,
+                             f"partially configured (set/missing: {', '.join(absent)})",
+                             "see `savvy voice doctor` for the TinyASR build and model steps"))
+    else:
+        checks.append(_check("voice-tinyasr", WARN, "not configured (optional on-device STT)",
+                             "set SAVVY_TINYASR_LIB, SAVVY_TINYASR_MODEL and SAVVY_TINYASR_VAD; "
+                             "see `savvy voice doctor`"))
+
     counts = {PASS: 0, WARN: 0, FAIL: 0}
     for check in checks:
         counts[check["status"]] += 1
