@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Dirgha-AI/dirgha/blob/main/src/observability/export-envelope.schema.json",
+  "title": "Dirgha export envelope (dirgha.export-envelope/v1)",
+  "description": "Common envelope for session, audit and SIEM exports: schema id, source product, format, exportedAt (RFC 3339) and whether the public redaction pass ran. Owned by Dirgha-AI/dirgha; other repositories vendor a byte-identical copy and the Dirgha-AI/.github contracts check fails on drift.",
+  "type": "object",
+  "required": ["schema", "source", "format", "exportedAt", "redacted"],
+  "properties": {
+    "schema": { "const": "dirgha.export-envelope/v1" },
+    "source": { "type": "string", "minLength": 1 },
+    "format": {
+      "type": "string",
+      "enum": ["session-json", "session-jsonl", "session-html", "audit-bundle", "siem-jsonl", "siem-cef"]
+    },
+    "exportedAt": { "type": "string", "format": "date-time", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$" },
+    "redacted": { "type": "boolean" }
+  },
+  "additionalProperties": true
+}
