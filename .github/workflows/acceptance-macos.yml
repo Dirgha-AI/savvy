@@ -32,6 +32,12 @@ on:
       - 'scripts/macos_ax_acceptance.sh'
       - 'scripts/ax_smoke.py'
       - 'src/savvy/drivers/ax.py'
+      - 'src/savvy/display_topology.py'
+      - 'src/savvy/window_manager.py'
+      - 'src/savvy/live_probe.py'
+      - 'tests/test_live_desktop.py'
+      - 'tests/test_live_desktop_ci.py'
+      - 'scripts/live_desktop_tests.py'
       - 'src/savvy/a11y_live.py'
       - 'tests/test_a11y_live.py'
       - 'tests/fixtures/a11y_observer_acceptance.py'
@@ -55,6 +61,20 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Verify opt-in live tests stay opt in
+        env:
+          SAVVY_LIVE: ""
+        run: |
+          set -euo pipefail
+          python3 -m unittest tests.test_live_desktop
+          test ! -n "${SAVVY_LIVE:-}"
+      - name: Opt-in live desktop tests (SAVVY_LIVE=1)
+        env:
+          SAVVY_LIVE: "1"
+        run: |
+          set -euo pipefail
+          test "$SAVVY_LIVE" = 1
+          python3 scripts/live_desktop_tests.py --out "$RUNNER_TEMP/gate-out/live-tests"
       # No actions/setup-python here on purpose: the runner's system python3
       # is enough for the smoke script and the embedded verifier.
       - name: Preflight (fail if a required binary or display is missing)
@@ -70,3 +90,11 @@ jobs:
           name: ax-live-dump
           path: ${{ runner.temp }}/gate-out/
           if-no-files-found: warn
+      - name: Upload real desktop test evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: savvy-live-desktop-macos-${{ github.run_number }}
+          path: ${{ runner.temp }}/gate-out/live-tests/
+          if-no-files-found: error
+          retention-days: 7
