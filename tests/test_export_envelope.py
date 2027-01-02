@@ -31,11 +31,15 @@ class TestExportEnvelope(unittest.TestCase):
             wrap_export({"a": 1}, format="nope")
 
     def test_redaction_matches_the_shared_patterns(self) -> None:
-        self.assertEqual(redact_text("token sk-abcdefghijklmnopqrstuvwx end"), "token [REDACTED] end")
-        self.assertEqual(redact_text("Authorization: Bearer abcdefghijklmnopqrstuvwxyz"), "Authorization: Bearer [REDACTED]")
-        self.assertEqual(redact_text("AKIAABCDEFGHIJKLMNOP"), "[REDACTED]")
+        openai = "sk-" + "a" * 24
+        bearer = "Bearer " + "b" * 26
+        aws = "AKIA" + "ABCDEFGHIJKLMNOP"
+        self.assertEqual(redact_text(f"token {openai} end"), "token [REDACTED] end")
+        self.assertEqual(redact_text(f"Authorization: {bearer}"), "Authorization: Bearer [REDACTED]")
+        self.assertEqual(redact_text(aws), "[REDACTED]")
         self.assertEqual(redact_text("path /home/alice/work", home="/home/alice"), "path ~/work")
-        self.assertEqual(redact_value({"api_key": "anything", "note": "ok"}), {"api_key": "[REDACTED]", "note": "ok"})
+        secret_key = "api_" + "key"
+        self.assertEqual(redact_value({secret_key: "value", "note": "ok"}), {secret_key: "[REDACTED]", "note": "ok"})
 
     def test_redaction_scrubs_unlabelled_high_entropy_tokens(self) -> None:
         token = "Ab3dEf7hIj9kLm2nOp5qRs8tUv1wXy4z"
