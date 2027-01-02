@@ -63,7 +63,9 @@ TOOLS_JSON = (
     '"inputSchema":{"type":"object","required":["intent"],"properties":{"intent":{"type":"string"},'
     '"provider":{"type":"string"}}}},'
     '{"name":"savvy_act","description":"Execute one command after gate approval (dry-run default)",'
-    '"inputSchema":{"type":"object","required":["action"],"properties":{"action":{"type":"object"},'
+    '"inputSchema":{"type":"object","required":["action"],"properties":{"action":'
+    '{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","minLength":1},'
+    '"text":{"type":"string"},"target":{"type":"string"}}},'
     '"approved":{"type":"boolean"}}}},'
     '{"name":"savvy_decide","description":"Bounded judgment via decider plug",'
     '"inputSchema":{"type":"object","required":["question"],"properties":{"question":{"type":"string"},'
@@ -73,7 +75,9 @@ TOOLS_JSON = (
     '"inputSchema":{"type":"object","required":["workflow_id"],"properties":{"workflow_id":{"type":"string"}}}},'
     '{"name":"savvy_approval","description":"Approval-over-MCP: request, decide, inspect (action-hash bound)",'
     '"inputSchema":{"type":"object","required":["verb"],"properties":{"verb":{"type":"string",'
-    '"enum":["request","decide","status","events"]},"action":{"type":"object"},'
+    '"enum":["request","decide","status","events"]},"action":'
+    '{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","minLength":1},'
+    '"text":{"type":"string"},"target":{"type":"string"}}},'
     '"approval_id":{"type":"string"},"action_hash":{"type":"string"},'
     '"decision":{"type":"string","enum":["approve","deny"]}}}},'
     '{"name":"savvy_screenshot","description":"Capture the screen (dry-run core; descriptor only, no capture)",'
@@ -91,7 +95,9 @@ TOOLS_JSON = (
     '"target":{"type":"string"},"approval_id":{"type":"string"},"action_hash":{"type":"string"},'
     '"approved":{"type":"boolean"},"wait_ms":{"type":"integer"}}}},'
     '{"name":"savvy_policy_check","description":"Classify one action against the policy gate without executing it",'
-    '"inputSchema":{"type":"object","required":["action"],"properties":{"action":{"type":"object"}}}}]'
+    '"inputSchema":{"type":"object","required":["action"],"properties":{"action":'
+    '{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","minLength":1},'
+    '"text":{"type":"string"},"target":{"type":"string"}}}}}}]'
 )
 
 #: Ticket lifetime used both by the store and by the reply text, so a client
@@ -252,21 +258,27 @@ def tools_list_response(id_token: str) -> str:
 
 
 def _read_action(args: dict) -> Action:
-    """Read a tool ``action`` argument the way the Rust core does.
+    """Read a tool ``action`` argument, fail-closed on malformed input.
 
-    A non-object action yields empty members, so ``kind`` defaults to
-    ``click`` and ``text``/``target`` to empty.
+    ``action`` must be a JSON object with a non-empty string ``kind`` and
+    string ``text``/``target`` members. A malformed action raises
+    ``ValueError`` so the caller returns -32602 instead of coercing it to an
+    empty ``click`` whose hash and gate verdict say nothing about the
+    caller's command.
     """
     action = args.get("action")
-    members = action if isinstance(action, dict) else {}
-    kind = members.get("kind")
-    text = members.get("text")
-    target = members.get("target")
-    return Action(
-        kind=kind if isinstance(kind, str) else "click",
-        text=text if isinstance(text, str) else "",
-        target=target if isinstance(target, str) else "",
-    )
+    if not isinstance(action, dict):
+        raise ValueError("action must be an object")
+    kind = action.get("kind")
+    if not isinstance(kind, str) or not kind.strip():
+        raise ValueError("action kind must be a non-empty string")
+    text = action.get("text", "")
+    if not isinstance(text, str):
+        raise ValueError("action text must be a string")
+    target = action.get("target", "")
+    if not isinstance(target, str):
+        raise ValueError("action target must be a string")
+    return Action(kind=kind.strip(), text=text, target=target)
 
 
 def _int_arg(args: dict, key: str) -> int:
@@ -295,6 +307,17 @@ def _json_text(payload: dict) -> str:
 def _act_reply(args: dict, session: McpSession) -> str:
     """Reply for ``savvy_act``: dry-run description plus approval handling."""
     return _action_reply("act", _read_action(args), args, session)
+
+
+def _action_arg_error(args: dict) -> str | None:
+    """Return the -32602 message for a missing/malformed ``action``, or None."""
+    if "action" not in args:
+        return "action required"
+    try:
+        _read_action(args)
+    except ValueError as exc:
+        return str(exc)
+    return None
 
 
 def _action_reply(label: str, action: Action, args: dict,
@@ -377,7 +400,11 @@ def _approval_reply(args: dict, session: McpSession, id_token: str) -> str:
     if verb == "request":
         if "action" not in args:
             return _err(id_token, "action required")
-        outcome = store.request(_read_action(args))
+        try:
+            action = _read_action(args)
+        except ValueError as exc:
+            return _err(id_token, str(exc))
+        outcome = store.request(action)
         return _ok(id_token, _json_text(mcp_approval.ticket_payload(outcome, session.ttl_s)))
     if verb == "decide":
         approval_id = need("approval_id")
@@ -432,8 +459,9 @@ def _dispatch_call(request: dict, id_token: str,
             return _err(id_token, "intent required")
         return _ok(id_token, f"dry-run plan for: {intent}")
     if name == "savvy_act":
-        if "action" not in args:
-            return _err(id_token, "action required")
+        error = _action_arg_error(args)
+        if error is not None:
+            return _err(id_token, error)
         return _ok(id_token, _act_reply(args, session))
     if name == "savvy_approval":
         return _approval_reply(args, session, id_token)
@@ -475,8 +503,9 @@ def _dispatch_call(request: dict, id_token: str,
         action = Action(kind="type", text=text, target=str_arg("target"))
         return _ok(id_token, _action_reply("type", action, args, session))
     if name == "savvy_policy_check":
-        if "action" not in args:
-            return _err(id_token, "action required")
+        error = _action_arg_error(args)
+        if error is not None:
+            return _err(id_token, error)
         action = _read_action(args)
         risk, decision, reason = classify(action)
         return _ok(id_token, _json_text({
@@ -518,6 +547,9 @@ def handle_request(line: str, session: McpSession | None = None) -> str | None:
         if "method" not in request:
             return _rpc_error(id_token, -32600, "Invalid Request: missing method")
         return _rpc_error(id_token, -32600, "Invalid Request: method must be a string")
+    if method.startswith("notifications/"):
+        # JSON-RPC 2.0 notifications never get a response line.
+        return None
     if method == "initialize":
         return initialize_response(id_token)
     if method == "tools/list":

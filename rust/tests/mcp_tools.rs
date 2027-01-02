@@ -403,3 +403,22 @@ fn approval_requires_a_verb() {
     assert!(r.contains("\"code\":-32602"), "{r}");
     assert!(r.contains("verb required"), "{r}");
 }
+
+#[test]
+fn malformed_action_is_invalid_params_not_allow() {
+    let r = dispatch(&call("1", "savvy_policy_check", "\"action\":\"rm -rf /tmp/xyz\""), "1");
+    assert!(r.contains("\"code\":-32602"), "{r}");
+    assert!(r.contains("action must be an object"), "{r}");
+    assert!(!r.contains("\"decision\":\"Allow\""), "{r}");
+    let r = dispatch(&call("2", "savvy_act", "\"action\":{}"), "2");
+    assert!(r.contains("\"code\":-32602"), "{r}");
+    assert!(r.contains("action kind must be a non-empty string"), "{r}");
+    assert!(!r.contains("approval required"), "{r}");
+    let r = dispatch(&call("3", "savvy_act", ""), "3");
+    assert!(r.contains("action required"), "{r}");
+}
+
+#[test]
+fn notifications_get_no_reply_line() {
+    assert!(handle_request(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#).is_none());
+}

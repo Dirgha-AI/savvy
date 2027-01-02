@@ -99,6 +99,17 @@ class WriteNeedsApprovalTests(unittest.TestCase):
         self.assertNotIn("approval required", reply)
         self.assertEqual(self.session.approvals.pending(), [])
 
+    def test_malformed_action_is_rpc_error_not_a_ticket(self):
+        for payload in ("rm -rf /tmp/xyz", {}, {"kind": 5}, {"kind": "click", "target": 7}):
+            with self.subTest(payload=payload):
+                line = self.agent.send(call("savvy_act", {"action": payload}, 99))
+                self.assertEqual(error_of(line)["code"], -32602)
+                line = self.agent.send(
+                    call("savvy_approval", {"verb": "request", "action": payload}, 98)
+                )
+                self.assertEqual(error_of(line)["code"], -32602)
+                self.assertEqual(self.session.approvals.pending(), [])
+
     def test_blocked_action_never_gets_a_ticket(self):
         reply = self.agent.act(action={"kind": "script", "text": "sudo rm -rf /"})
         self.assertIn("decision=Block", reply)
@@ -111,10 +122,12 @@ class WriteNeedsApprovalTests(unittest.TestCase):
         self.assertIn("caller-supplied approved flag grants nothing", reply)
         self.assertNotIn("executed once", reply)
 
-    def test_non_object_action_is_classified_as_a_click(self):
-        reply = self.agent.act(action=None)
-        self.assertIn("kind=click", reply)
-        self.assertIn("approval required", reply)
+    def test_non_object_action_is_invalid_argument(self):
+        line = self.agent.send(call("savvy_act", {"action": None}, 97))
+        error = error_of(line)
+        self.assertEqual(error["code"], -32602)
+        self.assertIn("action must be an object", error["message"])
+        self.assertEqual(self.session.approvals.pending(), [])
 
     def test_sessions_do_not_share_tickets(self):
         reply = self.agent.act(action={"kind": "click", "text": "Pay"})
