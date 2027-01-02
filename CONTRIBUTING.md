@@ -137,6 +137,7 @@ maintainer said so for that specific change. Prepare the branch, then stop and a
 **PR checklist** (paste it into the description):
 
 - [ ] Focused tests pass locally; new modules have unit tests.
+- [ ] Live-device claims require real-host opt-in runs and evidence; headless CI cannot satisfy them.
 - [ ] Docs updated (`README.md`, `docs/quickstart.md`, or the relevant guide) if behaviour
       changed.
 - [ ] No secrets, keys, tokens, personal data or media in code, tests, fixtures or receipts.

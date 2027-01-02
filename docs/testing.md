@@ -78,8 +78,10 @@ alone before treating a failure as a regression.
   open a microphone or touch a real device. Use fake transports, fake capture sources,
   scripted runners and temp directories.
 - **Live perception is opt-in.** `tests/test_live_perception.py` skips itself unless
-  `SAVVY_LIVE=1` is set on Windows. CI never sets it. Set it only on your own machine when
-  you mean to read the real screen, and clean up any state you create.
+  `SAVVY_LIVE=1` is set on Windows. Ordinary CI never sets it; only the
+  macOS/Windows acceptance workflows opt in, and they use the strict live-test
+  runner below. Set it only on your own machine when you mean to read the real
+  screen, and clean up any state you create.
 - **No network.** Never construct real HTTP/SSE/WebSocket transports in unit tests; use
   `FakeTransport`, `FakeAxTransport`, `FakeAtspiTransport`, `FakeDuplexTransport`, or a
   loopback fake server. Browser tests use fakes; the optional CDP/extension tests use
@@ -139,12 +141,22 @@ alone before treating a failure as a regression.
 | Windows | `acceptance-windows.yml`: WinForms fixture + live UI Automation walk (observe, then click "Press Me" through `WindowsSendInput` and read the changed label); Chrome fixture page through `CdpTransport` + `DomDriver` (snapshot -> fill -> click) | Live UIA perception and a real SendInput click with UIA re-read on a Windows desktop; real Chrome page working through the DOM driver | `tests/test_uia.py`, `tests/test_windows_acceptance.py`, `tests/test_browser_cdp.py`, `tests/test_browser_dom.py`, `tests/test_screen_win.py`, `tests/fixtures/a11y/uia.json` (injected dumps, fake CDP servers) |
 | All platforms | — | — | `tests/` unittest suite (unittest on Ubuntu in `ci-fast`; Ubuntu/Windows/macOS in `ci-heavy`), benchmark regression gate, gate/red-team corpora, golden traces, licence and SBOM checks |
 
-**Real vs synthetic:** every test under `tests/` is hermetic (no real screen, input, browser, microphone or device); only the three `acceptance-*.yml` workflows and their `scripts/*_acceptance.*` drivers touch a real OS, and they run on disposable GitHub-hosted runners. The fixture windows and pages are synthetic inputs to the live drivers; the perception, parsing, clicking and verification paths are the shipping code.
+**Real vs synthetic:** with `SAVVY_LIVE` unset, every test under `tests/` is hermetic (no real screen, input, browser, microphone or device). Only the three `acceptance-*.yml` workflows, their `scripts/*_acceptance.*` drivers and the explicitly opted-in `scripts/live_desktop_tests.py` path touch a real OS, on disposable GitHub-hosted runners. The fixture windows and pages are synthetic inputs to the live drivers; the perception, parsing, clicking and verification paths are the shipping code. Opt-in live tests are a separate acceptance tier, not a claim that ordinary unit discovery runs without a host.
 
 ## Acceptance scripts and evidence
 
 Acceptance scripts perform real OS automation on a disposable runner or a host you control.
-They are not part of the default test suite.
+They are not part of the default test suite. The macOS/Windows workflows also
+run `scripts/live_desktop_tests.py` with `SAVVY_LIVE=1`. That runner imports only
+its platform's named live-test modules, runs real display enumeration, and on
+Windows runs the existing screen-capture smoke through the repository's opt-in
+tests. It writes `report.json` and `live-tests.txt` under `gate-out/live-tests/`;
+the `savvy-live-desktop-<platform>-<run>` artifacts are retained for seven days.
+Missing tests, a zero-test run or any skip, failure or unsupported platform
+fails acceptance rather than silently passing an absent host prerequisite.
+Ordinary Python discovery never enables live mode. Live-desktop evidence covers
+attended macOS/Windows hosts only; physical-device farms and OS architectures
+without a recorded run remain open.
 
 **Linux AT-SPI** (`scripts/linux_atspi_acceptance.sh [out-dir]`):
 

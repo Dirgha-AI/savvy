@@ -413,7 +413,7 @@ receipts and caveats, are in [benchmarks.md](benchmarks.md).
 | Python core | Config, gate, grammar, session, receipts, privacy, memory, macros, skills, planner loop, actuator, verifier, MCP client | - |
 | Rust core | `doctor`, `parse`, `bench`, `replay`, `mcp`, `demo parse\|gate\|receipt\|replay` | - |
 | Drivers | UIA (Windows), AX (macOS), AT-SPI (Linux), browser DOM/CDP/extension, WDA (iOS), Android ADB, Windows screen capture | Real device executors are injected |
-| Voice | Registry, lazy local backends, sherpa-onnx STT, voice loop with barge-in, realtime provider records, Windows mic capture, dictation sinks, code-dictation formatting/editing with a first-partial latency budget | Product shell wiring for wake word and duplex is pending |
+| Voice | Registry, lazy local backends, TinyASR streaming STT, sherpa-onnx STT, voice loop with barge-in, duplex shell with spoken confirmation and WebSocket Realtime transport, realtime provider records, Windows mic capture, dictation sinks, code-dictation formatting/editing with a first-partial latency budget; `savvy voice doctor|selftest|transcribe` CLI | Interactive `savvy voice` mic-to-speaker session and wake-word shell wiring are pending |
 | UI / overlay | Render-only `shell/overlay.html`; stdlib loopback HUD `savvy.overlay` with approval prompt, highlight and receipted decisions (`docs/overlay.md`) | Native always-on-top window and OS-level capture exclusion pending |
 | Decider | `RulesDecider` offline; calibration and remote plug in-tree | Trained decider runtime, ONNX export pending |
 | Planner / grounder | Line planner loop and stdlib SSE transport; prompt and SFT helpers | Any `Transport`; model weights are external |

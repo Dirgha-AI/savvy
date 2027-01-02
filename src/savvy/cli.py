@@ -140,6 +140,10 @@ def main(argv: list[str] | None = None) -> int:
         from .task_cli import main as task_main
 
         return task_main(args[1:])
+    if args[0] == "voice":
+        from .voice_cli import main as voice_main
+
+        return voice_main(args[1:])
     if args[0] == "totp":
         from .totp_cli import main as totp_main
 
@@ -246,6 +250,7 @@ def main(argv: list[str] | None = None) -> int:
         print("       savvy schedule add|list|remove|tick ...")
         print("       savvy webhook sign|verify|serve ...")
         print("       savvy run --instruction TEXT (--script FILE | --base-url URL)")
+        print("       savvy voice doctor [--json] | selftest [--json] | transcribe WAV [--stt ...]")
         print("       savvy models list|show|serve <id>|default")
         print("       savvy parse TEXT [--native] [--json]")
         print("       savvy trajectories show <path> [--json]")
@@ -268,7 +273,7 @@ def main(argv: list[str] | None = None) -> int:
         print("       savvy grounding-eval --dataset FILE [--threshold 0.55] [--json]")
         print("       savvy workflow validate|plan FILE [--json]")
         return 0
-    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, schedule, webhook, audit, clipboard, pool, record, osworld, run, models, parse, instabox, totp, preflight, live-gate, live-browser, live-ci, desktop-seat, evaluate-pair, grounding-eval)")
+    print(f"unknown command: {args[0]} (available: doctor, demo, mcp, noca, task, voice, schedule, webhook, audit, clipboard, pool, record, osworld, run, models, parse, instabox, totp, preflight, live-gate, live-browser, live-ci, desktop-seat, evaluate-pair, grounding-eval)")
     return 2
 
 

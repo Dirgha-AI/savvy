@@ -23,8 +23,18 @@ on:
       - 'src/savvy/browser_a11y.py'
       - 'src/savvy/browser_dom.py'
       - 'tests/test_windows_acceptance.py'
+      - 'src/savvy/display_topology.py'
+      - 'src/savvy/window_manager.py'
+      - 'src/savvy/live_probe.py'
+      - 'src/savvy/drivers/screen_win.py'
+      - 'tests/test_live_desktop.py'
+      - 'tests/test_live_desktop_ci.py'
+      - 'tests/test_live_perception.py'
+      - 'scripts/live_desktop_tests.py'
       - 'src/savvy/live_gate.py'
       - 'tests/test_live_gate.py'
+      - 'scripts/live_preflight.py'
+      - 'tests/test_live_preflight.py'
       - '.github/workflows/acceptance-windows.yml'
 
 permissions:
@@ -44,6 +54,20 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
+      - name: Preflight (fail if a required binary or display is missing)
+        run: python scripts/live_preflight.py --platform windows
+      - name: Run perception tests without SAVVY_LIVE
+        env:
+          SAVVY_LIVE: ""
+        run: python -m unittest tests.test_live_desktop tests.test_live_perception
+      - name: Opt-in live desktop tests (SAVVY_LIVE=1)
+        shell: bash
+        env:
+          SAVVY_LIVE: "1"
+        run: |
+          set -euo pipefail
+          test "$SAVVY_LIVE" = 1
+          python scripts/live_desktop_tests.py --out gate-out/live-tests
       - name: Live acceptance gate (UIA + SendInput + Chrome CDP, receipted)
         env:
           PYTHONPATH: src
@@ -55,3 +79,11 @@ jobs:
           name: windows-live-dump
           path: gate-out/
           if-no-files-found: warn
+      - name: Upload real desktop test evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: savvy-live-desktop-windows-${{ github.run_number }}
+          path: gate-out/live-tests/
+          if-no-files-found: error
+          retention-days: 7
