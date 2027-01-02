@@ -60,10 +60,82 @@ class ShellTests(unittest.TestCase):
         ], speak=played, stop_speaking=stop,
             interpret=lambda text: None)
         result = shell.pump()
-        self.assertEqual(result["audio_bytes"], 3)
+        self.assertEqual(result["audio_bytes"], 5)
+        self.assertEqual(result["barge_ins"], 1)
+        self.assertEqual(result["dropped_audio"], 0)
+        self.assertEqual([len(c) for c in played.calls], [2, 2, 1])
+        self.assertEqual(len(stop.calls), 1)
+
+    def test_barge_words_cover_natural_interruptions_and_final(self):
+        for phrase in ("wait", "hold on", "no", "pause", "stop talking"):
+            shell, _, _ = self.shell([
+                {"type": "audio", "data": b"abc"},
+                {"type": "partial", "text": phrase},
+            ], speak=Recorder(), stop_speaking=Recorder(),
+                interpret=lambda text: None)
+            self.assertEqual(shell.pump()["barge_ins"], 1, phrase)
+        shell, _, _ = self.shell([
+            {"type": "audio", "data": b"abc"},
+            {"type": "final", "text": "stop"},
+        ], speak=Recorder(), stop_speaking=Recorder(),
+            interpret=lambda text: None)
+        self.assertEqual(shell.pump()["barge_ins"], 1)
+
+    def test_stopwatch_and_silent_agent_do_not_barge(self):
+        stop = Recorder()
+        played = Recorder()
+        shell, transport, _ = self.shell([
+            {"type": "audio", "data": b"abc"},
+            {"type": "final", "text": "Done"},
+            {"type": "done"},
+        ], speak=played, stop_speaking=stop, interpret=lambda text: None)
+        shell.pump()
+        self.assertFalse(shell._speaking)
+        transport.script.extend([{"type": "partial", "text": "stopwatch for five minutes"},
+                                 {"type": "partial", "text": "stop"}])
+        result = shell.pump()
+        self.assertEqual(result["barge_ins"], 0)
+        self.assertEqual(stop.calls, [])
+
+    def test_new_reply_audio_before_final_plays_after_barge(self):
+        played = Recorder()
+        shell, _, _ = self.shell([
+            {"type": "audio", "data": b"A" * 1000},
+            {"type": "partial", "text": "stop"},
+            {"type": "audio", "data": b"N" * 1000},
+            {"type": "audio", "data": b"M" * 1000},
+            {"type": "final", "text": "stop and open settings"},
+            {"type": "audio", "data": b"O" * 1000},
+        ], speak=played, stop_speaking=Recorder(),
+            interpret=lambda text: None)
+        result = shell.pump()
+        self.assertEqual(result["barge_ins"], 1)
+        self.assertEqual(result["dropped_audio"], 0)
+        self.assertEqual(result["audio_bytes"], 4000)
+        self.assertEqual([len(c) for c in played.calls], [1000, 1000, 1000, 1000])
+
+    def test_audio_from_the_interrupted_turn_is_dropped(self):
+        played = Recorder()
+        shell, _, _ = self.shell([
+            {"type": "audio", "data": b"A" * 100, "turn": 1},
+            {"type": "partial", "text": "stop", "turn": 1},
+            {"type": "audio", "data": b"B" * 100, "turn": 1},
+            {"type": "audio", "data": b"C" * 100, "turn": 2},
+        ], speak=played, stop_speaking=Recorder(),
+            interpret=lambda text: None)
+        result = shell.pump()
         self.assertEqual(result["barge_ins"], 1)
         self.assertEqual(result["dropped_audio"], 1)
-        self.assertEqual([len(c) for c in played.calls], [2, 1])
+        self.assertEqual(result["audio_bytes"], 200)
+
+    def test_barge_in_tracks_planned_audio_without_speak_hook(self):
+        stop = Recorder()
+        shell, _, _ = self.shell([
+            {"type": "audio", "data": b"abc"},
+            {"type": "partial", "text": "stop"},
+        ], speak=None, stop_speaking=stop, interpret=lambda text: None)
+        result = shell.pump()
+        self.assertEqual(result["barge_ins"], 1)
         self.assertEqual(len(stop.calls), 1)
 
     def test_barge_in_state_persists_across_pumps(self):
@@ -160,6 +232,21 @@ class ShellTests(unittest.TestCase):
         result = run_duplex(provider, factory, env={"OPENAI_API_KEY": "k"})
         self.assertEqual(result["status"], "ok")
         self.assertEqual(called, [True])
+
+    def test_run_duplex_accepts_a_provider_id_string(self):
+        called = []
+
+        def factory(_provider):
+            called.append(_provider.provider_id)
+            return FakeDuplexTransport([{"type": "closed"}])
+
+        with self.assertRaises(VoiceBackendError):
+            run_duplex("openai-realtime", factory, env={})
+        self.assertEqual(called, [])
+        result = run_duplex("openai-realtime", factory,
+                            env={"OPENAI_API_KEY": "k"})
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(called, ["openai-realtime"])
 
 
 if __name__ == "__main__":

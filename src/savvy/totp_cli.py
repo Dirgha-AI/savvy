@@ -37,6 +37,10 @@ class SecretsFileInvalid(TotpCliError):
     code = "totp_secrets_file_invalid"
 
 
+def _posix_modes_enforced() -> bool:
+    return os.name == "posix"
+
+
 def secrets_path(explicit: str | None) -> Path:
     if explicit:
         return Path(explicit)
@@ -55,7 +59,10 @@ def load_secrets(path: Path) -> dict[str, str]:
         mode = path.stat().st_mode
     except OSError as exc:
         raise SecretsFileInvalid(f"cannot read TOTP secret store: {type(exc).__name__}") from None
-    if mode & 0o077:
+    if _posix_modes_enforced() and mode & 0o077:
+        # A POSIX mode check: on Windows os.stat() reports 0o666 for every file
+        # and chmod only toggles the read-only bit; the store's directory ACL
+        # (the user profile) is the boundary there.
         raise SecretsFileInsecure(
             f"TOTP secret store {path} must not be group/other readable (chmod 600)")
     try:

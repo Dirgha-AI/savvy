@@ -18,7 +18,7 @@ import subprocess
 import sys
 import tempfile
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Mapping, Sequence
 
 from ..display_topology import DisplayTopology, TopologyError
@@ -26,6 +26,7 @@ from ..perception import Rect
 from .screen_win import DEFAULT_HEIGHT, DEFAULT_WIDTH, CaptureError
 
 LIVE_ENV = "SAVVY_LIVE"
+CAPTURE_FORM_ENV = "SAVVY_CAPTURE_FORM"
 COMMAND_TIMEOUT_S = 20
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -33,6 +34,18 @@ _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 def live_enabled(env: Mapping[str, str] | None = None) -> bool:
     environ = os.environ if env is None else env
     return str(environ.get(LIVE_ENV, "")).strip() == "1"
+
+
+def _validate_capture_form(value: object = None, *, env: Mapping[str, str] | None = None) -> str:
+    """Fail closed on an unknown model-face capture representation."""
+    environ = os.environ if env is None else env
+    form = (environ.get(CAPTURE_FORM_ENV, "text").strip().lower()
+            if isinstance(value, str) and value == "env" else value)
+    if form is None:
+        return "text"
+    if not isinstance(form, str) or form.strip().lower() not in ("text", "model-form"):
+        raise CaptureError(f"{CAPTURE_FORM_ENV} must be 'text' or 'model-form'")
+    return form.strip().lower()
 
 
 def platform_name(name: str | None = None) -> str:
@@ -215,9 +228,27 @@ def rgb_to_gray(rgb: bytes, width: int, height: int,
     return bytes(out)
 
 
+def rgb_to_png(rgb: bytes, width: int, height: int) -> bytes:
+    """Encode native RGB pixels without resampling; no optional imaging package."""
+    if width <= 0 or height <= 0:
+        raise CaptureError("capture sizes must be positive")
+    if len(rgb) != width * height * 3:
+        raise CaptureError(f"expected {width * height * 3} RGB bytes, got {len(rgb)}")
+    def chunk(kind: bytes, payload: bytes) -> bytes:
+        return (struct.pack(">I", len(payload)) + kind + payload
+                + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF))
+    stride = width * 3
+    scanlines = b"".join(b"\x00" + rgb[y * stride:(y + 1) * stride]
+                           for y in range(height))
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return (_PNG_SIGNATURE + chunk(b"IHDR", ihdr)
+            + chunk(b"IDAT", zlib.compress(scanlines)) + chunk(b"IEND", b""))
+
+
 # -- candidates -------------------------------------------------------------
 @dataclass(frozen=True)
 class CaptureResult:
+    """Gray diff bytes, plus optional native lossless pixels for a model."""
     frame: bytes
     tool: str
     platform: str
@@ -225,6 +256,13 @@ class CaptureResult:
     height: int
     display_id: str | None = None
     source: Rect | None = None
+    png: bytes | None = field(default=None, repr=False)
+    png_width: int = 0
+    png_height: int = 0
+
+    @property
+    def capture_form(self) -> str:
+        return "model-form" if self.png is not None else "text"
 
     @property
     def sha256(self) -> str:
@@ -268,6 +306,9 @@ class CaptureResult:
     def to_dict(self) -> dict:
         summary = {"platform": self.platform, "tool": self.tool,
                    "width": self.width, "height": self.height,
+                   "capture_form": self.capture_form,
+                   "image_size": ([self.png_width, self.png_height]
+                                  if self.png is not None else None),
                    "bytes": len(self.frame), "sha256": self.sha256,
                    "distinct_values": len(set(self.frame))}
         if self.display_id is not None:
@@ -300,10 +341,12 @@ def _raw_gray(data: bytes, width: int, height: int, tool: str) -> bytes:
     return bytes(data)
 
 
-def _linux_candidates(width: int, height: int, tmp: str):
-    return [
-        ("import", ["import", "-window", "root", "-depth", "8",
-                    "-resize", f"{width}x{height}!", "gray:-"], "raw"),
+def _linux_candidates(width: int, height: int, tmp: str, model: bool = False):
+    first = (("import", ["import", "-window", "root", "png:-"], "png")
+             if model else
+             ("import", ["import", "-window", "root", "-depth", "8",
+                         "-resize", f"{width}x{height}!", "gray:-"], "raw"))
+    return [first,
         ("grim", ["grim", "-t", "png", "-"], "png"),
         ("scrot", ["scrot", "-o", os.path.join(tmp, "scrot.png")], "png_file"),
         ("gnome-screenshot",
@@ -318,28 +361,29 @@ def _macos_candidates(width: int, height: int, tmp: str):
 
 
 def _read_candidate(kind: str, argv: list[str], width: int, height: int,
-                    run: Callable, timeout: float) -> bytes:
+                    run: Callable, timeout: float, form: str = "text"
+                    ) -> tuple[bytes, bytes | None, int, int]:
+    """Return reduced gray bytes and optional native PNG, never raw tool bytes."""
     tool = argv[0]
+    proc = run(argv, timeout)
+    payload = _check(proc, tool)
     if kind == "raw":
-        proc = run(argv, timeout)
-        return _raw_gray(_check(proc, tool), width, height, tool)
-    if kind == "png":
-        proc = run(argv, timeout)
-        src_w, src_h, rgb = png_to_rgb(_check(proc, tool))
-        return rgb_to_gray(rgb, src_w, src_h, width, height)
+        return _raw_gray(payload, width, height, tool), None, 0, 0
     if kind in ("png_file", "bmp_file"):
-        proc = run(argv, timeout)
-        _check(proc, tool)
-        path = argv[-1]
         try:
-            with open(path, "rb") as handle:
+            with open(argv[-1], "rb") as handle:
                 payload = handle.read()
         except OSError as exc:
             raise CaptureError(f"{tool} wrote no file: {type(exc).__name__}") from exc
-        decoder = png_to_rgb if kind == "png_file" else bmp_to_rgb
-        src_w, src_h, rgb = decoder(payload)
-        return rgb_to_gray(rgb, src_w, src_h, width, height)
-    raise CaptureError(f"unknown capture candidate kind {kind!r}")
+    if kind in ("png", "png_file"):
+        src_w, src_h, rgb = png_to_rgb(payload)
+    elif kind == "bmp_file":
+        src_w, src_h, rgb = bmp_to_rgb(payload)
+    else:
+        raise CaptureError(f"unknown capture candidate kind {kind!r}")
+    png = rgb_to_png(rgb, src_w, src_h) if form == "model-form" else None
+    return (rgb_to_gray(rgb, src_w, src_h, width, height),
+            png, src_w if png else 0, src_h if png else 0)
 
 
 def candidates(platform: str, width: int, height: int, tmp: str = "/tmp"):
@@ -396,13 +440,16 @@ def capture_with(width: int = DEFAULT_WIDTH, height: int = DEFAULT_HEIGHT, *,
                  runner: Callable | None = None, which: Callable[[str], str | None] = shutil.which,
                  gate: bool = True, timeout: float = COMMAND_TIMEOUT_S,
                  display_id: str = "primary",
-                 topology: DisplayTopology | None = None) -> CaptureResult:
+                 topology: DisplayTopology | None = None,
+                 capture_form: str | None = None) -> CaptureResult:
     """Capture a selected screen as width*height gray bytes via the first working tool.
 
     ``display_id`` supports ``primary`` (default), ``virtual`` or a Windows
     ``Screen.DeviceName``. A supplied topology validates that the Windows probe
     and captured geometry still agree. Other platforms retain their existing
     primary capture and reject display-selection options rather than ignore them.
+    ``capture_form`` selects the model-facing representation: ``model-form``
+    adds a lossless native PNG alongside the gray diff frame.
 
     Requires ``SAVVY_LIVE=1`` unless the caller is already behind an opt-in
     live flag (``gate=False``). Raises ``CaptureError`` when no candidate tool
@@ -412,11 +459,37 @@ def capture_with(width: int = DEFAULT_WIDTH, height: int = DEFAULT_HEIGHT, *,
         raise CaptureError(f"width and height must be positive, got {width}x{height}")
     if gate and not live_enabled(env):
         raise CaptureError(f"live screen capture requires {LIVE_ENV}=1")
+    form = _validate_capture_form(capture_form, env=env)
     plat = platform_name(platform)
     if plat == "windows":
         from . import screen_win
 
-        captured = screen_win.capture_raw_detailed(width, height, display_id=display_id)
+        if form == "model-form":
+            color = screen_win.capture_color(
+                width, height, runner=runner, display_id=display_id)
+            frame, native, native_w, native_h = color
+            display = getattr(color, "display_id", None)
+            source = getattr(color, "source", None)
+            if topology is not None:
+                if display is None or source is None:
+                    raise CaptureError("capture did not return display geometry")
+                _check_windows_topology(
+                    topology, display_id,
+                    screen_win.CapturedFrame(frame, width, height, display, source))
+            rgb = bytearray(native)
+            rgb[::4], rgb[2::4] = rgb[2::4], rgb[::4]
+            del rgb[3::4]
+            png = rgb_to_png(rgb, native_w, native_h)
+            return CaptureResult(frame=frame, tool="powershell", platform=plat,
+                                 width=width, height=height,
+                                 display_id=display, source=source,
+                                 png=png, png_width=native_w, png_height=native_h)
+        if runner is None:
+            captured = screen_win.capture_raw_detailed(
+                width, height, display_id=display_id)
+        else:
+            captured = screen_win.capture_raw_detailed(
+                width, height, runner=runner, display_id=display_id)
         frame = captured.frame
         _check_windows_topology(topology, display_id, captured)
         if not isinstance(frame, (bytes, bytearray)) or len(frame) != width * height:
@@ -434,22 +507,27 @@ def capture_with(width: int = DEFAULT_WIDTH, height: int = DEFAULT_HEIGHT, *,
     failures: list[str] = []
     with tempfile.TemporaryDirectory(prefix="savvy-capture-") as tmp:
         builders = (_linux_candidates if plat == "linux" else _macos_candidates)
-        for tool, argv, kind in builders(width, height, tmp):
+        plans = builders(width, height, tmp, model=form == "model-form") \
+            if plat == "linux" else builders(width, height, tmp)
+        for tool, argv, kind in plans:
             if not which(tool):
                 continue
             try:
-                frame = _read_candidate(kind, argv, width, height, run, timeout)
+                frame, png, png_width, png_height = _read_candidate(
+                    kind, argv, width, height, run, timeout, form)
             except CaptureError as exc:
                 failures.append(str(exc))
                 continue
             return CaptureResult(frame=frame, tool=tool, platform=plat,
-                                 width=width, height=height)
+                                 width=width, height=height, png=png,
+                                 png_width=png_width, png_height=png_height)
     tools = ", ".join(candidates(plat, width, height))
     detail = "; ".join(failures[-3:]) if failures else f"install one of: {tools}"
     raise CaptureError(f"no screen capture tool succeeded on {plat}: {detail}")
 
 
 def capture_live(width: int = DEFAULT_WIDTH, height: int = DEFAULT_HEIGHT,
-                 **kwargs) -> bytes:
-    """Return one live gray frame (width*height bytes) or raise ``CaptureError``."""
-    return capture_with(width, height, **kwargs).frame
+                 **kwargs):
+    """Return gray bytes, or a model-tagged result when explicitly requested."""
+    result = capture_with(width, height, **kwargs)
+    return result.frame if result.png is None else result

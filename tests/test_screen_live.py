@@ -302,10 +302,11 @@ class DecoderTests(unittest.TestCase):
 
 class WiringTests(unittest.TestCase):
     def test_observe_default_capture_uses_live_driver_and_gate(self):
+        """Env is read at each call, while text stays the default form."""
         frame = bytes([(i % 251) + 1 for i in range(8)])
         with mock.patch.object(screen, "capture_live", return_value=frame) as patched:
             self.assertEqual(observe._default_capture(4, 2), frame)
-        patched.assert_called_once_with(4, 2)
+        patched.assert_called_once_with(4, 2, capture_form="env")
         for platform in ("linux", "windows", "macos"):
             with mock.patch.dict(os.environ, {}, clear=False):
                 os.environ.pop("SAVVY_LIVE", None)
@@ -338,8 +339,10 @@ class WiringTests(unittest.TestCase):
         result = screen.CaptureResult(frame=b"\x01\x02", tool="import",
                                       platform="linux", width=2, height=1)
         out = io.StringIO()
-        with redirect_stdout(out), mock.patch.object(screen, "capture_with", return_value=result):
+        with redirect_stdout(out), mock.patch.object(screen, "capture_with", return_value=result) as capture:
             code = screen_cli.main(["--live", "--json"])
+        capture.assert_called_once_with(
+            960, 540, gate=False, display_id="primary", capture_form="env")
         self.assertEqual(code, 0)
         payload = json.loads(out.getvalue())
         self.assertEqual(payload["tool"], "import")
@@ -367,7 +370,8 @@ class WiringTests(unittest.TestCase):
             code = screen_cli.main(["--live", "--display", "virtual", "--json"])
         self.assertEqual(code, 0)
         capture.assert_called_once_with(
-            screen.DEFAULT_WIDTH, screen.DEFAULT_HEIGHT, gate=False, display_id="virtual")
+            screen.DEFAULT_WIDTH, screen.DEFAULT_HEIGHT, gate=False,
+            display_id="virtual", capture_form="env")
         payload = json.loads(out.getvalue())
         self.assertEqual(payload["display_id"], "virtual")
         self.assertEqual(payload["source_bounds"]["x"], -100)

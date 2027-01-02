@@ -604,6 +604,18 @@ class GateTests(unittest.TestCase):
             self.assertEqual(device.calls[-1], ["adb", "shell", "input tap 975 2260"])
             assert_chain_valid(self, Path(tmp) / "r.jsonl", 3)
 
+    def test_denied_dict_and_unknown_approval_fail_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for handle in ({"granted": False, "status": "denied"},
+                           {"granted": "yes"}, object()):
+                device = FakeAdbDevice()
+                executor = AndroidPhoneExecutor(
+                    device, receipts=Path(tmp) / "r.jsonl", mode=ActuationMode.DRIVE)
+                action = Action("tap", text="delete account", target="Save")
+                outcome = executor.act(action, approval=handle)
+                self.assertEqual(outcome.status, "needs_approval", repr(handle))
+                self.assertEqual(device.calls, [])
+
     def test_unknown_kind_and_invalid_targets_are_blocked_without_dispatch(self):
         with tempfile.TemporaryDirectory() as tmp:
             device = FakeAdbDevice()

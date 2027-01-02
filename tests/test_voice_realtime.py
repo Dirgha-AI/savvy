@@ -19,7 +19,7 @@ from savvy.voice_realtime import (  # noqa: E402
 class RegistryTests(unittest.TestCase):
     def test_registry_entries_are_well_formed(self):
         self.assertEqual(
-            set(PROVIDERS), {"openrouter", "openai-realtime", "gemini-live", "localhost-moshi"})
+            set(PROVIDERS), {"openrouter", "openai-realtime", "gemini-live", "localhost-moshi", "hf-s2s"})
         for pid, provider in PROVIDERS.items():
             self.assertEqual(provider.provider_id, pid)
             self.assertIn(provider.transport, ("websocket", "webrtc", "http"))

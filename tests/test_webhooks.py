@@ -130,7 +130,8 @@ class DeliveryTests(unittest.TestCase):
                 self.assertNotIn(needle, log_text)
             ok, message = verify(Path(tmp) / "receipts.jsonl")
             self.assertTrue(ok, message)
-            self.assertEqual(stat.S_IMODE(os.stat(Path(tmp) / "seen.json").st_mode), 0o600)
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(os.stat(Path(tmp) / "seen.json").st_mode), 0o600)
             with self.assertRaises(ReplayError):
                 receiver_for(tmp)[0].handle(headers, body, run=seen.append)
             self.assertEqual(len(seen), 1)

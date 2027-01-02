@@ -64,6 +64,18 @@ impl SessionMachine {
         }
     }
 
+    /// User interrupt: STOPPED from any non-terminal state, including
+    /// `ApprovalPending`, so an interrupt is never refused mid-task. A
+    /// terminal session stays put and returns false. Mirrors
+    /// `savvy.session.SessionMachine.stop`.
+    pub fn stop(&mut self) -> bool {
+        if self.terminal() {
+            return false;
+        }
+        self.state = SessionState::Stopped;
+        true
+    }
+
     /// Spoken correction mid-task: cancel unfinished plan, back to listening.
     pub fn supersede(&mut self) -> bool {
         if matches!(self.state, SessionState::Planning | SessionState::Acting | SessionState::ApprovalPending) {

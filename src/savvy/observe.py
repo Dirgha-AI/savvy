@@ -17,7 +17,7 @@ default capture falls back to the real driver, imported lazily.
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .identity_gate import WindowIdentity
 from .judge import InjectionJudge, empty_signals, receipt_fields
@@ -35,11 +35,11 @@ def _error(source: str, exc: BaseException) -> str:
     return f"{source}: {type(exc).__name__}: {exc}"
 
 
-def _default_capture(width: int, height: int) -> bytes:
-    """Real screen capture on the current OS; lazily imported, gated by SAVVY_LIVE=1."""
+def _default_capture(width: int, height: int):
+    """Enable the model-facing image only when capture form explicitly allows it."""
     from .drivers import screen
 
-    return screen.capture_live(width, height)
+    return screen.capture_live(width, height, capture_form="env")
 
 
 def _rect(value) -> Rect:
@@ -172,7 +172,7 @@ class Observation:
     pass (``None`` only on hand-built observations before judging).
     """
 
-    frame: bytes | None
+    frame: bytes | None = field(repr=False)
     width: int
     height: int
     changed: list[tuple[int, int]]
@@ -185,6 +185,9 @@ class Observation:
     excluded: tuple[Rect, ...] = ()
     excluded_windows: tuple[str, ...] = ()
     judge: dict | None = None
+    image: bytes | None = field(default=None, repr=False)
+    image_size: tuple[int, int] | None = None
+    capture_form: str = "text"
 
     @property
     def flagged(self) -> bool:
@@ -227,8 +230,12 @@ class Observation:
             "width": self.width,
             "height": self.height,
             "changed_blocks": len(self.changed),
-            "frame_sha256": (hashlib.sha256(self.frame).hexdigest()
-                             if self.frame else ""),
+            "capture_form": self.capture_form,
+            "image_size": list(self.image_size) if self.image_size else None,
+            "frame_sha256": (
+                hashlib.sha256(self.image).hexdigest()
+                if self.capture_form == "model-form" and self.image is not None
+                else (hashlib.sha256(self.frame).hexdigest() if self.frame else "")),
             "elements": [
                 {
                     "ref": element.ref,
@@ -310,18 +317,55 @@ class Observer:
         errors: list[str] = []
 
         frame: bytes | None = None
+        capture_form = "text"
+        image_size = None
+        png = None
         try:
             capture = self._capture_fn or _default_capture
             raw = capture(self.width, self.height)
-            if not isinstance(raw, (bytes, bytearray)):
-                raise TypeError(f"returned {type(raw).__name__}, expected bytes")
-            data = bytes(raw)
+            png = getattr(raw, "png", None)
+            if png is not None:
+                if not isinstance(raw.frame, bytes):
+                    raise TypeError("model capture returned no gray diff frame")
+                if ((not isinstance(png, bytes) or png[:8] != b"\x89PNG\r\n\x1a\n")
+                        or raw.png_width <= 0 or raw.png_height <= 0):
+                    raise ValueError("invalid model capture PNG")
+                data = raw.frame
+                capture_form = "model-form"
+            else:
+                if not isinstance(raw, (bytes, bytearray)):
+                    raise TypeError(f"returned {type(raw).__name__}, expected bytes")
+                data = bytes(raw)
+                capture_form = "text"
             if len(data) != self.width * self.height:
                 raise ValueError(
                     f"returned {len(data)} bytes, expected {self.width * self.height}")
             frame = _mask_excluded(data, self.width, self.height,
                                    self.exclude, self.last_frame)
-        except Exception as exc:  # fail closed: a source never takes the pass down
+            if png is not None:
+                from .drivers.screen import png_to_rgb
+
+                nw, nh, rgb = png_to_rgb(png)
+                if (nw, nh) != (raw.png_width, raw.png_height):
+                    raise ValueError("model PNG dimensions do not match capture metadata")
+                image_size = (nw, nh)
+                if self.exclude:
+                    from .drivers.screen import rgb_to_png
+
+                    mask = bytearray(rgb)
+                    for rect in self.exclude:
+                        left = max(0, min(nw, rect.x * nw // self.width))
+                        top = max(0, min(nh, rect.y * nh // self.height))
+                        right = max(0, min(nw, -(-(rect.x + rect.w) * nw // self.width)))
+                        bottom = max(0, min(nh, -(-(rect.y + rect.h) * nh // self.height)))
+                        for y in range(top, bottom):
+                            start = (y * nw + left) * 3
+                            end = (y * nw + right) * 3
+                            mask[start:end] = b"\x00" * (end - start)
+                    png = rgb_to_png(bytes(mask), nw, nh)
+        except Exception as exc:  # fail closed, including partially masked images
+            frame, png, image_size = None, None, None
+            capture_form = "text"
             errors.append(_error("capture", exc))
 
         changed: list[tuple[int, int]] = []
@@ -375,7 +419,8 @@ class Observer:
             elements = [e for e in elements if not _bounds_inside(e.bounds, self.exclude)]
 
         self._seq += 1
-        frame_sha256 = (hashlib.sha256(frame).hexdigest()
+        model_frame = png if frame is not None and capture_form == "model-form" else None
+        frame_sha256 = (hashlib.sha256(model_frame if model_frame is not None else frame).hexdigest()
                         if frame is not None else "")
         captured_at_ms = 0
         try:
@@ -389,7 +434,11 @@ class Observer:
             except Exception as exc:
                 errors.append(_error("window", exc))
 
-        observation = Observation(frame=frame, width=self.width,
+        observation = Observation(frame=frame,
+                                  image=model_frame,
+                                  image_size=image_size if model_frame is not None else None,
+                                  capture_form=capture_form if model_frame is not None else "text",
+                                  width=self.width,
                                   height=self.height, changed=changed,
                                   elements=elements,
                                   error="; ".join(errors) or None,

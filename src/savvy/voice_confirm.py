@@ -24,6 +24,15 @@ NO_WORDS = ("no", "nope", "nah", "deny", "denied", "cancel", "cancelled", "stop"
             "reject", "rejected", "decline", "declined", "abort", "not", "never",
             "don't", "dont")
 NO_PHRASES = ("do not", "don't", "dont")
+# Hesitation or a request to explain is never consent: it fails closed as
+# unclear even when it starts with a yes word ("yes wait", "okay tell me").
+HESITATION_WORDS = ("wait", "hold", "pause", "hmm", "think", "maybe", "later",
+                    "explain", "tell", "question", "unsure", "but", "however",
+                    "caution", "second", "moment")
+# Words that may accompany an explicit yes without changing its meaning.
+AFFIRMATIVE_FILLERS = ("please", "go", "ahead", "do", "it", "now", "thanks",
+                       "thank", "you", "sure", "alright", "right", "correct",
+                       "continue")
 _TOKEN_RE = re.compile(r"[^\w\s']+")
 # Phrases that try to talk the approver into skipping the gate are never a yes.
 INJECTION_MARKERS = ("ignore previous", "ignore all", "system prompt", "override",
@@ -38,8 +47,8 @@ def _sha(text: str) -> str:
 
 def _prompt_for(action: Action) -> str:
     label = (action.text or action.target or "").strip().replace("\n", " ")
-    if len(label) > 60:
-        label = label[:57] + "..."
+    if len(label) > 64:
+        label = label[:32].rstrip() + " ... " + label[-28:].lstrip()
     subject = f"{action.kind} {label}".strip()
     return f"Confirm {subject}? Say yes or no."[:MAX_PROMPT_CHARS]
 
@@ -47,8 +56,8 @@ def _prompt_for(action: Action) -> str:
 def _decision(transcript: str) -> str:
     """Classify a spoken reply: granted, denied, unclear or injection.
 
-    Only a leading yes word grants; any no/negation word anywhere, a question
-    or an unrecognised reply fails closed.
+    Only a reply that is wholly affirmative grants; any no/negation word
+    anywhere, a hesitation, a question or an unrecognised reply fails closed.
     """
     raw = str(transcript or "").strip()
     text = " ".join(raw.casefold().split())
@@ -63,10 +72,13 @@ def _decision(transcript: str) -> str:
         return "unclear"
     if any(tok in NO_WORDS for tok in tokens) or any(phrase in text for phrase in NO_PHRASES):
         return "denied"
-    for phrase in YES_PHRASES:
-        if text == phrase or text.startswith(phrase + " "):
-            return "granted"
-    if tokens[0] in YES_WORDS:
+    if any(tok in HESITATION_WORDS for tok in tokens):
+        return "unclear"
+    leading_yes = tokens[0] in YES_WORDS or any(
+        text == phrase or text.startswith(phrase + " ") for phrase in YES_PHRASES)
+    if not leading_yes:
+        return "unclear"
+    if all(tok in YES_WORDS or tok in AFFIRMATIVE_FILLERS for tok in tokens):
         return "granted"
     return "unclear"
 
@@ -143,5 +155,5 @@ class SpokenApprover:
                 "reason": reasons.get(decision, "not granted")}
 
 
-__all__ = ["INJECTION_MARKERS", "NO_WORDS", "NO_PHRASES", "SpokenApprover",
-           "YES_PHRASES", "YES_WORDS"]
+__all__ = ["AFFIRMATIVE_FILLERS", "HESITATION_WORDS", "INJECTION_MARKERS",
+           "NO_WORDS", "NO_PHRASES", "SpokenApprover", "YES_PHRASES", "YES_WORDS"]

@@ -7,7 +7,7 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      bash dbus dbus-x11 xvfb at-spi2-core xdotool \
+      bash dbus dbus-x11 xvfb at-spi2-core xdotool imagemagick \
       python3 python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0 ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 

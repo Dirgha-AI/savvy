@@ -33,6 +33,11 @@ TOOL_NAMES = [
     "savvy_stop",
     "savvy_replay",
     "savvy_approval",
+    "savvy_screenshot",
+    "savvy_read_screen",
+    "savvy_click",
+    "savvy_type",
+    "savvy_policy_check",
 ]
 
 
@@ -126,10 +131,20 @@ class ToolCallTests(unittest.TestCase):
         self.assertIn("approval required", r)
         self.assertIn("caller-supplied approved flag grants nothing", r)
 
-    def test_act_non_object_action_uses_defaults(self):
-        # Rust: a non-object action yields empty members -> kind "click".
-        r = dispatch(call("savvy_act", '"action":null'), "7")
-        self.assertIn("dry-run act: kind=click", r)
+    def test_act_non_object_action_is_invalid_argument(self):
+        for arguments, message in (
+            ('"action":null', "action must be an object"),
+            ('"action":"rm -rf /tmp/xyz"', "action must be an object"),
+            ('"action":{}', "action kind must be a non-empty string"),
+            ('"action":{"kind":5}', "action kind must be a non-empty string"),
+            ('"action":{"kind":"click","target":7}', "action target must be a string"),
+        ):
+            with self.subTest(arguments=arguments):
+                r = dispatch(call("savvy_act", arguments), "7")
+                self.assertIn('"code":-32602', r)
+                self.assertIn(message, r)
+                self.assertNotIn("dry-run act", r)
+                self.assertNotIn("approval required", r)
 
     def test_decide_includes_rules_judgment(self):
         r = dispatch(
@@ -484,6 +499,162 @@ class SubprocessLoopbackTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn('"id":7', proc.stdout)
         self.assertIn('"protocolVersion":"2024-11-05"', proc.stdout)
+
+
+class AdapterSurfaceTests(unittest.TestCase):
+    """Explicit computer-use primitives (screenshot/click/type/read_screen/policy_check)."""
+
+    @staticmethod
+    def _text(response: str) -> str:
+        return json.loads(response)["result"]["content"][0]["text"]
+
+    @staticmethod
+    def _ticket(text: str) -> tuple[str, str]:
+        import re
+        m = re.search(r"id=(ap-[0-9a-f]+) action_hash=([0-9a-f]+)", text)
+        assert m is not None, text
+        return m.group(1), m.group(2)
+
+    def test_screenshot_is_dry_run_and_honours_scope(self):
+        r = dispatch(call("savvy_screenshot", ""), "1")
+        self.assertIn("dry-run screenshot: scope=screen; no capture in core", r)
+        r = dispatch(call("savvy_screenshot", '"scope":"browser"'), "1")
+        self.assertIn("scope=browser", r)
+
+    def test_read_screen_is_dry_run(self):
+        r = dispatch(call("savvy_read_screen", ""), "1")
+        self.assertIn("dry-run read_screen: scope=screen; no capture in core", r)
+
+    def test_click_requires_target(self):
+        r = dispatch(call("savvy_click", ""), "1")
+        self.assertIn('"code":-32602', r)
+        self.assertIn("target required", r)
+        r = dispatch(call("savvy_click", '"target":"   "'), "1")
+        self.assertIn("target required", r)
+
+    def test_click_asks_for_an_approval_ticket(self):
+        r = dispatch(call("savvy_click", '"target":"Submit order"'), "1")
+        text = self._text(r)
+        self.assertIn("dry-run click: kind=click", text)
+        self.assertIn("risk=Write", text)
+        self.assertIn("approval required", text)
+        approval_id, action_hash = self._ticket(text)
+        self.assertTrue(approval_id.startswith("ap-"))
+        self.assertEqual(len(action_hash), 64)
+
+    def test_click_runs_once_after_a_bound_approval(self):
+        text = self._text(dispatch(call("savvy_click", '"target":"OK"'), "1"))
+        approval_id, action_hash = self._ticket(text)
+        decided = dispatch(call("savvy_approval",
+            f'"verb":"decide","approval_id":"{approval_id}",'
+            f'"action_hash":"{action_hash}","decision":"approve"'), "2")
+        payload = json.loads(
+            json.loads(decided)["result"]["content"][0]["text"])
+        self.assertEqual(payload["status"], "approved")
+        args = (f'"target":"OK","approval_id":"{approval_id}",'
+                f'"action_hash":"{action_hash}"')
+        first = self._text(dispatch(call("savvy_click", args), "3"))
+        self.assertIn("approval accepted", first)
+        self.assertIn("dry-run executed once", first)
+        replay = self._text(dispatch(call("savvy_click", args), "4"))
+        self.assertIn("approval replay", replay)
+        self.assertIn("not executed again", replay)
+
+    def test_click_approval_is_bound_to_the_target(self):
+        text = self._text(dispatch(call("savvy_click", '"target":"Delete"'), "1"))
+        approval_id, action_hash = self._ticket(text)
+        dispatch(call("savvy_approval",
+            f'"verb":"decide","approval_id":"{approval_id}",'
+            f'"action_hash":"{action_hash}","decision":"approve"'), "2")
+        other = self._text(dispatch(call("savvy_click",
+            f'"target":"Pay now","approval_id":"{approval_id}",'
+            f'"action_hash":"{action_hash}"'), "3"))
+        self.assertIn("approval refused", other)
+        self.assertIn("not executed", other)
+
+    def test_type_requires_text(self):
+        r = dispatch(call("savvy_type", ""), "1")
+        self.assertIn("text required", r)
+        r = dispatch(call("savvy_type", '"text":5'), "1")
+        self.assertIn("text required", r)
+
+    def test_type_is_gated_and_asks_for_approval(self):
+        text = self._text(dispatch(call("savvy_type", '"text":"hello"'), "1"))
+        self.assertIn("dry-run type: kind=type", text)
+        self.assertIn("risk=Write", text)
+        self.assertIn("approval required", text)
+
+    def test_type_with_destructive_text_is_blocked(self):
+        text = self._text(dispatch(call("savvy_type", '"text":"sudo rm -rf /"'), "1"))
+        self.assertIn("decision=Block", text)
+        self.assertIn("hard rule", text)
+        self.assertNotIn("approval required", text)
+
+    def test_policy_check_reports_the_gate_verdict_without_executing(self):
+        payload = json.loads(self._text(dispatch(call("savvy_policy_check",
+            '"action":{"kind":"click","target":"OK"}'), "1")))
+        self.assertEqual(payload["risk"], "Write")
+        self.assertEqual(payload["decision"], "Allow")
+        self.assertTrue(payload["mutating"])
+        self.assertEqual(len(payload["action_hash"]), 64)
+
+    def test_policy_check_block_for_destructive_action(self):
+        payload = json.loads(self._text(dispatch(call("savvy_policy_check",
+            '"action":{"kind":"script","text":"sudo rm -rf /"}'), "1")))
+        self.assertEqual(payload["decision"], "Block")
+        self.assertEqual(payload["risk"], "Destructive")
+        self.assertFalse(payload["mutating"])
+
+    def test_policy_check_hash_matches_the_click_ticket(self):
+        ticket_text = self._text(dispatch(call("savvy_click", '"target":"OK"'), "1"))
+        _, ticket_hash = self._ticket(ticket_text)
+        payload = json.loads(self._text(dispatch(call("savvy_policy_check",
+            '"action":{"kind":"click","target":"OK"}'), "2")))
+        self.assertEqual(payload["action_hash"], ticket_hash)
+
+    def test_policy_check_requires_action(self):
+        r = dispatch(call("savvy_policy_check", ""), "1")
+        self.assertIn("action required", r)
+
+    def test_policy_check_rejects_malformed_action_instead_of_allow(self):
+        # A string action used to coerce to an empty click and return Allow
+        # with the hash of that empty click, not of the caller's command.
+        for arguments in ('"action":"rm -rf /tmp/xyz"', '"action":{}',
+                          '"action":{"text":"rm -rf /tmp/xyz"}'):
+            with self.subTest(arguments=arguments):
+                r = dispatch(call("savvy_policy_check", arguments), "1")
+                self.assertIn('"code":-32602', r)
+                self.assertNotIn('"decision":"Allow"', r)
+                self.assertNotIn("action_hash", r)
+
+    def test_tools_list_declares_action_kind_required(self):
+        tools = {tool["name"]: tool for tool in json.loads(
+            handle_request('{"jsonrpc":"2.0","id":1,"method":"tools/list"}')
+        )["result"]["tools"]}
+        for name in ("savvy_act", "savvy_approval", "savvy_policy_check"):
+            schema = tools[name]["inputSchema"]["properties"]["action"]
+            self.assertEqual(schema.get("required"), ["kind"], name)
+            self.assertEqual(schema["properties"]["kind"]["type"], "string", name)
+
+    def test_notifications_get_no_reply_line(self):
+        r = handle_request('{"jsonrpc":"2.0","method":"notifications/initialized"}')
+        self.assertIsNone(r)
+        r = handle_request('{"jsonrpc":"2.0","method":"notifications/cancelled","params":{}}')
+        self.assertIsNone(r)
+
+    def test_notification_does_not_silence_requests(self):
+        out = io.StringIO()
+        serve_stdio(
+            io.BytesIO(
+                b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n'
+                b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n'
+            ),
+            out,
+            mcp_server.McpSession(),
+        )
+        lines = out.getvalue().splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertIn('"id":1', lines[0])
 
 
 if __name__ == "__main__":

@@ -126,10 +126,12 @@ print(f"PASS: live AX dump contains app {app!r}, window {window!r}, "
 PY
 
 echo "step 5/7: proving LiveA11y -> Observer against the real fixture"
+# TextEdit's AX window title is the document name, not the full path, so the
+# fixture is expected by its file name plus its body text.
 SAVVY_LIVE=1 "$PYTHON" "$ROOT/tests/fixtures/a11y_observer_acceptance.py" \
   --platform macos --app TextEdit --max-depth "${SAVVY_AX_DEPTH:-4}" \
   --max-nodes "${SAVVY_AX_NODES:-200}" --timeout 240 \
-  --expect "$FIXTURE" --expect "Hello from AX fixture"
+  --expect "$(basename "$FIXTURE")" --expect "Hello from AX fixture"
 
 echo "step 6/7: typing a sentinel into TextEdit through System Events (real OS input)"
 osascript -e 'with timeout of 15 seconds' \
