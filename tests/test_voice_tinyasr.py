@@ -27,9 +27,15 @@ class FakeApi:
         self.freed_files = []
         self.freed_sessions = []
         self.sessions_closed = []
+        self.loaded_models = []
+        self.freed_models = []
 
     def load_model(self, model_path, vad_path, threads):
+        self.loaded_models.append((model_path, vad_path, threads))
         return 101
+
+    def free_model(self, model):
+        self.freed_models.append(model)
 
     def languages(self, model):
         return ["en", "ru", "uk"]
@@ -171,6 +177,38 @@ class TinyAsrUnitTests(unittest.TestCase):
         self.assertEqual(stream.finish(), [])
         with self.assertRaises(ValueError):
             stream.push(pcm16_constant(100))
+
+    def test_close_frees_model_is_idempotent_and_reloads(self):
+        api = FakeApi(file_batches=[[{"text": "first"}], None])
+        stt = self.stt(api)
+        self.assertEqual(stt.transcribe_pcm16(pcm16_constant(100)), "first")
+        self.assertEqual(api.freed_models, [])
+        stt.close()
+        self.assertEqual(api.freed_models, [101])
+        stt.close()
+        self.assertEqual(api.freed_models, [101])
+        api.file_batches.extend([[{"text": "second"}], None])
+        self.assertEqual(stt.transcribe_pcm16(pcm16_constant(100)), "second")
+        self.assertEqual(len(api.loaded_models), 2)
+
+    def test_close_refuses_while_a_stream_session_is_open(self):
+        api = FakeApi(push_events=[[{"type": "partial", "open": [{"text": "hi"}], "tail": []}]])
+        stt = self.stt(api)
+        stream = TinyAsrStream(stt)
+        stream.push(pcm16_constant(100))
+        with self.assertRaises(VoiceBackendError) as caught:
+            stt.close()
+        self.assertIn("stream session", str(caught.exception))
+        self.assertEqual(api.freed_models, [])
+        stream.close()
+        stt.close()
+        self.assertEqual(api.freed_models, [101])
+
+    def test_context_manager_closes_model(self):
+        api = FakeApi()
+        with self.stt(api) as stt:
+            stt.languages
+        self.assertEqual(api.freed_models, [101])
 
     def test_stream_feeds_spoken_approver_via_second_pass(self):
         stt = self.stt(FakeApi(file_batches=[[{"text": "yes"}], None, [{"text": "go ahead"}], None]))
