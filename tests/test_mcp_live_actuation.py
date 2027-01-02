@@ -385,6 +385,18 @@ class XvfbGtkActuationTests(unittest.TestCase):
         self.assertIn("not executed again", replay_text)
         self.assertFalse(_wait(lambda: self._clicks() > 1, 0.7))
         self.assertEqual(self._clicks(), 1)
+        # 4b. Gate-canonical tap via savvy_act at explicit resolved coordinates.
+        point = body["point"]
+        tap_args = {"action": {"kind": "tap", "target": ""},
+                    "x": point[0], "y": point[1]}
+        tap_id, tap_hash = self._approve("savvy_act", tap_args)
+        tap = self.mcp.call("savvy_act", {
+            **tap_args, "approval_id": tap_id, "action_hash": tap_hash})
+        self.assertFalse(tap.get("isError"), tap)
+        tapped = json.loads(tap["content"][0]["text"])
+        self.assertEqual(tapped["action_kind"], "tap")
+        self.assertEqual(tapped["resolved_via"], "args")
+        self.assertTrue(_wait(lambda: self._clicks() == 2, 8.0), self._events())
         # 5. Approve a type action (a11y focus target), execute into GTK entry.
         typed_id, typed_hash = self._approve(
             "savvy_type", {"text": _TEXT, "target": "Input"})
@@ -413,7 +425,7 @@ class XvfbGtkActuationTests(unittest.TestCase):
         self.assertTrue(ok, errors)
         acts = [json.loads(line) for line in raw.splitlines()
                 if line.strip() and json.loads(line)["kind"] == "mcp.act"]
-        self.assertEqual(len(acts), 2)
+        self.assertEqual(len(acts), 3)
         typed_payloads = [r["payload"] for r in acts
                           if r["payload"]["action_kind"] == "type"]
         self.assertEqual(len(typed_payloads), 1)

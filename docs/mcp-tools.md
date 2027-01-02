@@ -87,7 +87,11 @@ With `SAVVY_MODE=live`, an approved `savvy_click`, `savvy_type`, or `savvy_act`
 (only after `classify(action)` allows it and the single-use ticket bound to the
 `action_hash` is consumed) drives a real OS input adapter via
 `savvy.os_input.create_os_adapter` (`xdotool`/`ydotool` on Linux, UI
-Automation/CGEvent on Windows/macOS). Pointer targets resolve from numeric
+Automation/CGEvent on Windows/macOS). Gate-canonical live kinds are `click`,
+`tap`, `double` (alias `double_click`), `right_click`, `type`, `key`/`press`
+(alias `hotkey`) and `scroll` through `savvy_act`; bare `move` is gate-classified
+READ and `double_click`/`hotkey` fail closed at the gate, so they never reach
+actuation. Pointer targets resolve from numeric
 `x`/`y` args, an `x,y` / `(x, y)` target string, or the live a11y tree's
 matching element center (`resolved_via: "a11y"`). Unsupported kinds,
 unresolvable targets, and unavailable backends fail closed (`isError: true`,

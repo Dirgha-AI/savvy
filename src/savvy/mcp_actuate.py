@@ -1,5 +1,12 @@
 """Gated live OS actuation for the Python stdio MCP server (``SAVVY_MODE=live``).
 
+Kinds follow the gate's canonical write spellings: ``click``/``tap``,
+``double`` (aliases ``double_click``), ``right_click``, ``type``, ``key``/
+``press`` (alias ``hotkey``), ``scroll``. Bare ``move`` is gate-classified READ
+and ``double_click``/``hotkey`` fail closed at the gate, so MCP callers reach
+live actuation only through ``click``, ``tap``, ``double``, ``right_click``,
+``type``, ``key``/``press`` and ``scroll``.
+
 Reached only after ``classify(action)`` allowed the action and a single-use
 approval ticket bound to the canonical action hash was consumed. Fail-closed:
 an unusable backend, an unresolvable target or an unsupported kind returns an
@@ -22,8 +29,9 @@ from .mcp_live import (
     capture_live_png_bytes, default_state_dir, resolve_mcp_mode,
 )
 
-POINTER_KINDS = ("click", "double_click", "right_click", "move")
-SUPPORTED_KINDS = POINTER_KINDS + ("type", "key", "hotkey", "scroll")
+POINTER_KINDS = ("click", "tap", "double", "double_click", "right_click", "move")
+KEY_KINDS = ("key", "press", "hotkey")
+SUPPORTED_KINDS = POINTER_KINDS + ("type",) + KEY_KINDS + ("scroll",)
 A11Y_TIMEOUT_S = 5.0
 POST_CAPTURE_TIMEOUT_S = 5.0
 _BUTTONS = ("left", "middle", "right")
@@ -190,23 +198,24 @@ def execute_live_action(label: str, action: Action, args: Mapping[str, Any],
         if kind in POINTER_KINDS or (kind == "type" and action.target.strip()):
             px, py, resolved_via = resolve_point(action, args, env)
             point = (px, py)
-        if kind in ("click", "double_click", "right_click", "move"):
-            if kind == "move":
-                adapter.move(point[0], point[1])
+        if kind == "move":
+            adapter.move(point[0], point[1])
+        elif kind in POINTER_KINDS:
+            if kind in ("double", "double_click"):
+                adapter.click(point[0], point[1], button="left")
+                adapter.click(point[0], point[1], button="left")
             else:
-                button = args.get("button") if kind == "click" else None
+                button = args.get("button") if kind in ("click", "tap") else None
                 if kind == "right_click":
                     button = "right"
                 elif button not in _BUTTONS:
                     button = "left"
                 adapter.click(point[0], point[1], button=button)
-                if kind == "double_click":
-                    adapter.click(point[0], point[1], button="left")
         elif kind == "type":
             if point is not None:
                 adapter.click(point[0], point[1], button="left")
             adapter.type_text(action.text)
-        elif kind in ("key", "hotkey"):
+        elif kind in KEY_KINDS:
             adapter.key(action.text or action.target)
         elif kind == "scroll":
             adapter.scroll(int(_number(args.get("dx")) or 0),
