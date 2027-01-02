@@ -1,0 +1,350 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Dirgha-AI/dirgha/blob/main/src/approvals/approval-record.schema.json",
+  "title": "Dirgha approval record (dirgha.approval-record/v1)",
+  "description": "Cross-product approval record: the durable dirgha approval (src/approvals/model.ts ApprovalRecord) plus the m-of-n quorum spec. Owned by Dirgha-AI/dirgha; other repositories validate against it instead of keeping their own approval shape.",
+  "type": "object",
+  "required": [
+    "schema",
+    "id",
+    "workspaceId",
+    "kind",
+    "requester",
+    "action",
+    "resource",
+    "riskLevel",
+    "stepUp",
+    "ttlSeconds",
+    "createdAt",
+    "expiresAt",
+    "status",
+    "decision",
+    "cancelled",
+    "auditRef",
+    "receiptRef"
+  ],
+  "properties": {
+    "schema": {
+      "const": "dirgha.approval/v1"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "workspaceId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "kind": {
+      "enum": [
+        "tool_action",
+        "spend",
+        "mail_send",
+        "release",
+        "policy_override",
+        "data_export",
+        "other"
+      ]
+    },
+    "requester": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "agent",
+            "avatar",
+            "user",
+            "module"
+          ]
+        },
+        "label": {
+          "type": "string"
+        }
+      }
+    },
+    "action": {
+      "type": "object",
+      "required": [
+        "tool",
+        "action",
+        "target",
+        "inputDigest"
+      ],
+      "properties": {
+        "tool": {
+          "type": "string",
+          "minLength": 1
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target": {
+          "type": "string"
+        },
+        "inputDigest": {
+          "type": "string",
+          "minLength": 1
+        },
+        "s2ActionHash": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "resource": {
+      "type": "object",
+      "required": [
+        "summary",
+        "diffRef",
+        "contextRef"
+      ],
+      "properties": {
+        "summary": {
+          "type": "string"
+        },
+        "diffRef": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "contextRef": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "riskLevel": {
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ]
+    },
+    "stepUp": {
+      "type": "object",
+      "required": [
+        "required",
+        "methods"
+      ],
+      "properties": {
+        "required": {
+          "type": "boolean"
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "ttlSeconds": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3600,
+      "description": "Seconds the approval stays pending; 1..3600 (APPROVAL_MAX_TTL_SECONDS)."
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expiresAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "status": {
+      "enum": [
+        "pending",
+        "approved",
+        "denied",
+        "expired",
+        "cancelled"
+      ]
+    },
+    "decision": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "outcome",
+            "decidedBy",
+            "decidedAt",
+            "reason",
+            "idempotencyKey",
+            "stepUp",
+            "signature"
+          ],
+          "properties": {
+            "outcome": {
+              "enum": [
+                "approve",
+                "deny"
+              ]
+            },
+            "decidedBy": {
+              "type": "string",
+              "minLength": 1
+            },
+            "decidedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "reason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "idempotencyKey": {
+              "type": "string",
+              "minLength": 1
+            },
+            "signature": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "stepUp": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "verified",
+                    "method",
+                    "proofDigest"
+                  ],
+                  "properties": {
+                    "verified": {
+                      "type": "boolean"
+                    },
+                    "method": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "proofDigest": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            "ticket": {
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "quorum": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "m",
+            "n"
+          ],
+          "properties": {
+            "m": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "n": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "description": "m-of-n threshold. JSON Schema cannot express n >= m; the validator (approvalRecordViolations via validateQuorumConfig) enforces m >= 1 and n >= m."
+        }
+      ]
+    },
+    "votes": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "cancelled": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "cancelledBy",
+            "cancelledAt",
+            "reason",
+            "idempotencyKey"
+          ],
+          "properties": {
+            "cancelledBy": {
+              "type": "string",
+              "minLength": 1
+            },
+            "cancelledAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "reason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "idempotencyKey": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    },
+    "auditRef": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "receiptRef": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": true,
+  "$comment": "The quorum rule n >= m cannot be expressed in JSON Schema 2020-12; approvalRecordViolations() enforces it via validateQuorumConfig()."
+}
