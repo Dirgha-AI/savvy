@@ -209,7 +209,6 @@ class TinyAsrUnitTests(unittest.TestCase):
         with self.stt(api) as stt:
             stt.languages
         self.assertEqual(api.freed_models, [101])
-        self.assertEqual(api.freed_models, [101])
 
     def test_stream_feeds_spoken_approver_via_second_pass(self):
         stt = self.stt(FakeApi(file_batches=[[{"text": "yes"}], None, [{"text": "go ahead"}], None]))

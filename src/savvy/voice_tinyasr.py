@@ -311,8 +311,9 @@ class TinyAsrSTT:
 
     @property
     def languages(self) -> list[str]:
-        model = self._ensure_loaded()
-        return self._api.languages(model)
+        with self._lock:
+            model = self._ensure_loaded()
+            return self._api.languages(model)
 
     def transcribe(self, wav_path: str) -> str:
         """Transcribe a 16 kHz mono 16-bit PCM WAV path and return plain text."""
