@@ -13,7 +13,8 @@ Registry notes (researched 2026-12-17):
 - ``openai-realtime`` and ``gemini-live`` are cloud WebSocket duplex APIs;
   ``gemini-live`` accepts ``GEMINI_API_KEY`` or ``GOOGLE_API_KEY``.
 - ``localhost-moshi`` is the self-hosted open duplex path (Moshi on a local
-  server); it is local, needs no key and stays on-device.
+  server); it is local, needs no key and stays on-device. ``hf-s2s`` is a local
+  Hugging Face speech-to-speech server speaking OpenAI Realtime WebSocket events.
 
 Nothing here changes the existing ``voice.REGISTRY`` or licence policy.
 """
@@ -71,6 +72,15 @@ PROVIDERS: dict[str, RealtimeProvider] = {
         model="kyutai/moshiko",
         api_key_env=None,
         base_url="ws://127.0.0.1:8998",
+        local=True,
+    ),
+    "hf-s2s": RealtimeProvider(
+        provider_id="hf-s2s",
+        label="Hugging Face speech-to-speech (local)",
+        transport="websocket",
+        model="local-cascade",
+        api_key_env=None,
+        base_url="ws://127.0.0.1:8765/v1/realtime",
         local=True,
     ),
 }

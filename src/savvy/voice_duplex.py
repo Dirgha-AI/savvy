@@ -166,7 +166,10 @@ class DuplexShell:
                         and turn != self._interrupted_turn):
                     self._interrupted = False
                     self._interrupted_turn = None
-            if kind == "partial":
+            if kind == "speech_started":
+                if self._speaking:
+                    self.barge_in()
+            elif kind == "partial":
                 text = str(event.get("text", ""))
                 if len(self.partials) < self.max_partials:
                     self.partials.append(text[:MAX_TEXT_CHARS])
