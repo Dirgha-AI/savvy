@@ -219,6 +219,9 @@ def handle_live_screenshot(scope: str, *, state_dir: str | Path | None = None,
                            env: Mapping[str, str] | None = None) -> LiveToolReply:
     """Execute ``savvy_screenshot`` in ``SAVVY_MODE=live`` with signed receipt."""
     root = default_state_dir(state_dir, env=env)
+    if scope == "browser":
+        from . import mcp_browser
+        return mcp_browser.handle_live_browser_screenshot(root, env=env)
     if scope != "screen":
         return _fail_reply(
             root, kind="mcp.capture_failed", tool_name="savvy_screenshot", scope=scope,
@@ -256,6 +259,9 @@ def handle_live_read_screen(tool_name: str, scope: str, *,
     """Execute ``savvy_read_screen`` or ``savvy_observe`` in ``SAVVY_MODE=live``."""
     root = default_state_dir(state_dir, env=env)
     kind_base = "mcp.observe" if tool_name == "savvy_observe" else "mcp.read_screen"
+    if scope == "browser":
+        from . import mcp_browser
+        return mcp_browser.handle_live_browser_read(tool_name, root, env=env)
     if scope != "screen":
         return _fail_reply(
             root, kind=f"{kind_base}_failed", tool_name=tool_name, scope=scope,
