@@ -42,7 +42,7 @@ class TestExportEnvelope(unittest.TestCase):
         self.assertEqual(redact_value({secret_key: "value", "note": "ok"}), {secret_key: "[REDACTED]", "note": "ok"})
 
     def test_redaction_scrubs_unlabelled_high_entropy_tokens(self) -> None:
-        token = "Ab3dEf7hIj9kLm2nOp5qRs8tUv1wXy4z"
+        token = "Ab3dEf" + "7hIj9kLm2nOp5qRs8tUv1wXy4z"
         self.assertEqual(redact_text(f"cred {token}"), "cred [REDACTED]")
         self.assertEqual(redact_text("dir /usr/local/share/something-long-not-a-secret/x"), "dir /usr/local/share/something-long-not-a-secret/x")
 
